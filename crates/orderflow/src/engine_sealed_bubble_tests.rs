@@ -276,13 +276,17 @@ fn only_a_new_zoom_level_groups_time_again() {
     let cold = visit(&mut cold, 120_000).0;
     assert!(again == cold, "a level let go is grouped afresh");
     assert!(back.0 > thrice.0, "and is grouped again");
+    let (low, high) = pane.prices;
+    pane.prices = (low, low + (high - low) / 4.0);
+    let (_, priced) = visit(&mut pane, 120_000);
+    assert!(priced.0 > back.0, "a price zoom groups too");
 }
 
-/// A zoom of the live tape regroups nothing, and a hold there shows the
+/// A zoom of the live tape groups it again, and a hold there shows the
 /// bubbles the live tape showed; time the zoomed window no longer reached is
 /// grouped at the new zoom once held.
 #[test]
-fn a_live_zoom_keeps_its_groups_and_a_hold_shows_them() {
+fn a_live_zoom_groups_again_and_a_hold_shows_the_new_groups() {
     let trades = recording();
     let (first, last) = (trades[0].timestamp_ms, latest(&trades));
     let zoomed_at = first + (last - first) / 2;
@@ -301,7 +305,10 @@ fn a_live_zoom_keeps_its_groups_and_a_hold_shows_them() {
         }
     }
     let live = pane.memory.grouped_windows();
-    assert_eq!(live, still.memory.grouped_windows(), "the zoom regrouped");
+    assert!(
+        live > still.memory.grouped_windows(),
+        "the zoom kept its groups"
+    );
     assert!(!drawn.is_empty(), "the recording is too short");
     for (end_ms, live) in drawn.iter().rev() {
         let held = pane.held(*end_ms);
@@ -316,8 +323,8 @@ fn a_live_zoom_keeps_its_groups_and_a_hold_shows_them() {
     );
 }
 
-/// Held, live, zoomed live, held and zoomed back: no level remembers cells
-/// whose groups the live zoom took along, so no print goes missing.
+/// Held, live, zoomed live, held and zoomed back: every level draws every
+/// print, so none goes missing on the way.
 #[test]
 fn a_hold_on_each_side_of_a_live_zoom_draws_every_print() {
     let trades = tape();

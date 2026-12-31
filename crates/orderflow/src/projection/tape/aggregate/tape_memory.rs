@@ -31,8 +31,8 @@ mod sealed;
 mod work;
 pub use work::TapeWork;
 
-/// Drawing inputs. The price axis never regroups the retained groups; a zoom
-/// regroups a held tape, and what a live tape prints from then on. The pane
+/// Drawing inputs. A pan keeps the retained groups; a zoom in time or price
+/// past its level's band groups them again. The pane
 /// decides which settings clear the memory
 /// ([`HeatmapConfig::same_tape_grouping`](crate::HeatmapConfig::same_tape_grouping)).
 #[derive(Debug, Clone, Copy)]
@@ -61,13 +61,8 @@ pub struct TapeDotFrame {
 /// sealed with its source facts (`tape_memory/sealed.rs`).
 #[derive(Debug, Default, Clone)]
 pub struct TapeDotMemory {
-    /// The last view projected.
-    epoch: Option<TapeDotView>,
     /// The zoom level the groups are kept under.
     zoom: Option<sealed::Zoom>,
-    /// The newest native window the live tape carried into this level from
-    /// another one, until a held tape reads.
-    carried_through: Option<i64>,
     /// The longest window this epoch has drawn; groups are retained over it.
     retained_ms: i64,
     settled: Vec<Group>,
@@ -181,7 +176,7 @@ impl TapeDotMemory {
                 full_quantity: sizing.full_quantity(marks, true),
             };
         }
-        self.prepare_epoch(view, sealed::Zoom::of(view, sizing, lane), true);
+        self.prepare_epoch(view);
         // Marks carry no seal: the next sealed frame rereads every cell.
         self.ingested = None;
         let incoming = native_facts(marks, view);
@@ -233,7 +228,7 @@ impl TapeDotMemory {
         if !keys_native_cells(sizing, view) || seal.key.window_ms != view.dot_window_ms {
             return None;
         }
-        self.prepare_epoch(view, sealed::Zoom::of(view, sizing, lane), true);
+        self.prepare_epoch(view);
         let (floor, switches) = source.reading();
         let below = self.reconciled_below(source, view);
         let style = source.style;
@@ -509,23 +504,21 @@ impl TapeDotMemory {
         }
     }
 
-    /// Whether `view` begins a new display epoch: only another native dot
-    /// window, which keys the cells differently.
+    /// Whether `view` leaves the drawn zoom level, so its cells are all
+    /// grouped again.
     fn starts_over(&self, view: TapeDotView) -> bool {
-        self.epoch
-            .is_some_and(|old| old.dot_window_ms != view.dot_window_ms)
+        let zoom = sealed::Zoom::of(view);
+        self.zoom.is_some_and(|old| !old.shares(zoom))
     }
 
-    /// Go on at `zoom`: a `live` tape carries its groups along, a held one
-    /// draws the level's own.
-    fn prepare_epoch(&mut self, view: TapeDotView, zoom: sealed::Zoom, live: bool) {
-        match self.zoom {
-            None => self.zoom = Some(zoom),
-            Some(old) if old.shares(zoom) => {}
-            Some(_) if live && !self.starts_over(view) => self.carry_live(zoom),
-            Some(_) => self.switch_level(zoom),
+    /// Go on at the zoom level of `view`.
+    fn prepare_epoch(&mut self, view: TapeDotView) {
+        let zoom = sealed::Zoom::of(view);
+        if self.zoom.is_none() {
+            self.zoom = Some(zoom);
+        } else if self.starts_over(view) {
+            self.switch_level(zoom);
         }
-        self.epoch = Some(view);
         self.retained_ms = self.retained_ms.max(view.window_ms);
     }
 

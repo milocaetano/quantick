@@ -189,15 +189,15 @@ fn a_real_new_win_maximum_cannot_split_a_closed_historical_dot() {
 }
 
 /// #11: the window re-resolving (Auto following the bars), the lane being
-/// resized and the chart growing are view changes. A closed group keeps its
-/// membership and facts and is drawn at the new view's coordinates.
+/// resized and the chart growing are view changes. Within a zoom level a closed
+/// group keeps its membership and facts and is drawn at the new coordinates.
 #[test]
 fn a_window_re_resolve_or_a_lane_resize_keeps_closed_membership() {
     type Change = fn(&mut TapeDotView);
     let changes: [(&str, Change); 3] = [
-        ("window re-resolve", |view| view.window_ms = 3_000),
-        ("lane resize", |view| view.geometry.width_px *= 10.0),
-        ("chart height", |view| view.geometry.height_px *= 3.0),
+        ("window re-resolve", |view| view.window_ms = 33_000),
+        ("lane resize", |view| view.geometry.width_px *= 1.2),
+        ("chart height", |view| view.geometry.height_px *= 1.4),
     ];
     let prints = real_win_prints();
     for (change, apply) in changes {
@@ -260,6 +260,46 @@ fn a_wheel_notch_out_and_back_reshapes_native_groups_at_full_size() {
         assert_one_full_area_scale(frame);
     }
     assert_eq!(frames[2].marks, frames[0].marks, "the round trip is exact");
+}
+
+/// Zooming in splits a grouped dot in time and in price, down to the single
+/// prints, and zooming back out draws the very same picture.
+#[test]
+fn a_zoom_in_either_axis_splits_a_grouped_dot_and_back_restores_it() {
+    let now = WIN_TIME_MS + 2_000;
+    // A pair 400 ms apart at one price, and a pair 5 points apart at one time.
+    let prints = [
+        mark(1, WIN_TIME_MS - 900, 187_500, 1),
+        mark(2, WIN_TIME_MS - 500, 187_500, 1),
+        mark(3, WIN_TIME_MS + 1_500, 187_500, 1),
+        mark(4, WIN_TIME_MS + 1_500, 187_505, 1),
+    ];
+    let members = |frame: &TapeDotFrame| {
+        let mut ids: Vec<_> = frame.marks.iter().map(|m| m.agg_ids.clone()).collect();
+        ids.sort();
+        ids
+    };
+    let wide = view(now, "187450", "187550");
+    let in_time = TapeDotView {
+        window_ms: 4_000,
+        ..wide
+    };
+    let in_price = view(now, "187495", "187510");
+    let mut memory = TapeDotMemory::default();
+    let first = draw(&mut memory, &prints, wide);
+    assert_eq!(members(&first), [vec![1, 2], vec![3, 4]]);
+    for (axis, zoomed, parts) in [
+        ("time", in_time, [vec![1], vec![2], vec![3, 4]]),
+        ("price", in_price, [vec![1, 2], vec![3], vec![4]]),
+    ] {
+        assert_eq!(
+            members(&draw(&mut memory, &prints, zoomed)),
+            parts,
+            "{axis}"
+        );
+        let back = draw(&mut memory, &prints, wide);
+        assert_eq!(back.marks, first.marks, "{axis} and back");
+    }
 }
 
 #[test]
@@ -365,12 +405,12 @@ fn automatic_price_transforms_preserve_membership_and_the_full_radius() {
     let first = draw(&mut memory, &prints, view(5_000, "90", "190"));
     assert_eq!(first.marks.len(), 3);
     let originals: Vec<_> = first.marks.iter().map(source_facts).collect();
-    let changed_view = view(5_040, "0", "1000");
+    let changed_view = view(5_040, "80", "210");
     let changed = draw(&mut memory, &prints, changed_view);
     assert_eq!(
         changed.marks.len(),
         3,
-        "axis changes are not regrouping requests"
+        "an axis fit within the band keeps the groups"
     );
     for original in originals {
         let mark = represented(&changed, &original.0);
