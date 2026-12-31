@@ -139,7 +139,7 @@ impl VenueQuote {
 
     /// Fold one price into [`Self::tape_decimals`]: each is folded once, as
     /// it arrives. One modulo on the settled path: a price padded past the
-    /// decimals already seen (Binance's `76200.01000000`) normalizes only when
+    /// decimals already seen (a venue's `76200.01000000`) normalizes only when
     /// the padding hides a new digit.
     pub fn observe_price(&mut self, price: Decimal) {
         let (scale, seen) = (price.scale(), self.tape_decimals);

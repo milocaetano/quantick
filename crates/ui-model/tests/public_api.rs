@@ -3,7 +3,7 @@
 //! it: a tab's panes read and written through their layout, and a pane's
 //! canvas menu read into entries, one picked and applied, then read again.
 
-use quantick_sources::config::starting_capabilities;
+use quantick_session::tab::test_support::shipped_capabilities;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -247,7 +247,7 @@ impl Pane {
             trades: self.price_view.trades(),
         };
         let read: PaneMenuRead<'_, Flow> =
-            menu_read(pane, market, None, starting_capabilities("binance"), style);
+            menu_read(pane, market, None, shipped_capabilities(), style);
         describe(&self.model, &facts(&read, &self.model))
     }
 

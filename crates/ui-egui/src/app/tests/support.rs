@@ -1,6 +1,7 @@
 use super::*;
 use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::OrderflowSwitch;
+use quantick_session::tab::test_support::{shipped_capabilities, with_shipped_plugins};
 
 /// The live window and its workspace files, read as a desk write reads them.
 pub(crate) struct WorkspaceState<'a> {
@@ -120,7 +121,7 @@ pub(super) fn test_config() -> AppConfig {
         &crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE),
         &["TESTUSDT", "ETHUSDT"],
     );
-    AppConfig::with_feeds(
+    with_shipped_plugins(AppConfig::with_feeds(
         "binance",
         "TESTUSDT",
         vec![FeedConfig {
@@ -134,7 +135,7 @@ pub(super) fn test_config() -> AppConfig {
             },
             ..FeedConfig::new("binance", "Binance", "binance", &["TESTUSDT", "ETHUSDT"])
         }],
-    )
+    ))
 }
 
 /// A launch-hook lookup over a fixed table instead of the process
@@ -235,7 +236,7 @@ pub(super) fn test_app_with_notices() -> (
             events: evt_rx,
             book_events: book_rx,
             notices: notice_rx,
-            capabilities: feed::fixed_capabilities(starting_capabilities("binance")),
+            capabilities: feed::fixed_capabilities(shipped_capabilities()),
             latency: feed::unsplit_latency(),
             commands: cmd_tx,
             replay: None,
@@ -403,7 +404,7 @@ pub(super) fn app_on(config: AppConfig, feed_id: &str, symbol: &str) -> Quantick
             events: evt_rx,
             book_events: book_rx,
             notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(starting_capabilities("binance")),
+            capabilities: feed::fixed_capabilities(shipped_capabilities()),
             latency: feed::unsplit_latency(),
             commands: cmd_tx,
             replay: None,
@@ -425,7 +426,7 @@ pub(super) fn scratch_ui_state(name: &str) -> std::path::PathBuf {
 /// A feed handle wired to channels nothing sends on, for a tab a test
 /// opens but does not drive.
 pub(super) fn stub_feed() -> (FeedHandle, TabEnds) {
-    stub_feed_with(starting_capabilities("binance"))
+    stub_feed_with(shipped_capabilities())
 }
 
 /// [`stub_feed`] for a source that publishes `capabilities`.

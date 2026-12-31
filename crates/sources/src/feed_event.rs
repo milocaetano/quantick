@@ -128,7 +128,7 @@ pub enum FeedEvent {
     /// consumer derives none from the tape.
     DayReference(Option<crate::day_reference::DayReference>),
     /// The decimals the venue quotes this market's price in (MT5's `digits`,
-    /// Binance's `PRICE_FILTER` tick). Sent once a session by a venue that
+    /// a venue's price filter). Sent once a session by a venue that
     /// says; a feed that cannot tell never sends it.
     PriceDecimals(u32),
     /// The venue's own last price and when it said so. Sent only before the
@@ -245,7 +245,7 @@ pub struct FeedContinuity {
     /// Market-time bounds when both sides are known and ordered. Equal
     /// timestamps can still bracket missing messages.
     pub gap: Option<FeedGap>,
-    /// Known missing source messages (Binance aggregates or MT5 wire ticks).
+    /// Known missing source messages (venue aggregates or MT5 wire ticks).
     /// MT5 ticks can be quotes, so this is not a count of lost trades.
     /// `None` means an interruption with unknown loss.
     pub missing_messages: Option<u64>,
@@ -364,7 +364,7 @@ pub enum FeedNotice {
     /// provider-neutral connection state. The headline can also explain an
     /// empty chart while the reconnect loop is working.
     Reconnecting {
-        /// One line, e.g. `Binance disconnected — reconnecting`.
+        /// One line, e.g. `Acme disconnected — reconnecting`.
         headline: String,
     },
     /// Whatever was being reported is over; the chart speaks for itself now.

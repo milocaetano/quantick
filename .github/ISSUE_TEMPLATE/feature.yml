@@ -31,7 +31,6 @@ body:
       label: Area
       options:
         - engine
-        - feed-binance
         - ui-egui
         - project / tooling
     validations:

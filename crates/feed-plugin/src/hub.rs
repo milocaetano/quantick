@@ -145,7 +145,7 @@ enum HubControl {
 }
 
 /// Book events a subscriber may queue before the hub falls back to re-sending
-/// a whole image: the built-in feeds' depth (`feed::binance`) and the UI's
+/// a whole image: the feed host's depth channel and the UI's
 /// per-frame drain are sized for this, so a frame stall at a full-book venue's
 /// few thousand updates a second does not cut a gap.
 pub const BOOK_EVENT_CHANNEL_CAPACITY: usize = 8_192;

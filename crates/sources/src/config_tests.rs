@@ -5,35 +5,11 @@ fn campaign_sizes_respect_the_transports_live_receive_loop() {
         campaign_page_size(provider_manifest("metatrader").history_page_size, 2000),
         100_000
     );
-    assert_eq!(
-        campaign_page_size(provider_manifest("binance").history_page_size, 2000),
-        2000
-    );
-    assert_eq!(
-        campaign_page_size(provider_manifest("binance").history_page_size, 0),
-        1
-    );
-    assert_eq!(
-        campaign_page_size(provider_manifest("binance").history_page_size, usize::MAX),
-        100_000
-    );
+    assert_eq!(campaign_page_size(None, 2000), 2000);
+    assert_eq!(campaign_page_size(None, 0), 1);
+    assert_eq!(campaign_page_size(None, usize::MAX), 100_000);
 }
 
-/// Only USD-M holds its symbols to a grammar; the rest take any name.
-#[test]
-fn only_futures_symbols_must_carry_the_canonical_perpetual_suffix() {
-    let refused = |id: &str, symbol| provider_manifest(id).refused_symbol(id, symbol);
-    assert_eq!(refused("binance-futures", "BTCUSDT.p"), None);
-    for symbol in ["BTCUSDT", "btcusdt.p", "BTCUSDT.P"] {
-        assert_eq!(
-            refused("binance-futures", symbol).as_deref(),
-            Some("symbols of upper-case letters and digits ending in '.p'")
-        );
-        for other in ["binance", "acme", "metatrader"] {
-            assert_eq!(refused(other, symbol), None, "{other} {symbol}");
-        }
-    }
-}
 use super::*;
 use crate::config::provider_manifest;
 

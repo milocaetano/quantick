@@ -138,13 +138,13 @@ pub(super) fn parse(
         source: source.clone(),
         message: message.to_string(),
     })?;
-    redirect_declared_looks(&mut config);
     Ok(config)
 }
 
 /// Point every feed that declares a removed look at its venue's kept one, in
 /// one line however many do. [`RETIRED_LOOK`] keeps reading as the active look.
-fn redirect_declared_looks(config: &mut AppConfig) {
+/// Run once the plugins are registered: a venue's look is its plugin's fact.
+pub(super) fn redirect_declared_looks(config: &mut AppConfig) {
     let mut moved = BTreeSet::new();
     for feed in &mut config.feeds {
         let kept = venue_look(Some(feed.manifest())).to_owned();

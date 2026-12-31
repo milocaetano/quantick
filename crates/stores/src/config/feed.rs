@@ -103,11 +103,9 @@ pub struct FeedConfig {
     /// optional. Absent, those defaults.
     #[serde(default)]
     pub sync: quantick_sources::sync::SyncLimits,
-    /// Seconds a websocket venue's trade stream, or Binance's book stream,
-    /// may deliver no frame at all before it is dropped and reconnected, 1 to
-    /// [`MAX_IDLE_TIMEOUT_SECS`](quantick_sources::reconnect::MAX_IDLE_TIMEOUT_SECS).
-    /// Absent, [`DEFAULT_IDLE_TIMEOUT_SECS`](quantick_sources::reconnect::DEFAULT_IDLE_TIMEOUT_SECS).
-    #[serde(default = "default_idle_timeout_secs")]
+    /// Read by nothing: a plugin times its own streams. Accepted so that a
+    /// config written for the built-in venues still loads.
+    #[serde(default)]
     pub idle_timeout_secs: u64,
     /// The symbols the config itself lists, kept apart before the sidecar's
     /// additions merge into [`symbols`](Self::symbols): what [`Self::ships`]
@@ -149,10 +147,6 @@ where
     } else {
         Err(serde::de::Error::unknown_variant(&name, &CONFIG_PROVIDERS))
     }
-}
-
-fn default_idle_timeout_secs() -> u64 {
-    quantick_sources::reconnect::DEFAULT_IDLE_TIMEOUT_SECS
 }
 
 /// The most characters a venue code made of a name's initials takes.
@@ -215,7 +209,7 @@ impl FeedConfig {
             record_deals: false,
             short_name: None,
             sync: quantick_sources::sync::SyncLimits::default(),
-            idle_timeout_secs: default_idle_timeout_secs(),
+            idle_timeout_secs: 0,
             shipped_symbols: symbols.iter().map(|symbol| (*symbol).to_owned()).collect(),
             installed: None,
         }
@@ -251,11 +245,6 @@ impl FeedConfig {
     #[must_use]
     pub fn ships(&self, symbol: &str) -> bool {
         self.shipped_symbols.iter().any(|shipped| shipped == symbol)
-    }
-
-    #[must_use]
-    pub fn idle_timeout(&self) -> std::time::Duration {
-        std::time::Duration::from_secs(self.idle_timeout_secs)
     }
 
     /// The asset `symbol` belongs to on this feed: its [mode](AssetMode)'s when one is

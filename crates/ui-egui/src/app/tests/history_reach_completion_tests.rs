@@ -25,6 +25,7 @@ fn one_press_of_yesterday_reaches_the_previous_open_on_a_million_print_tape() {
     let tab_id = app.runtime.tabs.active_id();
     let mut config = app.tab_reads().config().clone();
     config.feeds[0].provider = "metatrader".to_owned();
+    config.feeds[0].installed = None;
     let tab = app.active_tab_mut();
     tab.flow_pane.spec.retain(TICK.of(1000));
     tab.apply_spec_changes();
@@ -114,6 +115,7 @@ fn metatrader_runs_ask_in_bounded_campaign_pages() {
     let tab_id = app.runtime.tabs.active_id();
     let mut config = app.tab_reads().config().clone();
     config.feeds[0].provider = "metatrader".to_owned();
+    config.feeds[0].installed = None;
     events
         .try_send(FeedEvent::Backfilled(vec![trade(1)]))
         .unwrap();

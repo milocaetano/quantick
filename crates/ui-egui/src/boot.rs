@@ -136,7 +136,6 @@ pub(crate) fn run() -> eframe::Result {
             "cannot apply startup feed/symbol selection; fix or unset QUANTICK_DEFAULT_FEED and QUANTICK_DEFAULT_SYMBOL",
         );
     }
-    feed::configure_launch(startup.env.book_depth.as_deref(), config.idle_timeouts());
 
     // The saved workspace decides the market this window spawns, because a
     // feed is started here and handed to the app already streaming; an env

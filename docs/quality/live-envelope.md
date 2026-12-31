@@ -27,7 +27,7 @@ WDOU26 session recorded on this host ([tape-rates.txt](live-envelope/tape-rates.
 | `BURST_TRADES_PER_S` | 2,000 | measured | busiest single second in any session: 1,882 (WINV26 2026-09-03); rounded up |
 | `BURST_TRADES_PER_FRAME` | 512 | measured | busiest 16 ms window (one 60 fps frame): 267 prints (2026-08-17); doubled, rounded up to a power of two. The p99 frame holds 6–7 |
 | `MEAN_TRADES_PER_S` | 55 | measured | session means are 41.1–53.4 (WINV26) and 3.5 (WDOU26); rounded up |
-| `DEPTH_UPDATES_PER_S` | 1,000 | **derived** | no recording carries a book. Binance publishes `depth@100ms` (10/s); the feed-side depth channel holds 8,192 events; the drain takes up to 2,048 per frame. A hundredfold headroom over Binance, driven synthetically by the burst test |
+| `DEPTH_UPDATES_PER_S` | 1,000 | **derived** | no recording carries a book. a venue publishing every 100 ms sends 10/s; the feed-side depth channel holds 8,192 events; the drain takes up to 2,048 per frame. A hundredfold headroom over that, driven synthetically by the burst test |
 | `BURST_DEPTH_UPDATES_PER_FRAME` | 2,048 | derived | the per-frame depth drain budget; `quantick_session`'s `tab::BOOK_DRAIN_BUDGET` now reads this constant |
 | `SESSION_HOURS` | 10 | measured | first to last print spans 9.47–9.52 h (09:00–18:31 local); rounded up |
 | `RETAINED_SESSIONS` | 2 | derived | the day on screen plus the day before, which the replay browser and the MetaTrader session recovery join in front of the live tape |
@@ -54,7 +54,7 @@ line describes. A replay played fast is `above` by design.
 | Parked commands (UI side) | bounded by the envelope, not by a number: a hard cap would drop prints | above | `worker_parked`, zero inside the envelope |
 | Indicator worker events back to the UI (`chart` `indicator_session/worker.rs`) | `INDICATOR_EVENT_QUEUE` = 4,096, `sync_channel`, drained whole every frame | the *worker* waits for the UI to drain (the UI never waits on it); nothing is dropped, and the command queue above parks behind the paused worker | `counts.output_blocked`; `APP_HEALTH_SUMMARY.worker_output_blocked`; `LIVE_QUEUE_DEFERRED` (`output_blocked_since_summary`) |
 | Book mailbox | one slot, replaced | — | `mailbox_replacements` |
-| Feed trade channel (`crates/feed/src/binance.rs`, `metatrader/mod.rs`, `plugin.rs`) | 4,096, tokio | the venue task awaits (backpressure to the socket) | `feed_arrival_ms` |
+| Feed trade channel (`crates/feed/src/metatrader/mod.rs`, `plugin.rs`) | 4,096, tokio | the venue task awaits (backpressure to the socket) | `feed_arrival_ms` |
 | Feed depth channel | 8,192, tokio | as above | `book_queue_len` |
 | Depth drain per frame (`tab.rs`) | `BURST_DEPTH_UPDATES_PER_FRAME` = 2,048 | the rest waits for the next frame | `book_queue_len` |
 

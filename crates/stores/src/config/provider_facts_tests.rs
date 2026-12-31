@@ -1,4 +1,4 @@
-//! What quantick knows of each provider, one row apiece: the four built in,
+//! What quantick knows of each provider, one row apiece: the one built in,
 //! and a plugin whose manifest names none of the optional facts.
 
 use quantick_sources::config::provider_manifest;
@@ -16,7 +16,6 @@ use quantick_workspace::arrangement_document::SavedTab;
 use quantick_workspace::workspace_document::Workspace;
 
 const EMBEDDED: &str = include_str!("../../../ui-egui/config/feeds.toml");
-const NET: &str = "Check this machine's internet connection, then reconnect, or pick another feed.";
 const TERMINAL: &str =
     "Check that MetaTrader 5 is running and the QuantickBridge chart is still attached.";
 const PLUGIN: &str = "Check that the provider plugin is installed and configured, then reconnect.";
@@ -35,25 +34,9 @@ struct Row {
     counts_deals: bool,
 }
 
-const fn crypto(feed: &'static str, chip: char, paging: bool, split: bool) -> Row {
-    Row {
-        feed,
-        wire: feed,
-        chip,
-        bridged: false,
-        can: [true, paging, true, split, true, false],
-        recovery: NET,
-        look: "Crypto default",
-        page: 2_000,
-        counts_deals: false,
-    }
-}
-
 #[test]
 fn each_provider_answers_its_own_facts() {
     let rows = [
-        crypto("binance", 'B', true, true),
-        crypto("binance-futures", 'B', true, true),
         Row {
             feed: "metatrader-b3",
             wire: "metatrader",

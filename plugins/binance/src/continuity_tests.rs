@@ -38,3 +38,44 @@ fn a_late_reorder_cannot_move_the_next_gap_backwards() {
     assert_eq!(late.missing, 0);
     assert_eq!(tracker.observe(&trade(102, 1_020)), gap(1_000, 1_020, 1));
 }
+
+/// A log excerpt alone has to say what happened to the sequence.
+#[test]
+fn every_anomaly_is_logged_with_its_fields() {
+    use std::sync::{Arc, Mutex};
+    struct Sink(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Sink {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let sink = lines.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || Sink(sink.clone()))
+        .with_ansi(false)
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        let mut tracker = Continuity::default();
+        for (id, at) in [(1, 100), (5, 120), (5, 120), (3, 90)] {
+            tracker.observe(&trade(id, at));
+        }
+    });
+    let log = String::from_utf8(lines.lock().unwrap().clone()).unwrap();
+    for wanted in [
+        "aggTrade gap",
+        "expected_agg_id=2",
+        "got_agg_id=5",
+        "missing=3",
+        "aggTrade duplicate",
+        "aggTrade out of order",
+        "last_ms=120",
+        "got_ms=90",
+    ] {
+        assert!(log.contains(wanted), "{wanted} missing: {log}");
+    }
+}

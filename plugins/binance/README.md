@@ -15,7 +15,6 @@ One program serves two feeds, `binance` and `binance-futures`; a symbol ending i
 - The day's open and the price tick.
 - A host that answers 429 or 418 is left alone for as long as it asks.
 
-While the built-in Binance feeds exist, installing this folder replaces both.
 Not settable yet: the 30 s of trade silence that reconnects.
 
 ```powershell

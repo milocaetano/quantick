@@ -657,7 +657,10 @@ fn a_users_config_file_naming_a_removed_look_opens_without_a_warning() {
     let ((config, source, ()), lines) = logged(|| {
         let added = dir.path().join("no-added-symbols.toml");
         let admit = |_: toml::Table| Ok(());
-        load_with_private_section(Some(&path), &added, "private", admit).unwrap()
+        let mut loaded = load_with_private_section(Some(&path), &added, "private", admit).unwrap();
+        let folders = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+        (loaded.0).register_installed_plugins(&PluginRegistry::discover(&folders));
+        loaded
     });
     assert_eq!(source, ConfigSource::EnvPath(path.clone()));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text);

@@ -263,7 +263,8 @@ fn a_restored_tab_rolls_itself_once_and_says_so() {
         Some("TESTUSDT is no longer listed; rolled to ETHUSDT")
     );
     let view = notice_view(app);
-    assert_eq!(view["kind"], "clear", "the new feed's notice is its own");
+    // The new feed's notice is its own: here, that no plugin runs.
+    assert_eq!(view["kind"], "attention");
     assert_eq!(view["rolled_from"], "TESTUSDT");
     assert!(
         view.get("unlisted_symbol").is_none(),

@@ -49,7 +49,7 @@ pub const OHLCV_DAILY_INTERVAL_MS: i64 = quantick_engine::time_bucket::DAY_MS;
 
 /// How far back one request for daily candles reaches: five years.
 ///
-/// Two Binance pages of a thousand days, one MetaTrader `CopyRates` call —
+/// Two venue pages of a thousand days, one MetaTrader `CopyRates` call —
 /// long enough for a monthly chart to say something, short enough to land in
 /// the time a minute request takes. *Load older* reaches another span.
 pub const DAILY_HISTORY_SPAN_MS: i64 = 1_826 * OHLCV_DAILY_INTERVAL_MS;

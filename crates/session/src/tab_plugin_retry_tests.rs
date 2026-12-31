@@ -1,26 +1,22 @@
 //! A dead data plugin is reconnected without a hand, and only where a hand's
 //! own press could not block a login.
 
-use std::sync::Arc;
-
 use quantick_engine::Trade;
-use quantick_sources::config::{MetaTraderSettings, provider_manifest};
+use quantick_sources::config::MetaTraderSettings;
 use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 use quantick_stores::config::{AppConfig, FeedConfig};
 
 use crate::feed_state::{PLUGIN_GAVE_UP_HEADLINE, PLUGIN_RETRY_HEADLINE};
 use crate::tab::test_support::{FakePort, TestTab, tab_on, test_config, trade};
 
-/// The test feed, served by a plugin.
-fn plugin_config() -> AppConfig {
-    let mut config = test_config();
-    let manifest = Arc::new(provider_manifest("binance").clone());
-    config.feeds[0].installed = Some(manifest);
-    config
+/// The one feed no plugin serves.
+fn built_in_config() -> AppConfig {
+    let feed = FeedConfig::new("metatrader", "MetaTrader", "metatrader", &["TESTUSDT"]);
+    AppConfig::with_feeds("metatrader", "TESTUSDT", vec![feed])
 }
 
 fn tab() -> TestTab {
-    tab_on(&plugin_config(), "binance", "TESTUSDT")
+    tab_on(&test_config(), "binance", "TESTUSDT")
 }
 
 fn print(tab: &mut TestTab, print: Trade) {
@@ -56,7 +52,7 @@ fn headline(tab: &TestTab) -> &str {
 
 #[test]
 fn a_plugin_that_dies_once_comes_back_and_the_gap_is_marked() {
-    let (config, mut tab) = (plugin_config(), tab());
+    let (config, mut tab) = (test_config(), tab());
     print(&mut tab, trade(1));
     die(&mut tab);
     assert!(!frame(&mut tab, &config, 0), "one second first");
@@ -74,7 +70,7 @@ fn a_plugin_that_dies_once_comes_back_and_the_gap_is_marked() {
 
 #[test]
 fn a_plugin_that_dies_for_good_is_tried_twice_and_left() {
-    let (config, mut tab) = (plugin_config(), tab());
+    let (config, mut tab) = (test_config(), tab());
     print(&mut tab, trade(1));
     die(&mut tab);
     frame(&mut tab, &config, 0);
@@ -92,7 +88,7 @@ fn a_plugin_that_dies_for_good_is_tried_twice_and_left() {
 /// Each run delivers and dies at once: the waits walk on, then stop.
 #[test]
 fn a_plugin_that_keeps_crashing_is_left_after_five_tries() {
-    let (config, mut tab) = (plugin_config(), tab());
+    let (config, mut tab) = (test_config(), tab());
     let mut now = 0;
     for (run, delay) in [1_000, 2_000, 5_000, 15_000, 30_000]
         .into_iter()
@@ -113,7 +109,7 @@ fn a_plugin_that_keeps_crashing_is_left_after_five_tries() {
 
 #[test]
 fn a_plugin_that_never_delivered_or_asked_for_attention_is_not_tried() {
-    let config = plugin_config();
+    let config = test_config();
     let mut silent = tab();
     die(&mut silent);
     frame(&mut silent, &config, 0);
@@ -135,7 +131,7 @@ fn a_plugin_that_never_delivered_or_asked_for_attention_is_not_tried() {
 
 #[test]
 fn two_tabs_of_one_plugin_start_at_the_same_moment_and_a_built_in_feed_never() {
-    let config = plugin_config();
+    let config = test_config();
     let (mut first, mut second) = (tab(), tab());
     for tab in [&mut first, &mut second] {
         print(tab, trade(1));
@@ -145,9 +141,9 @@ fn two_tabs_of_one_plugin_start_at_the_same_moment_and_a_built_in_feed_never() {
     assert!(frame(&mut first, &config, 1_000));
     assert!(frame(&mut second, &config, 1_000));
 
-    let mut built_in = tab();
+    let mut built_in = tab_on(&built_in_config(), "metatrader", "TESTUSDT");
     print(&mut built_in, trade(1));
     die(&mut built_in);
-    frame(&mut built_in, &test_config(), 0);
-    assert!(!frame(&mut built_in, &test_config(), 60_000));
+    frame(&mut built_in, &built_in_config(), 0);
+    assert!(!frame(&mut built_in, &built_in_config(), 60_000));
 }
