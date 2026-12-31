@@ -7,7 +7,8 @@
 //! the user's well-known folders. [`console`] prints into the shell that started
 //! a windowed build. [`letter_held`] reads one key.
 //! [`thread_cpu_time`] reads how long another
-//! thread has run.
+//! thread has run. [`credentials`] keeps a secret in the user's credential
+//! store.
 //!
 //! `CLAUDE.md` keeps native APIs out of every crate below the shell layer; this crate is
 //! the one place they are bound for it, the way `feed` is the one place that
@@ -22,6 +23,7 @@
 
 mod client_area;
 pub mod console;
+pub mod credentials;
 pub mod dialog;
 #[cfg(windows)]
 mod dpi;

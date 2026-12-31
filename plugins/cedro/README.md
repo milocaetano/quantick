@@ -30,12 +30,18 @@ implementing **Quantick Provider Plugin Protocol v1** over loopback NDJSON.
 
 ## Configuration
 
-Credentials are read strictly from environment variables (never hardcoded):
+`plugin.toml` declares each value under `[[settings]]`, with the variable the program reads it
+from. Quantick sets the variable for what was saved in it
+([settings](../../docs/plugins/PROTOCOL.md#settings)); a variable you set yourself still works.
+A value saved in Quantick wins over the variable, which wins over `config.toml`.
 
 - `CEDRO_USER` (required)
-- `CEDRO_PASSWORD` (required)
-- `CEDRO_SOFTWARE_KEY` (optional)
+- `CEDRO_PASSWORD` (required, secret)
+- `CEDRO_SOFTWARE_KEY` (optional, secret)
 - `CEDRO_HOSTS` (optional comma-separated override, e.g. `crystalhomologacao.cedrotech.com:81`)
+- `CEDRO_CONNECT_TIMEOUT_MS`, `CEDRO_HANDSHAKE_TIMEOUT_MS`, `CEDRO_RECONNECT_DELAY_MS`: the
+  `config.toml` keys of the same names
+- `CEDRO_TAPE_DIR` (see below)
 
 ## Where it keeps things
 

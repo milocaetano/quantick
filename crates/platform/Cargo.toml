@@ -39,6 +39,7 @@ rodio = { workspace = true }
 windows-sys = { workspace = true, features = [
     "Wdk_System_SystemServices",
     "Win32_Graphics_Gdi",
+    "Win32_Security_Credentials",
     "Win32_System_Console",
     "Win32_System_SystemInformation",
     "Win32_System_WindowsProgramming",

@@ -11,6 +11,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod child_console;
+mod child_settings;
 mod deal_tally;
 mod error;
 pub mod exec_session;
@@ -24,6 +25,7 @@ mod tape_out;
 mod unread;
 
 pub use child_console::hide_console;
+pub use child_settings::{ChildSettingsSource, set_child_settings};
 pub use error::PluginError;
 pub use exec_session::{ExecSession, SILENCE_LIMIT_MS, SendRefused, SessionEvent, exec_session};
 pub use hub::{
