@@ -3,7 +3,7 @@
 //! **Owner & contract:** Bridges [`quantick_feed_plugin::PluginSessionHub`] to
 //! the provider-agnostic [`FeedHandle`] port. Maintains a process-wide
 //! registry of active hubs keyed by `plugin_id` so multiple chart tabs for the
-//! same plugin (e.g. `"cedro-crystal"`) multiplex onto **one** supervised
+//! same plugin multiplex onto **one** supervised
 //! plugin process, and automatically shuts it down when the last tab closes.
 
 use quantick_engine::invariant::Invariant;
@@ -336,14 +336,18 @@ pub fn spawn_unconfigured(plugin_id: &str, symbol: &str) -> FeedHandle {
     let (notices_tx, notices) = mpsc::channel(4);
     let (commands, _commands_rx) = mpsc::channel(1);
 
-    // The chart shows only the headline, so it says how to turn it on.
+    // The chart shows only the headline, so it says how to turn it on. A
+    // feed an installed plugin offers is named as the plugin list shows it.
+    let off = quantick_sources::plugin::off_plugin_name(plugin_id);
+    let (name, state, install) = match &off {
+        Some(name) => (name.as_str(), "is off", ""),
+        None => (plugin_id, "is off or not installed", " (or install it)"),
+    };
     let headline = format!(
-        "Plugin '{plugin_id}' for {symbol} is off or not installed: turn it on in the plugin \
-         list, then restart"
+        "Plugin '{name}' for {symbol} {state}: turn it on in the plugin list, then restart"
     );
     let next_step = format!(
-        "Turn '{plugin_id}' on in the plugin list (or install it), then restart quantick; or pick \
-         another feed."
+        "Turn '{name}' on in the plugin list{install}, then restart quantick; or pick another feed."
     );
     let _ = notices_tx.try_send(FeedNotice::attention(headline, next_step));
 

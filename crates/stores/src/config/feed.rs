@@ -3,9 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use quantick_sources::config::{
-    CONFIG_PROVIDERS, PLUGIN_PROVIDER, built_in_providers, provider_manifest,
-};
+use quantick_sources::config::{PLUGIN_PROVIDER, provider_manifest};
 use quantick_sources::plugin::{PluginManifest, validate_plugin_id};
 use serde::Deserialize;
 
@@ -19,7 +17,7 @@ pub struct FeedConfig {
     /// Stable identifier, referenced by [`AppConfig::default_feed`](super::AppConfig::default_feed) (unique).
     pub id: String,
     pub name: String,
-    /// The provider's id: a built-in one's, or an installed plugin's.
+    /// `metatrader`, or the id of a plugin, installed or not.
     #[serde(deserialize_with = "configured_provider")]
     pub provider: String,
     /// The config key naming the plugin of `provider = "plugin"`. It is read
@@ -137,16 +135,17 @@ impl<'de> Deserialize<'de> for FeedConfig {
     }
 }
 
-/// A config's `provider`: one of [`CONFIG_PROVIDERS`].
+/// A config's `provider`: any id a plugin may have.
 fn configured_provider<'de, D>(deserializer: D) -> Result<String, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
     let name = String::deserialize(deserializer)?;
-    if CONFIG_PROVIDERS.contains(&name.as_str()) {
-        Ok(name)
-    } else {
-        Err(serde::de::Error::unknown_variant(&name, &CONFIG_PROVIDERS))
+    match validate_plugin_id(&name) {
+        Ok(()) => Ok(name),
+        Err(reason) => Err(serde::de::Error::custom(format!(
+            "invalid provider `{name}`: {reason}"
+        ))),
     }
 }
 
@@ -222,16 +221,10 @@ impl FeedConfig {
         self.provider == METATRADER
     }
 
-    /// Whether the feed is a plugin's: its provider is none a config names by
-    /// itself.
+    /// Whether the feed is a plugin's: every provider but the built-in one,
+    /// whether or not that plugin is installed.
     pub(super) fn is_plugin(&self) -> bool {
-        !CONFIG_PROVIDERS.contains(&self.provider.as_str()) || self.provider == PLUGIN_PROVIDER
-    }
-
-    /// Whether no plugin, installed or built in, answers this feed's provider.
-    pub(super) fn unanswered(&self) -> bool {
-        self.installed.is_none()
-            && !(built_in_providers().iter()).any(|built| built.id == self.provider)
+        !self.is_metatrader()
     }
 
     /// What quantick knows of this feed's provider: the installed plugin's

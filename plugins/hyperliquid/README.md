@@ -13,8 +13,7 @@ Hyperliquid perpetuals over public data, speaking the
 - The day's open from the venue's daily candle.
 - Older trades: none, the venue pages no history.
 
-quantick ships this folder beside its executable; while the built-in Hyperliquid feed
-exists, it replaces it.
+quantick ships this folder beside its executable.
 Not settable yet: the 30 s of trade silence that reconnects.
 
 ```powershell

@@ -26,8 +26,8 @@ key_env = "OPENAI_API_KEY"
 #   short_name    — optional: the venue's code on a market tab's tag (BIN,
 #                   BINF, HL, MT5); the name stays in the tab's hover. Absent,
 #                   the tag takes up to four uppercase initials of the name.
-#   provider      — which backend streams it; maps to a code path.
-#                   Supported: "binance", "binance-futures", "hyperliquid", "metatrader".
+#   provider      — which backend streams it: "metatrader", or a plugin's id or
+#                   feed id. A plugin not installed leaves the chart saying so.
 #   symbols       — the assets offered for this feed (first is its fallback).
 #   bubble_preset — optional: a bubble preset (by name, from bubbles.toml)
 #                   each symbol of this feed opens on. Leave it out and a

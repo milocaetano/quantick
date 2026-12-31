@@ -577,6 +577,8 @@ impl AppConfig {
         crate::plugins::set_root(&root);
         crate::plugins::take_baseline(&root);
         let registry = crate::plugins::PluginRegistry::discover(&root);
+        let off = registry.installed().iter().filter(|one| !one.enabled);
+        quantick_sources::plugin::note_off_plugins(off.map(|one| &one.manifest));
         let declared = self.feeds.len();
         self.register_installed_plugins(&registry);
         let (declared, said) = self.apply_switches(&registry, declared);
@@ -653,7 +655,11 @@ impl AppConfig {
             return Some((note, None));
         }
         // Nothing is known of a feed whose plugin is absent, so nothing is said.
-        if self.feed(id).is_some_and(|feed| !feed.unanswered()) && !traded_volume {
+        if self
+            .feed(id)
+            .is_some_and(|feed| !feed.is_plugin() || feed.installed.is_some())
+            && !traded_volume
+        {
             let hover = "this venue quotes prices but prints no trades: every candle is built \
                          from one synthetic print per tick, at the mid of bid and ask, carrying \
                          one unit — never a traded size";

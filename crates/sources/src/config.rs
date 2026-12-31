@@ -23,18 +23,8 @@ pub use broker_symbols::{MapRefusal, Mapped, SymbolMap};
 pub use built_in::{CRYPTO_LOOK, METATRADER, built_in_providers, provider_manifest};
 
 /// The `provider` value that names an installed plugin through `plugin_id`.
+/// [`METATRADER`] is built in; every other `provider` is a plugin's id.
 pub const PLUGIN_PROVIDER: &str = "plugin";
-
-/// The `provider` values a config file may write beside [`PLUGIN_PROVIDER`],
-/// in the order a refusal lists them. A name stays when its built-in provider
-/// goes: the file still loads, and its chart says what is not installed.
-pub const CONFIG_PROVIDERS: [&str; 5] = [
-    "binance",
-    "binance-futures",
-    "hyperliquid",
-    METATRADER,
-    PLUGIN_PROVIDER,
-];
 
 /// What the provider `id` can do before a session says otherwise.
 ///
