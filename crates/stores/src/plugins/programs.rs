@@ -44,8 +44,11 @@ fn write_baseline(plugins_root: &Path) -> Result<(), StoreError> {
     }
     let mut ignored = Vec::new();
     let mut state = load_state_file(plugins_root, &mut ignored);
-    let programs = registry.installed().iter();
-    for plugin in programs.filter(|plugin| !plugin.manifest.is_scripts()) {
+    // A shipped one needs no line: it is on without one.
+    let programs = registry.installed().iter().filter(|plugin| {
+        plugin.install_dir.parent() == Some(plugins_root) && !plugin.manifest.is_scripts()
+    });
+    for plugin in programs {
         state
             .enabled
             .entry(plugin.manifest.id.clone())

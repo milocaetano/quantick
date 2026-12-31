@@ -41,11 +41,12 @@ following arguments:
 A plugin folder holds code only: a new version replaces it. Quantick names the
 folder for the plugin's own files in the `QUANTICK_PLUGIN_DATA_DIR` environment
 variable: `<data folder>/plugin-data/<id>/`, made before the start and never
-removed by Quantick. A plugin that ignores it keeps working; without it (an older
+removed by Quantick. The secret file of a run is written there too. A plugin that ignores it keeps working; without it (an older
 Quantick), use the plugin folder.
 
 A program plugin first seen on a computer is not started until the user turns it
-on in the Plugins panel.
+on in the Plugins panel; one [shipped with quantick](README.md#shipped-with-quantick)
+is on until turned off.
 
 ## Manifest Schema (`plugin.toml`, v1)
 
