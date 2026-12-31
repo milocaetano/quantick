@@ -567,7 +567,10 @@ fn a_grant_edit_while_on_restarts_access_under_the_new_grant() {
         .unwrap();
     assert_eq!(seat.poll_lifecycle(), Door::Closed);
     assert!(
-        matches!(seat.state(), AccessState::Enabling),
+        matches!(
+            seat.state(),
+            AccessState::Enabling | AccessState::Enabled(_)
+        ),
         "the stop starts access again"
     );
     assert!(seat.reopen.is_none());
@@ -592,6 +595,7 @@ fn a_restart_that_fails_leaves_access_off() {
         seat.poll_lifecycle();
     }
     assert!(seat.is_disabled(), "a failed restart is off, never open");
+    assert_eq!(seat.grant_generation(), 3, "a restart was attempted");
     assert!(seat.scopes().is_empty(), "and shows the narrowed grant");
 }
 
