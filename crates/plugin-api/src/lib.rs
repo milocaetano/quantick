@@ -77,7 +77,8 @@ pub struct Entry {
     pub reducing: Decimal,
     /// The open position already on the order's side.
     pub held: Decimal,
-    /// The position the order leaves on its side once it fills.
+    /// The most the order leaves on its side once it fills. A position on the
+    /// other side takes nothing off it, as its stop may fill first.
     pub exposure: Decimal,
     /// Price points from the entry to its stop; `None` without a stop.
     pub stop_points: Option<Decimal>,

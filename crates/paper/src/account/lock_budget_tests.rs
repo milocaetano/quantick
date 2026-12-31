@@ -153,25 +153,22 @@ fn an_entry_over_what_the_day_has_left_goes_trimmed_at_every_door() {
 }
 
 #[test]
-fn a_reversal_at_an_open_loss_closes_whole_and_opens_what_is_left() {
+fn a_reversal_at_an_open_loss_closes_whole_and_opens_nothing_past_the_day() {
     let dir = ScratchDir::new("account-lock-reverse");
     let (mut account, _lock) = account_at_10000(&dir, budget_rules(LockMode::Refuse));
     assert!(account.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(2)));
     account.on_trade(&print(2, 10_000));
     account.on_trade(&print(3, 9700));
     assert_eq!(held(&account), Decimal::TWO, "long 2, 600 down");
-    let events = account
+    // The day allows 1, and 2 are held: whole, it could open 2.
+    account
         .try_reverse_position(half_stopped(9000, 9900))
         .expect("a reversal is trimmed, never refused");
-    assert!(!events.is_empty());
     assert!(
-        (account.take_toast().unwrap_or_default()).starts_with("SIM: trimmed to 1 by the lock"),
+        (account.take_toast().unwrap_or_default()).starts_with("SIM: trimmed to 0 by the lock"),
     );
     account.on_trade(&print(4, 9700));
-    let open = account.position_summary().expect("reversed");
-    assert_eq!((open.side, open.quantity), (Side::Sell, Decimal::ONE));
-    account.on_trade(&print(5, 9900));
-    assert_eq!(held(&account), Decimal::ZERO, "under the stop it kept");
+    assert_eq!(held(&account), Decimal::ZERO, "it only closed");
 }
 
 #[test]

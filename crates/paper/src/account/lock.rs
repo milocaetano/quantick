@@ -855,7 +855,7 @@ impl PaperAccount {
     /// The lock to ask and what an order of `quantity` on `side` would do,
     /// as it measures it; `None` without a lock, or when the order would not
     /// open or grow exposure. One that is `flat_only` fills once the position on
-    /// the other side is gone, and opens all of it.
+    /// the other side is gone.
     pub(super) fn growing_entry(
         &self,
         side: Side,
@@ -866,16 +866,12 @@ impl PaperAccount {
     ) -> Option<(&LockHandle, Entry)> {
         let lock = self.told_lock()?;
         let open = self.venue().position();
-        if let Some(open) = open.filter(|open| flat_only && open.side != side) {
-            // The others on this side close first what no close on its way takes.
-            // One that rests as an entry is not judged again if a later close does.
-            let beside = (self.pending(side, except) - self.kept(open))
-                .max(self.resting_entries(side, except));
+        if open.is_some_and(|open| flat_only && open.side != side) {
             let entry = Entry {
                 quantity,
                 reducing: Decimal::ZERO,
                 held: Decimal::ZERO,
-                exposure: quantity + beside,
+                exposure: self.exposure_after(side, quantity, except),
                 stop_points,
             };
             return Some((lock, entry));
@@ -1009,16 +1005,22 @@ impl PaperAccount {
         self.say_lock_note(&admit, events);
     }
 
-    /// The position on `side` once an order of `quantity` there fills, with
-    /// every other entry on that side working or in flight — `except` the
-    /// one being judged — filled before it, and every close on its way when it
-    /// is the other side.
+    /// The most an order of `quantity` on `side` may leave there, with every
+    /// other entry on that side working or in flight — `except` the one being
+    /// judged — filled before it. A position on the other side takes nothing off
+    /// an order, only off exits resting there: its stop may fill first, and a
+    /// broker caps no order.
     fn exposure_after(&self, side: Side, quantity: Decimal, except: Option<OrderId>) -> Decimal {
-        let filled = quantity + self.pending(side, except);
         match self.venue().position() {
-            Some(open) if open.side == side => open.quantity + filled,
-            Some(open) => (filled - self.kept(open)).max(Decimal::ZERO),
-            None => filled,
+            Some(open) if open.side == side => {
+                open.quantity + quantity + self.pending(side, except)
+            }
+            // Exits resting close first what no close on its way takes.
+            Some(open) => {
+                let beside = self.pending(side, except) - self.kept(open);
+                quantity + beside.max(self.opening_entries(side, except))
+            }
+            None => quantity + self.pending(side, except),
         }
     }
 
@@ -1030,12 +1032,12 @@ impl PaperAccount {
             .fold(Decimal::ZERO, Decimal::saturating_add)
     }
 
-    /// The quantity of those that rest as entries whatever is open: neither watched
-    /// ([`super::reducing`]) nor filling only while flat.
-    fn resting_entries(&self, side: Side, except: Option<OrderId>) -> Decimal {
+    /// The quantity of those no position takes off: all but the exits resting there
+    /// and the ones filling only while flat, of which one alone ever fills.
+    fn opening_entries(&self, side: Side, except: Option<OrderId>) -> Decimal {
         (self.entries(side, except).iter())
-            .filter(|order| order.kind != EntryKind::Market && !order.flat_only)
-            .filter(|order| !self.is_watched(order.id))
+            .filter(|order| !order.flat_only)
+            .filter(|order| order.kind == EntryKind::Market || !self.rests_as_exit(order.id))
             .map(|order| order.quantity)
             .fold(Decimal::ZERO, Decimal::saturating_add)
     }
