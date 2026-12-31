@@ -60,7 +60,7 @@ impl Seen {
                 self.candles
                     .extend(bars.iter().map(|bar| format!("{bar:?}")));
             }
-            other => self.notices.push(format!("unexpected {other:?}")),
+            other => self.notices.push(format!("unexpected {}", row(&other))),
         }
     }
 

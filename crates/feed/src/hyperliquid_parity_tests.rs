@@ -200,8 +200,26 @@ async fn recorded_plugin(
     )
 }
 
-fn debug(events: &[FeedEvent]) -> Vec<String> {
-    events.iter().map(|event| format!("{event:?}")).collect()
+/// An event and all it carries, as text: the port's type prints no `Debug`.
+/// One a Hyperliquid feed has no reason to send shows as `other`.
+pub(super) fn row(event: &FeedEvent) -> String {
+    match event {
+        FeedEvent::Backfilled(trades) => format!("backfilled {trades:?}"),
+        FeedEvent::LiveBatch(trades) => format!("live {trades:?}"),
+        FeedEvent::HistoryPrepended(trades) => format!("older {trades:?}"),
+        FeedEvent::Continuity(continuity) => format!("continuity {continuity:?}"),
+        FeedEvent::DayReference(day) => format!("day {day:?}"),
+        FeedEvent::OhlcvHistory {
+            interval_ms,
+            bars,
+            slice,
+        } => format!("candles {interval_ms} {slice:?} {bars:?}"),
+        _ => "other".to_owned(),
+    }
+}
+
+fn rows(events: &[FeedEvent]) -> Vec<String> {
+    events.iter().map(row).collect()
 }
 
 /// The plugin says `connected` a second time behind the opening backfill, so a
@@ -218,7 +236,7 @@ async fn the_tape_and_its_notices_reach_the_chart_the_same() {
         let (hub, _asked) = recorded_plugin(lines(case), Vec::new(), Vec::new()).await;
         let mut plugin = crate::plugin::spawn_with_hub("BTC", &hub);
         let plugin_events = collect(&mut plugin.events).await;
-        assert_eq!(debug(&plugin_events), debug(&events), "{case}");
+        assert_eq!(rows(&plugin_events), rows(&events), "{case}");
         let plugin_notices = drain(&mut plugin.notices);
         assert_eq!(without_repeats(plugin_notices), notices, "{case}");
         assert_eq!(
@@ -368,7 +386,7 @@ async fn candles_the_day_open_and_an_older_page_reach_the_chart_the_same() {
         plugin.commands.send(command).await.ok().unwrap();
         got.extend(collect(&mut plugin.events).await);
     }
-    assert_eq!(debug(&got), debug(&built_in));
+    assert_eq!(rows(&got), rows(&built_in));
 }
 
 /// A second built-in tab dials the venue again and opens on its recovery window;
@@ -387,7 +405,7 @@ async fn a_tab_that_joins_late_hears_the_whole_tape_and_the_last_one_ends_it() {
                     times.extend(trades.iter().map(|t| t.timestamp_ms));
                 }
                 FeedEvent::Continuity(_) => gaps += 1,
-                other => panic!("unexpected {other:?}"),
+                other => panic!("unexpected {}", row(other)),
             }
         }
         (times, gaps)
