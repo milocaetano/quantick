@@ -24,7 +24,18 @@ impl AppConfig {
             grant.enabled &= registry.is_on(id);
         }
 
-        let stays = |feed: &&FeedConfig| registry.is_on(&feed.provider);
+        // An installed plugin hides every built-in it answers for, off or on:
+        // no feed stays on the built-in while its sibling is gone.
+        let on = |provider: &str| {
+            let installed = registry.installed().iter();
+            let mut answering = installed
+                .filter(|one| one.manifest.answers(provider))
+                .peekable();
+            let answered =
+                answering.peek().is_none() || answering.any(|one| registry.is_on(&one.manifest.id));
+            registry.is_on(provider) && answered
+        };
+        let stays = |feed: &&FeedConfig| on(&feed.provider);
         let mut staying = self.feeds.iter().filter(stays);
         let Some(fallback) = staying.find(|feed| !feed.symbols.is_empty()) else {
             tracing::warn!(
@@ -38,7 +49,7 @@ impl AppConfig {
         };
         let fallback = (fallback.id.clone(), fallback.symbols[0].clone());
         let kept = self.feeds.iter().take(declared).filter(stays).count();
-        self.feeds.retain(|feed| registry.is_on(&feed.provider));
+        self.feeds.retain(|feed| on(&feed.provider));
         // A port for a symbol no MetaTrader feed offers fails validation.
         if metatrader_off {
             self.metatrader.ports.clear();

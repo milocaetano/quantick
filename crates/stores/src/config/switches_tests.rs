@@ -2,10 +2,13 @@
 
 use std::fs;
 
-use crate::config::{AppConfig, ConfigSource, parse_config_source};
+use crate::config::{AppConfig, ConfigSource, DeclaredLayout, parse_config_source};
 use crate::plugins::{PLUGIN_MANIFEST_FILE, PluginRegistry};
 use crate::scratch::ScratchDir;
+use crate::ui_state::plan_opening;
 use quantick_sources::config::built_in_providers;
+use quantick_workspace::arrangement_document::SavedTab;
+use quantick_workspace::workspace_document::Workspace;
 
 const EMBEDDED: &str = include_str!("../../../ui-egui/config/feeds.toml");
 const PLUGIN: &str = "example-broker";
@@ -101,4 +104,77 @@ fn switches_that_leave_no_market_keep_the_feeds_and_no_venue() {
     let loaded = launched(declared.clone(), &off);
     assert_eq!(loaded.feeds, declared.feeds);
     assert_eq!(loaded.broker.launch_venue(), None);
+}
+
+/// The shipped config, loaded with a plugin installed that answers for both
+/// Binance feeds, after `switches` are set.
+fn beside_a_two_feed_plugin(switches: &[(&str, bool)]) -> AppConfig {
+    let home = ScratchDir::new("plugin-two-feeds");
+    let root = home.join("plugins");
+    fs::create_dir_all(&root).expect("the plugins folder");
+    // A program first seen after this is off until switched on.
+    crate::plugins::take_baseline(&root);
+    fs::create_dir_all(root.join("binance")).expect("the plugin folder");
+    let manifest = "schema = 1\nid = \"binance\"\nname = \"Binance\"\nshort_name = \"BIN\"\n\
+                    chip = \"B\"\nversion = \"0.1.0\"\ncapabilities = [\"market_data\"]\n\
+                    command = [\"binance\"]\n\
+                    [[feeds]]\nid = \"binance\"\nname = \"Spot\"\n\
+                    [[feeds]]\nid = \"binance-futures\"\nname = \"Perpetual\"\n\
+                    short_name = \"BINF\"\nsymbol_suffix = \".p\"\n";
+    fs::write(root.join("binance").join(PLUGIN_MANIFEST_FILE), manifest).expect("the manifest");
+    for (id, on) in switches {
+        PluginRegistry::set_enabled(&root, id, *on).expect("switched");
+    }
+    let mut config = config(false, false);
+    let _ = config.load_installed_plugins_from_home(Some(home.to_path_buf()));
+    config
+}
+
+/// A config and a saved tab name the feed and its provider as before, and the
+/// installed plugin now stands behind both.
+#[test]
+fn an_installed_plugin_takes_over_every_feed_it_lists() {
+    let loaded = beside_a_two_feed_plugin(&[("binance", true)]);
+    for (id, symbol) in [("binance", "BTCUSDT"), ("binance-futures", "BTCUSDT.p")] {
+        let feed = loaded.feed(id).expect(id);
+        assert_eq!(feed.provider, id, "{id}: the config's own provider");
+        assert_eq!(feed.manifest().command, ["binance"], "{id}: the plugin's");
+        let tab = SavedTab::new(id, symbol, DeclaredLayout::Flow, "tick:50");
+        let saved = Workspace::new(true, None, 0, vec![tab], None);
+        let mut config = loaded.clone();
+        let opening = plan_opening(saved, &mut config, false, |split| split).expect(id);
+        assert_eq!(
+            (opening.feed.id.as_str(), opening.symbol.as_str()),
+            (id, symbol)
+        );
+    }
+    for (id, symbol) in [("binance", "ETHUSDT.p"), ("binance-futures", "ETHUSDT")] {
+        let mut config = loaded.clone();
+        config.add_symbol(id, symbol).expect("appended");
+        let error = config.validate().expect_err(symbol).to_string();
+        assert!(
+            error.contains(&format!("feed '{id}' requires symbols")),
+            "{error}"
+        );
+    }
+}
+
+/// Off or not yet switched on, it leaves no sibling behind on the built-in; a
+/// saved "binance-futures off" still takes that feed alone.
+#[test]
+fn a_two_feed_plugin_hides_both_built_ins_and_a_feed_switch_takes_one() {
+    for (switches, spot, futures) in [
+        (&[("binance", false)][..], false, false),
+        (&[][..], false, false),
+        (
+            &[("binance", true), ("binance-futures", false)][..],
+            true,
+            false,
+        ),
+    ] {
+        let loaded = beside_a_two_feed_plugin(switches);
+        let left = ["binance", "binance-futures"].map(|id| loaded.feed(id).is_some());
+        assert_eq!(left, [spot, futures], "{switches:?}");
+        loaded.validate().expect("what is left is a whole config");
+    }
 }

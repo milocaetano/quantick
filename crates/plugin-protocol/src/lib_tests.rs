@@ -399,3 +399,46 @@ fn an_optional_field_is_left_out_when_unset_and_skipped_when_unknown() {
         r#"{"type":"tape_gap","symbol":"X","from_ms":1,"to_ms":2}"#
     );
 }
+
+/// A plugin answers for each feed it lists, and a `symbol_suffix` parts that
+/// feed's symbols from its siblings'.
+#[test]
+fn a_suffix_keeps_each_symbol_on_its_own_feed() {
+    let feed = |id: &str, symbol: &str, symbol_suffix: Option<&str>| PluginFeed {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        symbols: vec![symbol.to_owned()],
+        symbol_suffix: symbol_suffix.map(str::to_owned),
+        ..PluginFeed::default()
+    };
+    let mut manifest = sample_manifest();
+    manifest.id = "pair".to_owned();
+    manifest.feeds = vec![
+        feed("pair", "BTCUSDT", None),
+        feed("pair-futures", "BTCUSDT.p", Some(".p")),
+    ];
+    assert!(manifest.validate().is_ok());
+    for (id, answers) in [("pair", true), ("pair-futures", true), ("other", false)] {
+        assert_eq!(manifest.answers(id), answers, "{id}");
+    }
+
+    let takes = "symbols of upper-case letters and digits ending in '.p'";
+    let sibling = "symbols without '.p', which another feed of the same venue takes";
+    for (id, symbol, refused) in [
+        ("pair", "BTCUSDT", None),
+        ("pair", "BTCUSDT.p", Some(sibling)),
+        ("pair", "BTCUSDT.P", Some(sibling)),
+        ("unlisted", "BTCUSDT.p", Some(sibling)),
+        ("pair-futures", "BTCUSDT.p", None),
+        ("pair-futures", "BTCUSDT", Some(takes)),
+        ("pair-futures", "btcusdt.p", Some(takes)),
+        ("pair-futures", ".p", Some(takes)),
+    ] {
+        let said = manifest.refused_symbol(id, symbol);
+        assert_eq!(said.as_deref(), refused, "{id} {symbol}");
+    }
+
+    manifest.feeds[0] = feed("pair", "BTCUSDT.p", None);
+    let error = manifest.validate().expect_err("a symbol on the wrong feed");
+    assert!(error.to_string().contains(sibling), "{error}");
+}

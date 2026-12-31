@@ -150,7 +150,7 @@ fn a_plugin_manifest_offers_its_feeds_and_their_facts() {
             (name, symbols),
             "{id}"
         );
-        assert_eq!(feed.provider, "pair", "{id}");
+        assert_eq!(feed.provider, id, "{id}");
         assert_eq!(venue_look(Some(feed.manifest())), "Crypto default", "{id}");
     }
 }
