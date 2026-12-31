@@ -237,16 +237,14 @@ fn secret_field(
     let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let field = ui.interact(rect, id, Sense::click());
-    // Empty, and never fed: the window's type-ahead and keys take a focused
-    // widget for a text field only when it has this state.
+    // Empty: the window's type-ahead takes a widget with this state for a text field.
     egui::text_edit::TextEditState::default().store(ui.ctx(), id);
     if field.clicked() {
         field.request_focus();
     } else if field.clicked_elsewhere() {
         field.surrender_focus();
     }
-    // Not `Response::has_focus`, false while the window is not in front though
-    // the field still takes keys.
+    // Not `Response::has_focus`, false while the window is not in front.
     let focused = ui.memory(|memory| memory.has_focus(id));
     if focused {
         ui.input_mut(|input| take_typing(input, text));
