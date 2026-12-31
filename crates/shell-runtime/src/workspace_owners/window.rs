@@ -116,10 +116,10 @@ where
     C: WindowChrome<S> + ArrangementChrome<S> + LayoutChrome<S>,
 {
     /// The settings form goes when the drawer is hidden or turned elsewhere.
-    fn drops_edits(&self, act: WindowAct) -> bool {
+    fn drops_edits(&self, act: &WindowAct) -> bool {
         let leaves = match act {
             WindowAct::ToggleDock => true,
-            WindowAct::OpenDockTab(tab) => tab != DockTab::Plugins,
+            WindowAct::OpenDockTab(tab) => *tab != DockTab::Plugins,
             _ => false,
         };
         leaves && self.runtime.plugin_panel.form_edited()

@@ -117,7 +117,7 @@ fn surface<H: Lend<Surfaces> + ?Sized, A: JournalAccess>(
     act: WindowAct,
 ) -> Result<SurfaceResult, ControlError> {
     let mut owner = host.lend();
-    if !cx.by_hand() && owner.drops_edits(act) {
+    if !cx.by_hand() && owner.drops_edits(&act) {
         return Err(crate::plugin_list::settings::form_in_use());
     }
     let changed = owner.act(act);

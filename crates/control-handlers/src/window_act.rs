@@ -13,7 +13,7 @@ pub trait WindowOwner {
     /// moved, or (`false`) it was already so or had nothing to act on.
     fn act(&mut self, act: WindowAct) -> bool;
     /// Whether `act` would drop what the user typed and has not saved.
-    fn drops_edits(&self, _: WindowAct) -> bool {
+    fn drops_edits(&self, _: &WindowAct) -> bool {
         false
     }
 }
