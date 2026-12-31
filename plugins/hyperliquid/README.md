@@ -12,8 +12,8 @@ Hyperliquid perpetuals over public data, speaking the
 - Candles from `candleSnapshot`, two days a slice, newest first, one request at a time.
 - The day's open from the venue's daily candle.
 - Older trades: none, the venue pages no history.
-- Symbol search over `meta`, read once a session. No price tick: the venue fixes none. Coins with
-  a lower-case name (`kPEPE`) are left out, as this plugin could not open them.
+- Symbol search over `meta`, read once a session. No price tick: the venue fixes none.
+- A symbol is asked in capitals, but a thousand-coin keeps its small `k` (`kPEPE`).
 
 quantick ships this folder beside its executable.
 Not settable yet: the 30 s of trade silence that reconnects.

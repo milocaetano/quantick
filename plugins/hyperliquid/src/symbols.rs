@@ -23,9 +23,8 @@ fn request() -> String {
 }
 
 /// The markets of the reply to [`request`]; `None` for another frame. Delisted
-/// coins are left out, and so is a name with a lower-case letter (`kPEPE`):
-/// this plugin asks the venue in capitals and could not open it. The venue
-/// states no fixed price step, so none is sent.
+/// coins are left out, and so is a name [`crate::coin`] would not send as
+/// listed. The venue states no fixed price step, so none is sent.
 ///
 /// # Errors
 /// The venue refused the request.
@@ -43,7 +42,7 @@ pub fn parse(text: &str) -> Option<Result<Vec<PluginSymbolInfoWire>, String>> {
         .iter()
         .filter(|coin| coin.get("isDelisted").and_then(Value::as_bool) != Some(true))
         .filter_map(|coin| coin.get("name").and_then(Value::as_str))
-        .filter(|name| *name == name.to_uppercase())
+        .filter(|name| *name == crate::coin(name))
         .map(|name| PluginSymbolInfoWire {
             symbol: name.to_owned(),
             description: Some(format!("{name} perpetual")),

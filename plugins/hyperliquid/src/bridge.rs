@@ -149,7 +149,7 @@ impl Bridge {
     fn start_tape(&mut self, symbol: &str) {
         self.epochs += 1;
         let epoch = self.epochs;
-        let (url, coin) = (self.opts.venue_url.clone(), symbol.to_uppercase());
+        let (url, coin) = (self.opts.venue_url.clone(), crate::coin(symbol));
 
         let (trades, signals) = mpsc::channel(CHANNEL);
         let (stream_url, stream_coin) = (url.clone(), coin.clone());
@@ -194,7 +194,7 @@ impl Bridge {
     fn start_book(&mut self, symbol: &str) {
         self.epochs += 1;
         let epoch = self.epochs;
-        let (url, coin) = (self.opts.venue_url.clone(), symbol.to_uppercase());
+        let (url, coin) = (self.opts.venue_url.clone(), crate::coin(symbol));
         let (signals, from) = mpsc::channel(CHANNEL);
         let capture = tokio::spawn(async move {
             let backoff = Backoff::for_feed(DEPTH_RECONNECT_SEED ^ epoch);

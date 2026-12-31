@@ -38,7 +38,7 @@ async fn answer(
         );
         return out.send(request.frame(Vec::new(), true, true)).await.ok();
     };
-    let coin = request.symbol.to_uppercase();
+    let coin = crate::coin(&request.symbol);
     let end_ms = request.before_ms.unwrap_or_else(now_ms);
     // A short or failed slice makes the whole answer incomplete.
     let mut complete = true;
