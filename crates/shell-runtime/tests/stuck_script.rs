@@ -61,6 +61,7 @@ fn question(count: i64) -> LockAsk {
         orders: Ok(Vec::new()),
         closing: Ok(0),
         day: Err(Missing::new("not part of this test")),
+        money: Err(Missing::new("not part of this test")),
         bars: BTreeMap::from([("1m".to_owned(), Ok((0..count).map(bar).collect()))]),
     }
 }

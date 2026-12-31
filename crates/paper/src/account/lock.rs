@@ -40,6 +40,7 @@ use rust_decimal::Decimal;
 
 use super::order_locks::{AskedEntry, Became, LooserStop, SCRIPT_LOCK, untold};
 use super::{AccountEnv, LockQuestion, PaperAccount, QuestionKind, RiskRefusal};
+use crate::kept_day::CloseMoney;
 use crate::plugin_api::notices::{Level, Message, YesNo};
 use crate::route::Route;
 use crate::trading_lock::{
@@ -903,6 +904,8 @@ impl PaperAccount {
         if let Some(lock) = self.lock_on(route) {
             let asset = self.lock_at().asset;
             lock.record_close(RouteAsset { route, asset }, trade);
+            let money = self.symbol_money().map(CloseMoney::from);
+            lock.close_was(RouteAsset { route, asset }, &self.symbol, money);
         }
     }
 

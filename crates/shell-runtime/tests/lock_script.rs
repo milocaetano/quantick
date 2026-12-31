@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use quantick_engine::{Bar, Side};
 use quantick_indicators::javascript::{
     AskKind, DAY_CLOSES, ENTRY_RISK_LOCK, JS_LOCK, JsError, JsIndicator, JsScript, LOCK_TEMPLATE,
-    LockAnswer, LockAsk, LockBar, LockClose, LockDay, LockOrder, LockPosition, LockScript,
-    LockStop, Missing, Samples,
+    LockAnswer, LockAsk, LockBar, LockClose, LockDay, LockMoney, LockOrder, LockPosition,
+    LockScript, LockStop, Missing, Samples,
 };
 use quantick_indicators::{InputDetails, InputSpec, InputValue, Looser};
 use quantick_shell_runtime::scripts::script_runtime;
@@ -99,6 +99,11 @@ fn buy(quantity: i64, away: i64) -> LockAsk {
             best: points(80),
             losing_streak: 1,
             closes: Ok(closes(2)),
+        }),
+        money: Ok(LockMoney {
+            currency: "BRL".to_owned(),
+            closed: Ok(points(-24)),
+            others: Vec::new(),
         }),
         bars: BTreeMap::from([("1m".to_owned(), Ok(candles))]),
     }
