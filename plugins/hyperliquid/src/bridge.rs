@@ -298,13 +298,10 @@ impl Bridge {
             }
             Venue::RecoveryOver => {
                 if std::mem::take(&mut tape.backfill_pending) {
+                    let connected = tape.connected;
                     warn!(symbol, "no trades yet; the chart opens empty");
-                    self.send(&PluginToHostMsg::TapeBackfill {
-                        symbol,
-                        trades: Vec::new(),
-                        complete: true,
-                    })
-                    .await?;
+                    self.on_batch(symbol, MappedBatch::default(), true, connected)
+                        .await?;
                 }
             }
             Venue::DayOpen(day_start, open) => {
