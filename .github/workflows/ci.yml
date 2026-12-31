@@ -8,8 +8,8 @@ name: CI
 #   gate        Every event, drafts included. Format, then clippy over the whole
 #               workspace and its tests: the compile verdict. Then guards,
 #               generated-file drift, workflow policy, hooks, Python tests,
-#               cargo-deny, the wasm32 core and goldens, a type-check of the
-#               fuzz targets (supply-chain.yml runs them daily) and the
+#               cargo-deny, the wasm32 core and goldens, the plugin folders,
+#               a type-check of the fuzz targets (supply-chain.yml runs them daily) and the
 #               broker-mt5 tests.
 #               It waits on classify only to skip the drift tests when
 #               linux-tests runs them anyway.
@@ -179,9 +179,11 @@ jobs:
             | tar -xJ -C "$RUNNER_TEMP"
           export PATH="$RUNNER_TEMP/wasmtime-${WASMTIME_VERSION}-x86_64-linux:$PATH"
           cargo test --target wasm32-wasip1 -p quantick-engine --test '*'
-      # Alone, so the plugin gets no feature or crate another member turns on.
-      - name: Built-in plugin builds and tests alone
-        run: cargo test -p quantick-trading-lock
+      # Every folder under plugins/ the diff can affect, none by name.
+      - name: Plugin folders
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/ci/plugin_folders.py
       # The fuzz targets live outside the workspace, so nothing else builds
       # them on a pull request. A type-check on the pinned toolchain keeps a
       # decoder change from breaking them; supply-chain.yml runs every target
@@ -272,6 +274,8 @@ jobs:
       QUANTICK_BUBBLES: ${{ github.workspace }}/crates/ui-egui/config/bubbles.toml
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/rust-setup
         with:
           desktop-deps: "false"
@@ -279,6 +283,11 @@ jobs:
           save-cache: "true"
       - name: Test
         run: python3 tools/ci/run_job_tests.py
+      # The plugin folders that need Windows; the gate has the others.
+      - name: Plugin folders
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python tools/ci/plugin_folders.py
 
   # Windows tests for the feed and chart crates and a few small ones.
   windows-heavy-tests:
