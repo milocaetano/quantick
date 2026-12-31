@@ -40,6 +40,19 @@ fn number(path: &str, key: &str) -> Option<i64> {
     value.split('&').next()?.parse().ok()
 }
 
+/// The refusal scripted for a page asked for below the opening, if any: the
+/// status and the venue's body, spent after `times` answers.
+fn refusal(script: &Value, path: &str, spent: &AtomicUsize) -> Option<(String, String)> {
+    let refused = script.get("refuse")?;
+    let from = number(path, "fromId")?;
+    let times = refused["times"].as_u64().unwrap_or(u64::MAX) as usize;
+    (from < refused["below"].as_i64().unwrap() && spent.fetch_add(1, Ordering::SeqCst) < times)
+        .then(|| {
+            let status = refused["status"].as_str().unwrap().to_owned();
+            (status, refused["body"].to_string())
+        })
+}
+
 /// What one REST request is answered with.
 fn rest_body(script: &Value, path: &str) -> Value {
     if path.contains("/aggTrades") {
@@ -72,7 +85,7 @@ fn rest_body(script: &Value, path: &str) -> Value {
     }
 }
 
-async fn serve_rest(mut socket: TcpStream, script: Arc<Value>) {
+async fn serve_rest(mut socket: TcpStream, script: Arc<Value>, spent: Arc<AtomicUsize>) {
     let mut request = Vec::new();
     let mut buffer = [0; 4096];
     while !request.windows(4).any(|part| part == b"\r\n\r\n") {
@@ -84,9 +97,10 @@ async fn serve_rest(mut socket: TcpStream, script: Arc<Value>) {
     }
     let request = String::from_utf8_lossy(&request);
     let path = request.split_whitespace().nth(1).unwrap_or_default();
-    let body = rest_body(&script, path).to_string();
+    let (status, body) = refusal(&script, path, &spent)
+        .unwrap_or_else(|| ("200 OK".to_owned(), rest_body(&script, path).to_string()));
     let reply = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = socket.write_all(reply.as_bytes()).await;
@@ -100,16 +114,17 @@ async fn venue(script: Value) -> Venue {
     let address = listener.local_addr().unwrap();
     let script = Arc::new(script);
     let used = Arc::new((AtomicUsize::new(0), AtomicUsize::new(0)));
+    let spent = Arc::new(AtomicUsize::new(0));
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
-            let (script, used) = (script.clone(), used.clone());
+            let (script, used, spent) = (script.clone(), used.clone(), spent.clone());
             tokio::spawn(async move {
                 let mut head = [0; 64];
                 let seen = stream.peek(&mut head).await.unwrap_or(0);
                 let head = String::from_utf8_lossy(&head[..seen]).into_owned();
                 let depth = head.contains("@depth");
                 if !depth && !head.contains("@aggTrade") {
-                    return serve_rest(stream, script).await;
+                    return serve_rest(stream, script, spent).await;
                 }
                 let Ok(mut socket) = tokio_tungstenite::accept_async(stream).await else {
                     return;
@@ -359,6 +374,54 @@ async fn an_older_page_starts_under_the_oldest_print_held() {
             (ids.len(), ids.last(), *by_trade_id, *exhausted),
             (100, Some(&newest), by_id, false)
         );
+    }
+}
+
+/// The page a refusal answers: held back while the venue asks for silence,
+/// empty when it fails, and the end of paging where USD-M retains no more.
+/// Each case has a venue of its own, so one host's silence quiets no other.
+#[tokio::test]
+async fn a_refused_older_page_is_waited_out_or_answered_empty() {
+    let rows: Vec<Value> = (1..=12_000)
+        .map(|id| json!([id, "60000.00", "0.001", 1_700_000_000_000_i64 + id, false]))
+        .collect();
+    for (symbol, status, code, times, expected) in [
+        ("BTCUSDT", "429 Too Many Requests", -1003, 1, (100, false)),
+        ("BTCUSDT", "500 Internal Server Error", -1000, 9, (0, false)),
+        ("BTCUSDT.p", "400 Bad Request", -4166, 9, (0, true)),
+    ] {
+        let refuse = json!({"below": 3_001, "status": status, "times": times,
+            "body": {"code": code, "msg": "no"}});
+        let mut host = Host::start(json!({"rows": rows, "trades": [[]], "refuse": refuse})).await;
+        host.say(HostToPluginMsg::SubscribeTape {
+            symbol: symbol.to_owned(),
+            backfill_count: None,
+        })
+        .await;
+        host.heard(QUIET).await;
+        host.say(HostToPluginMsg::LoadOlder {
+            request_id: 1,
+            symbol: symbol.to_owned(),
+            before_ms: 1_700_000_003_001,
+            count: 100,
+        })
+        .await;
+        let mut frames = host.heard(QUIET).await;
+        let Some(PluginToHostMsg::HistoryPrepended {
+            trades, exhausted, ..
+        }) = frames.pop()
+        else {
+            panic!("{status}: the request is answered: {frames:?}");
+        };
+        assert_eq!((trades.len(), exhausted), expected, "{status}");
+        // The limit is said ahead of the page that reached it.
+        match frames.as_slice() {
+            [] => assert!(!exhausted),
+            [PluginToHostMsg::SymbolCapabilities { capabilities, .. }] => {
+                assert!(exhausted && capabilities.history_retention_reached);
+            }
+            other => panic!("{status}: {other:?}"),
+        }
     }
 }
 
