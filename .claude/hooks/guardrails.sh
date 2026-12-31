@@ -873,8 +873,9 @@ api_ships_pr() {
 }
 
 # True when a statement in `$1` moves a PR onto `main`, where an auto-merge
-# armed for `dev` would follow it: `gh pr edit --base`, or a write of `base` to
-# REST `pulls/<n>`. A base the gate cannot read counts as `main`.
+# armed for `dev` would follow it: `gh pr edit --base main`, or a `gh api` call
+# on one `pulls/<n>` that carries `base=` anything but a literal `dev`, or takes
+# its body or a value from a file or stdin.
 retargets_main() {
     printf '%s\n' "$1" | awk '
         { sub(/^#in /, ""); s = $0; gsub(/["\047\\]/, "", s) }
@@ -887,7 +888,13 @@ retargets_main() {
                 if (v == "" || v == "main" || v ~ /[$`]/) hit = 1
             }
         }
-        s ~ /^gh api[ \t]/ && s ~ /pulls\/[^\/ \t]+([ \t]|$)/ && s ~ /[ \t](base=(main([ \t]|$)|\$)|--input)/ { hit = 1 }
+        s ~ /^gh api[ \t]/ && s ~ /pulls\/[^\/ \t?]+\/?([ \t?]|$)/ {
+            if (s ~ /[ \t]--input|=@/) hit = 1
+            while ((i = index(s, "base=")) > 0) {
+                s = substr(s, i + 5)
+                if (s !~ /^dev([ \t]|$)/) hit = 1
+            }
+        }
         END { exit !hit }'
 }
 

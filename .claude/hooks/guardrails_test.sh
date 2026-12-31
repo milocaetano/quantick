@@ -762,13 +762,16 @@ run "does not offer the owner a draft" pr-gate "$(json_bash "$root/wt" "$pinned_
 for moved in "gh pr edit 42 --base main" "gh pr edit 42 -B 'main'" "gh pr edit --base=main" "gh pr edit 42 -Bmain" \
     "gh -R o/r pr edit 42 --base main" "cd $root/wt && gh pr edit 42 --base \$BASE" \
     "gh api -X PATCH repos/o/r/pulls/42 -f base=main" "gh api repos/o/r/pulls/42 --field base=main" \
-    "gh api -X PATCH repos/o/r/pulls/42 --input body.json"; do
+    "gh api -X PATCH repos/o/r/pulls/42 --input body.json" \
+    "gh api -X PATCH repos/o/r/pulls/42 -fbase=main" "gh api -X PATCH repos/o/r/pulls/42 --field=base=main" \
+    "gh api -X PATCH repos/o/r/pulls/42 --raw-field=base=main" "gh api -X PATCH repos/o/r/pulls/42 -F base=@f.txt"; do
     run "refuses moving a PR onto main: $moved" \
         pr-gate "$(json_cmd "$root/wt" "$moved")" deny "not moved onto"
 done
 run "refuses a GraphQL move of a PR's base" \
     pr-gate "$(json_cmd "$root/wt" "gh api graphql -f query='mutation{updatePullRequest(input:{baseRefName:\"main\"}){clientMutationId}}'")" deny "gh api"
 for kept in "gh pr edit 42 --base dev" "gh pr edit 42 --title x" "gh api repos/o/r/pulls/42" \
+    "gh api repos/o/r/pulls/42 --jq .base.ref" "gh api -X PATCH repos/o/r/pulls/42 -f base=dev" \
     "gh api repos/o/r/pulls -f base=main -f head=x -f title=t"; do
     run "leaves alone: $kept" pr-gate "$(json_cmd "$root/wt" "$kept")" silent
 done
