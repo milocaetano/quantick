@@ -695,6 +695,7 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "proptest",
+ "quantick-plugin-kit",
  "quantick-plugin-protocol",
  "reqwest",
  "rustls",
@@ -706,6 +707,16 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "quantick-plugin-kit"
+version = "0.1.0"
+dependencies = [
+ "quantick-plugin-protocol",
+ "thiserror 2.0.28",
+ "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]

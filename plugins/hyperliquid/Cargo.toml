@@ -9,6 +9,7 @@ publish = false
 description = "Standalone Quantick market data provider plugin for Hyperliquid perpetuals"
 
 [dependencies]
+quantick-plugin-kit = { path = "../kit" }
 quantick-plugin-protocol = { path = "../../crates/plugin-protocol" }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 # The TLS provider the websocket connects with: exactly one must be on.
