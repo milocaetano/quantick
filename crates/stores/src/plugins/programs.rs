@@ -37,6 +37,11 @@ pub(crate) fn take_baseline(plugins_root: &Path) {
 
 fn write_baseline(plugins_root: &Path) -> Result<(), StoreError> {
     let registry = PluginRegistry::discover(plugins_root);
+    // A folder that would not list may hide plugins in use: try again next start.
+    let mut problems = registry.diagnostics().iter();
+    if problems.any(|problem| problem.path == plugins_root) {
+        return Ok(());
+    }
     let mut ignored = Vec::new();
     let mut state = load_state_file(plugins_root, &mut ignored);
     let programs = registry.installed().iter();

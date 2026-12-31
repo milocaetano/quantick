@@ -116,7 +116,12 @@ fn record(
     // One replaced without a switch stands as it stood.
     let unswitched = || replacing && !programs::asks_first(plugins_root);
     let enabled = kept.unwrap_or_else(|| manifest.is_scripts() || unswitched());
-    state.enabled.insert(id.clone(), enabled);
+    // A new program gets no line, so that the next launch says it is off.
+    if enabled || !programs::asks_first(plugins_root) {
+        state.enabled.insert(id.clone(), enabled);
+    } else {
+        state.enabled.remove(id);
+    }
     save_state_file(plugins_root, &state)?;
     Ok(enabled)
 }

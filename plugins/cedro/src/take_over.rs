@@ -135,15 +135,7 @@ pub(crate) fn bring(old: &Path, new: &Path) -> io::Result<()> {
         return put(old, new);
     }
     let held = copies(new);
-    // A link, or a copy made here: not read again at every start.
-    let stamp = |path: &Path| {
-        let meta = fs::metadata(path).ok()?;
-        Some((meta.len(), meta.modified().ok()?))
-    };
-    let this = stamp(old);
-    if this.is_some() && held.iter().any(|copy| stamp(copy) == this) {
-        return Ok(());
-    }
+    // By content only: two recordings can share a size and a time.
     let wanted = fs::read(old)?;
     if (held.iter()).any(|copy| fs::read(copy).is_ok_and(|bytes| bytes.starts_with(&wanted))) {
         return Ok(());
@@ -162,13 +154,11 @@ fn put(old: &Path, to: &Path) -> io::Result<()> {
 
 fn copy_whole(old: &Path, to: &Path) -> io::Result<()> {
     let bytes = fs::read(old)?;
-    let modified = fs::metadata(old)?.modified()?;
     let mut name = to.as_os_str().to_owned();
     name.push(format!(".partial-{}", std::process::id()));
     let partial = PathBuf::from(name);
     let mut file = File::create(&partial)?;
     file.write_all(&bytes)?;
-    file.set_modified(modified)?;
     file.sync_all()?;
     drop(file);
     // A rename would replace a file made meanwhile.
