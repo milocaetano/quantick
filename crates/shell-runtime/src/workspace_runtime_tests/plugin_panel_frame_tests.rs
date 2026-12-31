@@ -216,6 +216,31 @@ fn a_stuck_screen_delays_no_other() {
     gate.shut(None);
 }
 
+#[test]
+fn a_press_heard_on_another_chart_sends_nothing() {
+    let home = ScratchDir::new("plugin-frame-moved");
+    let gate: &'static Gate = Box::leak(Box::default());
+    let switch = "// held
+screen({ drawer() { return { height: 7, shapes: [] }; }, press() {
+    return { do: { call: 'plugin.switch', input: {} } }; } });";
+    let mut host = host(&home, &[("range", switch)], Some(gate));
+    let seen = until(&mut host, |host, shown| {
+        height(shown) == 7.0 && host.desk.runtime.plugin_panel.idle()
+    });
+    gate.shut(Some("__press"));
+    seen.act("go", None);
+    frame(&mut host);
+    // Another chart by the time the script answers.
+    host.desk
+        .runtime
+        .plugin_panel
+        .on_chart((9, "OTHER".to_owned()));
+    gate.shut(None);
+    settle(&mut host);
+    let said = host.desk.runtime.plugin_panel.said().expect("said");
+    assert!(said.contains("chart changed"), "{said}");
+}
+
 /// What running `source`'s `hook` in the frame itself takes, as frames did.
 fn in_frame(source: &str, hook: &str) -> Duration {
     let engine = panel_script_runtime();

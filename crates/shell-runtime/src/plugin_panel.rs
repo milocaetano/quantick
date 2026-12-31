@@ -22,6 +22,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use quantick_control::registry::CapabilityDescriptor;
+use quantick_control_handlers::TabDirectory;
 use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::lock_script::Files;
 use quantick_control_handlers::plugin_list::{Folders, Shelf};
@@ -39,7 +40,7 @@ use crate::hand_calls::{Hand, HandResult};
 use crate::scripts::panel_script_runtime;
 
 mod screen;
-use screen::{Heard, Market, Press, Question, Screen, Trust};
+use screen::{Chart, Heard, Market, Press, Question, Screen, Trust};
 
 /// How long the folders and what was read are trusted.
 const LOOK: Duration = Duration::from_secs(1);
@@ -48,6 +49,7 @@ const OLD: &str = "no answer yet; this is what it drew before";
 const NO_ANSWER: &str = "no answer yet";
 /// What is said of a press its screen never got.
 const CHANGED: &str = "the screen changed before the press ran; press again";
+const MOVED: &str = "the chart changed before the press was sent; press again";
 /// The most plugin folders whose marks and lamps are shown.
 const MAX_SCREENS: usize = 8;
 
@@ -74,7 +76,7 @@ pub fn may_read(call: &CapabilityDescriptor) -> bool {
 }
 
 /// The host a panel reads and acts on.
-pub trait PanelHand: Hand {
+pub trait PanelHand: Hand + TabDirectory {
     fn plugin_panel(&mut self) -> &mut PluginPanel;
 
     /// Run `call`, without input, if [`may_read`] admits it: no journal row
@@ -101,12 +103,16 @@ pub struct PluginPanel {
     bare: (String, Option<Instant>),
     /// The strategy library's folder; `None`: the default.
     library: Option<&'static str>,
+    /// Keeps a test's read of the folders unanswered.
+    #[cfg(test)]
+    held: Option<std::sync::mpsc::Sender<Folders>>,
     /// What the folders held when last read.
     pub(crate) shelf: Shelf,
     open: bool,
     dark: bool,
     /// The market of the chart in view.
     market: Market,
+    chart: Chart,
     /// The panel's width and line height, in points.
     size: (f32, f32),
     refused: Option<String>,
@@ -121,6 +127,7 @@ pub struct PluginPanel {
 #[derive(Default)]
 struct Seen {
     screen: String,
+    chart: Chart,
     view: Value,
 }
 
@@ -214,6 +221,11 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
         let acted = std::mem::take(&mut painted.acted);
         (acted, painted.size, painted.choose.take())
     };
+    let tab = host.tab_id_at(host.active_tab_index());
+    let symbol = Lend::<Paper>::lend(host)
+        .active_desk_mut()
+        .map(|desk| desk.account().symbol().to_owned());
+    host.plugin_panel().chart = (tab, symbol.unwrap_or_default());
     let clicked = Lend::<Paper>::lend(host).active_desk_mut().map(|desk| {
         let asset = desk.account().lock_at().asset.to_owned();
         let market = (desk.account().symbol().to_owned(), asset);
@@ -225,14 +237,26 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
         state.refused = None;
     }
     for (id, value, seen) in acted {
-        state.queue(&seen.screen, (id, value), seen.view.clone(), false);
+        let press = Press {
+            id,
+            value,
+            view: seen.view.clone(),
+            chart: seen.chart.clone(),
+        };
+        state.queue(&seen.screen, press);
     }
     if let Some((market, clicks)) = clicked {
         for click in clicks {
             let screen = state.screens.iter().find(|s| s.id == click.screen);
             let kept = screen.and_then(|s| s.kept.get(&market));
             let view = kept.map_or(Value::Null, |kept| kept.view.clone());
-            state.queue(&click.screen, (click.press, None), view, true);
+            let press = Press {
+                id: click.press,
+                value: None,
+                view,
+                chart: state.chart.clone(),
+            };
+            state.queue(&click.screen, press);
         }
     }
     heard(host);
@@ -304,13 +328,11 @@ fn heard<H: PanelHand + ?Sized>(host: &mut H) {
         match screen.hear() {
             Heard::Nothing => {}
             Heard::Loaded => state.round += 1,
-            Heard::Pressed { answer, marked } => {
-                pressed.push((screen.id.clone(), answer, marked));
-            }
+            Heard::Pressed { answer, chart } => pressed.push((screen.id.clone(), answer, chart)),
         }
     }
-    for (plugin, answer, marked) in pressed {
-        sent(host, plugin, answer, marked);
+    for (plugin, answer, chart) in pressed {
+        sent(host, plugin, answer, &chart);
     }
 }
 
@@ -424,24 +446,12 @@ impl PluginPanel {
         self.screens.iter().find(|s| s.id == chosen)
     }
 
-    /// Queue the press `(id, value)` for the screen `screen`, told `view`.
-    fn queue(
-        &mut self,
-        screen: &str,
-        (id, value): (String, Option<String>),
-        view: Value,
-        marked: bool,
-    ) {
+    /// Queue `press` for the screen `screen`.
+    fn queue(&mut self, screen: &str, press: Press) {
         let found = self.screens.iter_mut().find(|s| s.id == screen);
         let Some(screen) = found else {
             self.refused = Some(CHANGED.to_owned());
             return;
-        };
-        let press = Press {
-            id,
-            value,
-            view,
-            marked,
         };
         // A stopped screen's own words already say why.
         if !screen.press(press) && screen.fault.is_none() {
@@ -513,6 +523,7 @@ impl PluginPanel {
             said: said.map(|said| format!("{name}: {said}")),
             seen: Rc::new(Seen {
                 screen: chosen.clone(),
+                chart: self.chart.clone(),
                 view,
             }),
             chosen,
@@ -645,15 +656,19 @@ pub fn press<H: PanelHand + ?Sized>(host: &mut H, id: &str, value: Option<&str>)
         return;
     };
     let (chosen, drawn) = (screen.id.clone(), screen.drawn.get(&state.market));
-    let view = drawn.map_or(Value::Null, |drawn| drawn.view.clone());
-    let id = (id.to_owned(), value.map(str::to_owned));
-    state.queue(&chosen, id, view, false);
+    let press = Press {
+        id: id.to_owned(),
+        value: value.map(str::to_owned),
+        view: drawn.map_or(Value::Null, |drawn| drawn.view.clone()),
+        chart: state.chart.clone(),
+    };
+    state.queue(&chosen, press);
     state.send(now);
 }
 
-/// Send what the press of the screen `plugin` answered, `marked` one a click
-/// on a mark.
-fn sent<H: PanelHand + ?Sized>(host: &mut H, plugin: String, mut answer: Value, marked: bool) {
+/// Send what the press of the screen `plugin` on `chart` answered. Another chart in view since, and nothing is sent: a
+/// call reads the chart it is made on.
+fn sent<H: PanelHand + ?Sized>(host: &mut H, plugin: String, mut answer: Value, chart: &Chart) {
     let state = host.plugin_panel();
     let screen = state.screens.iter_mut().find(|s| s.id == plugin);
     if let Some(screen) = screen
@@ -669,7 +684,11 @@ fn sent<H: PanelHand + ?Sized>(host: &mut H, plugin: String, mut answer: Value, 
     };
     // Each once the one before it was taken, over the rows as they are then,
     // not as the screen was told them.
+    let moved = !steps.is_empty() && host.plugin_panel().chart != *chart;
     let sent = steps.iter().try_for_each(|step| {
+        if moved {
+            return Err(ModelError::host(MOVED));
+        }
         let rows = rows(host)?;
         let call = model::press_call(&plugin, step, &rows)?;
         host.invoke(call)
@@ -677,10 +696,9 @@ fn sent<H: PanelHand + ?Sized>(host: &mut H, plugin: String, mut answer: Value, 
             .map_err(|refused| ModelError::host(refused.message))
     });
     let state = host.plugin_panel();
-    // A mark's click says nothing over the panel unless it is refused.
-    let refused = sent.err().map(|refused| refused.to_string());
-    if refused.is_some() || !marked {
-        state.refused = refused;
+    // A new press already cleared the last refusal.
+    if let Err(refused) = sent {
+        state.refused = Some(refused.to_string());
     }
     // The marks and, after a switch, the strip follow on this frame, and the
     // manager has the folders read again at once.

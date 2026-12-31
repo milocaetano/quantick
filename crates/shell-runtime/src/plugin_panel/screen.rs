@@ -40,6 +40,8 @@ const PRELUDE: &str = "var __screen; function screen(s) { __screen = s; } \
 pub(super) type Files = Vec<(String, String)>;
 /// The market a view is of: its symbol, and its asset as the locks name it.
 pub(super) type Market = (String, String);
+/// The chart a press is made on: its tab and symbol.
+pub(super) type Chart = (u64, String);
 
 /// What the screen's thread is asked: first to load, then to make `calls`.
 struct Job {
@@ -72,8 +74,7 @@ pub(super) struct Press {
     pub id: String,
     pub value: Option<String>,
     pub view: Value,
-    /// A click on a mark, whose screen may be closed.
-    pub marked: bool,
+    pub chart: Chart,
 }
 
 /// The question in flight.
@@ -81,7 +82,7 @@ enum Ask {
     Load,
     Marks(Question),
     Draw(Question),
-    Press { marked: bool },
+    Press(Chart),
 }
 
 struct Busy {
@@ -122,10 +123,10 @@ pub(super) enum Heard {
     Nothing,
     /// The screen loaded: look at once.
     Loaded,
-    /// The answer of a press, `marked` one on a mark.
+    /// The answer of a press made on `chart`.
     Pressed {
         answer: Value,
-        marked: bool,
+        chart: Chart,
     },
 }
 
@@ -153,6 +154,14 @@ pub(super) struct Screen {
 }
 
 impl Screen {
+    #[cfg(test)]
+    pub(super) fn new(id: String) -> Self {
+        Self {
+            id,
+            ..Self::default()
+        }
+    }
+
     /// A screen stopped before it could load, its lamp as it was.
     pub(super) fn stopped(id: String, fault: String, has_lamp: bool, ran: bool) -> Self {
         Self {
@@ -224,29 +233,43 @@ impl Screen {
     }
 
     /// Ask for the marks and the lamp `question` is of, unless the last answer
-    /// was told the same: that one is then as good as new.
+    /// or the one on its way was told the same.
     pub(super) fn want_marks(&mut self, question: Question, now: Instant) {
-        match self.kept.get_mut(&question.market) {
-            Some(kept) if kept.view == question.view => {
-                kept.at = now;
-                self.want_marks.remove(&question.market);
-            }
-            _ if matches!(&self.busy, Some(Busy { ask: Ask::Marks(q), version, .. })
-                if q.view == question.view && *version == self.version) => {}
-            _ => drop(self.want_marks.insert(question.market.clone(), question)),
+        let asked = match &self.busy {
+            Some(Busy {
+                ask: Ask::Marks(q),
+                version,
+                ..
+            }) if q.market == question.market && *version == self.version => Some(&q.view),
+            _ => None,
+        };
+        let kept = self.kept.get_mut(&question.market);
+        let kept = kept.filter(|kept| kept.view == question.view);
+        let same = kept.map(|kept| kept.at = now).is_some();
+        if asked.map_or(same, |view| *view == question.view) {
+            self.want_marks.remove(&question.market);
+        } else {
+            self.want_marks.insert(question.market.clone(), question);
         }
     }
 
     /// [`Self::want_marks`] for the drawer.
     pub(super) fn want_draw(&mut self, question: Question, now: Instant) {
-        match self.drawn.get_mut(&question.market) {
-            Some(drawn) if drawn.view == question.view => {
-                drawn.at = now;
-                self.want_draw.remove(&question.market);
-            }
-            _ if matches!(&self.busy, Some(Busy { ask: Ask::Draw(q), version, .. })
-                if q.view == question.view && *version == self.version) => {}
-            _ => drop(self.want_draw.insert(question.market.clone(), question)),
+        let asked = match &self.busy {
+            Some(Busy {
+                ask: Ask::Draw(q),
+                version,
+                ..
+            }) if q.market == question.market && *version == self.version => Some(&q.view),
+            _ => None,
+        };
+        let drawn = self.drawn.get_mut(&question.market);
+        let drawn = drawn.filter(|drawn| drawn.view == question.view);
+        let same = drawn.map(|drawn| drawn.at = now).is_some();
+        if asked.map_or(same, |view| *view == question.view) {
+            self.want_draw.remove(&question.market);
+        } else {
+            self.want_draw.insert(question.market.clone(), question);
         }
     }
 
@@ -295,10 +318,7 @@ impl Screen {
             (Ask::Load, Job { load, calls })
         } else if let Some(press) = self.presses.pop_front() {
             let input = json!({ "id": press.id, "value": press.value, "view": press.view });
-            let ask = Ask::Press {
-                marked: press.marked,
-            };
-            (ask, Job::call(vec![("__press", input)]))
+            (Ask::Press(press.chart), Job::call(vec![("__press", input)]))
         } else if let Some((_, question)) = self.want_draw.pop_first() {
             let job = Job::call(vec![("__drawer", question.view.clone())]);
             (Ask::Draw(question), job)
@@ -348,10 +368,10 @@ impl Screen {
         let heard = match busy.ask {
             // Old files' answers say nothing of the new ones; a press was
             // made, so what it asks is still sent.
-            Ask::Press { marked } => {
-                let answer = answers.next();
-                answer.map_or(Heard::Nothing, |answer| Heard::Pressed { answer, marked })
-            }
+            Ask::Press(chart) => match answers.next() {
+                Some(answer) => Heard::Pressed { answer, chart },
+                None => Heard::Nothing,
+            },
             _ if !current => return Heard::Nothing,
             Ask::Load => {
                 let reads = answers.next();

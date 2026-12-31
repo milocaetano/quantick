@@ -7,11 +7,7 @@ impl PluginPanel {
     pub(crate) fn load(&mut self, id: &str, files: Vec<(String, String)>) {
         self.screens.retain(|s| s.id == id);
         if self.screens.is_empty() {
-            let id = id.to_owned();
-            self.screens.push(Screen {
-                id,
-                ..Screen::default()
-            });
+            self.screens.push(Screen::new(id.to_owned()));
         }
         if self.chosen.as_deref() != Some(id) {
             self.chosen = Some(id.to_owned());
@@ -31,9 +27,14 @@ impl PluginPanel {
     /// Go by `found`, with a read of the folders under way that never answers.
     pub(crate) fn hold_folders(&mut self, found: Folders) {
         let (held, asked) = channel();
-        std::mem::forget(held);
+        self.held = Some(held);
         self.shelf.found = Some(found);
         self.shelf.asked = Some(asked);
+    }
+
+    /// The chart in view is `chart`, as a frame would find.
+    pub(crate) fn on_chart(&mut self, chart: Chart) {
+        self.chart = chart;
     }
 
     /// Screens run on `engine` from here on.
