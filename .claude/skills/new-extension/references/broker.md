@@ -1,6 +1,6 @@
 # Adding a broker
 
-A broker is always an execution plugin, never another `BrokerVenue` in the core.
+A broker is always an execution plugin in a folder under `plugins/` ([guide](../../../../docs/plugins/README.md)), never another `BrokerVenue` in the core. Copy `plugins/cedro`.
 
 ## Write
 

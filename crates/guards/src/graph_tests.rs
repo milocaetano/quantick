@@ -935,3 +935,23 @@ fn the_guards_depend_on_nothing_in_any_manifest_shape() {
         );
     }
 }
+
+#[test]
+fn a_new_provider_crate_is_sent_to_the_guide() {
+    for name in ["feed-fresh", "broker-fresh"] {
+        let root = workspace("graph-new-provider", &[(name, "")]);
+        let found: Vec<String> = check_fixture(root.path(), 0)
+            .into_iter()
+            .map(|finding| finding.line)
+            .filter(|line| line.contains("provider crate"))
+            .collect();
+        assert_eq!(
+            found,
+            [format!(
+                "crates/{name}/Cargo.toml: a new provider crate — {}",
+                plugin_folders::GUIDE
+            )],
+            "{name}"
+        );
+    }
+}
