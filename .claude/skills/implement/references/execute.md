@@ -14,7 +14,7 @@ Count tool calls: at ~40 since start or handoff on a >8-file plan or ~150k conte
    Reuse a task worktree only if owner, branch, base and status fit; else create one from the pinned base.
    Preserve unrelated changes; work in its directory.
 2. **Build:** first find the owning module, its types and contracts; reuse what the dependency graph lets you import, never mirror it, and delete what the change replaces.
-   Extend existing crates, tables and calls first. A new workspace crate, control family or single-implementation `pub trait` needs its reason in the plan: a second production consumer (a test fake is none), a built-in plugin's crate, a door a real plugin uses, a process/WASM/FFI boundary, dependency direction or headless tests.
+   Extend existing crates, tables and calls first. A new workspace crate, control family or single-implementation `pub trait` needs its reason in the plan: a second production consumer (a test fake is none), a door a real plugin uses, a process/WASM/FFI boundary, dependency direction or headless tests.
    Owner command and result types are the wire types unless the wire must differ.
    New state and decisions go in a headless crate; `ui-egui` adds only an owner field, one-line calls, painting and input.
    Keep APIs narrow: no enum for a bool, no struct or parser beside an existing one.
