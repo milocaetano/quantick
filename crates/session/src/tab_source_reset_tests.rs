@@ -47,7 +47,10 @@ fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
         capabilities: Some(ProviderKind::MetaTrader.capabilities()),
         ..FakePort::default()
     });
-    let mut spawn = |_, _: &str, _: &MetaTraderSettings, _| handle.take().expect("spawned once");
+    let mut spawn = |_: &quantick_stores::config::FeedConfig,
+                     _: &str,
+                     _: &MetaTraderSettings,
+                     _| handle.take().expect("spawned once");
     assert!(tab.reconnect_feed_with_spawn(&test_config(), &mut spawn));
     assert_eq!(
         tab.link.feed_integrity.last_refill, None,
@@ -68,7 +71,10 @@ fn a_reconnect_pages_from_the_oldest_page_still_waiting() {
         assert!(tab.flow_pane.receive_history(page, true), "the page waits");
     }
 
-    let mut spawn = |_, _: &str, _: &MetaTraderSettings, _| FakePort::default();
+    let mut spawn = |_: &quantick_stores::config::FeedConfig,
+                     _: &str,
+                     _: &MetaTraderSettings,
+                     _| FakePort::default();
     assert!(tab.reconnect_feed_with_spawn(&test_config(), &mut spawn));
     let sent = tab.port.requests.iter().find_map(|request| match request {
         LinkRequest::ResumeAfter(seam) => Some(*seam),
@@ -392,7 +398,10 @@ fn reconnect_onto_fresh_feed(tab: &mut TestTab) {
         capabilities: Some(ProviderKind::MetaTrader.capabilities()),
         ..FakePort::default()
     });
-    let mut spawn = |_, _: &str, _: &MetaTraderSettings, _| handle.take().expect("spawned once");
+    let mut spawn = |_: &quantick_stores::config::FeedConfig,
+                     _: &str,
+                     _: &MetaTraderSettings,
+                     _| handle.take().expect("spawned once");
     assert!(tab.reconnect_feed_with_spawn(&test_config(), &mut spawn));
 }
 
@@ -509,7 +518,10 @@ fn the_decimals_last_as_long_as_the_market() {
         (
             "reload",
             |tab| {
-                let mut spawn = |_, _: &str, _: &MetaTraderSettings, _| FakePort::default();
+                let mut spawn = |_: &quantick_stores::config::FeedConfig,
+                                 _: &str,
+                                 _: &MetaTraderSettings,
+                                 _| FakePort::default();
                 assert!(tab.reload_feed_with_spawn(&test_config(), &mut spawn));
             },
             1,
@@ -629,7 +641,10 @@ fn a_fitted_gutter_lasts_as_long_as_the_symbol() {
         (
             "a reload",
             |tab| {
-                let mut spawn = |_, _: &str, _: &MetaTraderSettings, _| FakePort::default();
+                let mut spawn = |_: &quantick_stores::config::FeedConfig,
+                                 _: &str,
+                                 _: &MetaTraderSettings,
+                                 _| FakePort::default();
                 assert!(tab.reload_feed_with_spawn(&test_config(), &mut spawn));
             },
             true,

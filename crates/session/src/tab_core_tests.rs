@@ -105,7 +105,7 @@ fn settle_selection_decides_unchanged_snap_back_or_switch() {
         (
             "switch",
             ("beta", "CCC"),
-            Selection::Switch(ProviderKind::Hyperliquid),
+            Selection::Switch(config.feed("beta").unwrap()),
             ("beta", "CCC"),
         ),
     ];

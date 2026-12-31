@@ -79,10 +79,10 @@ impl SourceOwners for Owners {
             speed: 1.0,
         }
     }
-    fn spawn_live(&mut self, provider: ProviderKind, keep_timeline: bool) {
+    fn spawn_live(&mut self, feed: &FeedConfig, keep_timeline: bool) {
         let floor = self.seams.floor();
         self.calls
-            .push(Call::SpawnLive(provider, keep_timeline, floor));
+            .push(Call::SpawnLive(feed.provider, keep_timeline, floor));
     }
     fn spawn_recording(&mut self, recording: &'static str) -> Option<String> {
         self.calls.push(Call::SpawnRecording);

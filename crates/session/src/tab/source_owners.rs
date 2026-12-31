@@ -18,7 +18,7 @@ use quantick_sources::seams::ResumeSeam;
 
 use super::Tab;
 use quantick_chart::loading::LoadingTask;
-use quantick_stores::config::{AppConfig, ProviderKind};
+use quantick_stores::config::{AppConfig, FeedConfig};
 
 /// Carry out `command` on `tab`, spawning a live feed through `spawn`.
 pub(super) fn execute<S: TabShell>(
@@ -65,12 +65,9 @@ impl<S: TabShell> SourceOwners for TabSource<'_, '_, S> {
     fn describe(&self, recording: &S::Recording) -> RecordingNote {
         S::describe(recording)
     }
-    fn spawn_live(&mut self, provider: ProviderKind, keep_timeline: bool) {
+    fn spawn_live(&mut self, feed: &FeedConfig, keep_timeline: bool) {
         let (symbol, mt, shelf) = (&self.tab.core.symbol, &self.config.metatrader, S::shelf());
-        let handle = match (provider, self.config.plugin_id_of(&self.tab.core.feed_id)) {
-            (ProviderKind::Plugin, Some(id)) => S::spawn_plugin(id, symbol),
-            _ => (self.spawn)(provider, symbol, mt, shelf),
-        };
+        let handle = (self.spawn)(feed, symbol, mt, shelf);
         // Dropping the old handle stops the old feed thread.
         self.tab.attach_with(handle, keep_timeline);
     }

@@ -120,7 +120,7 @@ fn a_tab_switches_its_market_through_the_selection_and_snaps_back_on_an_unknown_
     tab.select("hyperliquid", "BTC");
     assert_eq!(
         tab.settle_selection(&config),
-        Selection::Switch(ProviderKind::Hyperliquid)
+        Selection::Switch(config.feed("hyperliquid").unwrap())
     );
     tab.commit_switch(&config);
     assert_eq!(tab.settle_selection(&config), Selection::Unchanged);

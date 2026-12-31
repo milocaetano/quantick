@@ -20,11 +20,12 @@ use quantick_control_wire::strategy_describe::{Command, Status};
 use quantick_control_wire::widget::WidgetRead;
 use quantick_engine::civil::TzOffset;
 use quantick_feed::FeedHandle;
+use quantick_session::tab_shell::TabShell as _;
 use quantick_session::workspace_menu::WorkspaceMenuState;
 use quantick_shell_runtime::arrangement_adapter::{ArrangementChrome, ChromeCapture};
 use quantick_shell_runtime::layout_adapter::LayoutChrome;
 use quantick_shell_runtime::workspace_owners::{ThemeChrome, TradingChrome, WindowChrome};
-use quantick_stores::config::{AppConfig, ProviderKind};
+use quantick_stores::config::{AppConfig, FeedConfig};
 use quantick_ui_model::indicator_settings::Intent as IndicatorIntent;
 use quantick_ui_model::layout_dialogs::{Effects, Intent};
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
@@ -239,8 +240,8 @@ impl ThemeChrome for ArrangementLender<'_> {
     }
 }
 
-/// Start the feed `feed_id` serves `symbol` from, on `provider`: the spawn
-/// the adapter's [`open_market`] and workspace restore open a tab on.
+/// Start the feed `feed` serves `symbol` from: the spawn the adapter's
+/// [`open_market`] and workspace restore open a tab on.
 ///
 /// One feed per tab, resolved per symbol: a MetaTrader tab binds the port
 /// `[metatrader.ports]` maps its symbol to (`endpoint_for`), so two MT5 tabs
@@ -251,15 +252,6 @@ impl ThemeChrome for ArrangementLender<'_> {
 /// dead chart.
 ///
 /// [`open_market`]: quantick_shell_runtime::arrangement_adapter::ArrangementAdapter::open_market
-pub(super) fn spawn_feed(
-    config: &AppConfig,
-    provider: ProviderKind,
-    feed_id: &str,
-    symbol: &str,
-) -> FeedHandle {
-    let (plugin, shelf) = (
-        config.plugin_id_of(feed_id),
-        quantick_shell_runtime::paper_home::shelf_dir(),
-    );
-    quantick_feed::spawn_for_feed(provider, plugin, symbol, &config.metatrader, shelf)
+pub(super) fn spawn_feed(config: &AppConfig, feed: &FeedConfig, symbol: &str) -> FeedHandle {
+    EguiShell::spawn_live(feed, symbol, &config.metatrader, EguiShell::shelf())
 }

@@ -511,11 +511,6 @@ impl AppConfig {
         self.feed(id).map(|f| f.provider)
     }
 
-    #[must_use]
-    pub fn plugin_id_of(&self, id: &str) -> Option<&str> {
-        self.feed(id).and_then(|f| f.plugin_id.as_deref())
-    }
-
     /// Append a [`FeedConfig`] for every enabled installed plugin declaring
     /// [`quantick_sources::plugin::PluginCapabilityKind::MarketData`] that is
     /// not already present in [`Self::feeds`]. Every feed of the plugin that

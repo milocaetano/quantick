@@ -95,11 +95,11 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
     let dir = crate::scratch::ScratchDir::new("frame-tail-reload");
     let calls = std::cell::Cell::new(0);
     let mut endpoints = Vec::new();
-    let mut spawn = |provider,
+    let mut spawn = |feed: &quantick_stores::config::FeedConfig,
                      symbol: &str,
                      _settings: &quantick_sources::config::MetaTraderSettings,
                      _cache| {
-        assert_eq!(provider, ProviderKind::Binance);
+        assert_eq!(feed.provider, ProviderKind::Binance);
         assert_eq!(symbol, "TESTUSDT");
         calls.set(calls.get() + 1);
         let (feed, ends) = stub_feed();
@@ -326,7 +326,10 @@ fn frame_tail_recoveries_read_the_tab_facts_and_spawn_through_the_injected_spawn
     );
     let calls = std::cell::Cell::new(0);
     let mut endpoints = Vec::new();
-    let mut spawn = |_, _: &str, _: &quantick_sources::config::MetaTraderSettings, _| {
+    let mut spawn = |_: &quantick_stores::config::FeedConfig,
+                     _: &str,
+                     _: &quantick_sources::config::MetaTraderSettings,
+                     _| {
         calls.set(calls.get() + 1);
         let (feed, ends) = stub_feed();
         endpoints.push(ends);

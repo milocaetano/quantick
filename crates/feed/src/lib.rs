@@ -419,24 +419,6 @@ pub fn spawn_for_feed(
     spawn(source, mt5_settings, clock_cache_dir)
 }
 
-/// Start a live feed for `provider`/`symbol`. A shorthand for the common case.
-#[must_use]
-pub fn spawn_live(
-    provider: ProviderKind,
-    symbol: &str,
-    mt5_settings: &MetaTraderSettings,
-    clock_cache_dir: Option<PathBuf>,
-) -> FeedHandle {
-    spawn(
-        FeedSource::Live {
-            provider,
-            symbol: symbol.to_string(),
-        },
-        mt5_settings,
-        clock_cache_dir,
-    )
-}
-
 #[cfg(any(test, feature = "harness"))]
 quantick_operability::declare_hooks![
     /// history paging size

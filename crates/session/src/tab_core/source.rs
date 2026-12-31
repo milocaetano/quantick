@@ -12,10 +12,9 @@
 //! this owner never names the feed crate's request type.
 
 use quantick_engine::DealSample;
-use quantick_sources::config::ProviderKind;
 use quantick_sources::recovery::AutoRoll;
 use quantick_sources::seams::TimelineSeams;
-use quantick_stores::config::AppConfig;
+use quantick_stores::config::{AppConfig, FeedConfig};
 
 use super::{Selection, TabCore};
 
@@ -115,9 +114,9 @@ pub trait SourceOwners {
     fn parts(&mut self) -> SourceParts<'_, Self::Drawing>;
     /// Name `recording` for the log: its label, file, prints and speed.
     fn describe(&self, recording: &Self::Recording) -> RecordingNote;
-    /// Spawn `provider` on the core's symbol and attach it, keeping the
+    /// Spawn `feed` on the core's symbol and attach it, keeping the
     /// timeline's records when `keep_timeline`.
-    fn spawn_live(&mut self, provider: ProviderKind, keep_timeline: bool);
+    fn spawn_live(&mut self, feed: &FeedConfig, keep_timeline: bool);
     /// Spawn `recording` and attach it; the symbol it plays, if it says.
     fn spawn_recording(&mut self, recording: Self::Recording) -> Option<String>;
     /// Drop the attached recording.
@@ -192,28 +191,28 @@ fn switch<O: SourceOwners>(
         (parts.core.feed_id, parts.core.symbol) = parts.core.active.clone();
         return SourceOutcome::Refused(SourceRefusal::BrokerHolds);
     }
-    let provider = match parts.core.settle_selection(config) {
+    let feed = match parts.core.settle_selection(config) {
         Selection::Unchanged => return SourceOutcome::Refused(SourceRefusal::Unchanged),
         Selection::SnappedBack => return SourceOutcome::SnappedBack,
-        Selection::Switch(provider) => provider,
+        Selection::Switch(feed) => feed,
     };
     // The recorder follows the feed, not the toggle; logged here, started by
     // the window's one book-capture decision below.
-    let resume_book_capture = provider.capabilities().book_capture;
+    let resume_book_capture = feed.provider.capabilities().book_capture;
     tracing::info!(
         target: "quantick::app",
         schema_version = 1_u8,
         event_code = "FEED_SWITCH",
         feed = %parts.core.feed_id,
         symbol = %parts.core.symbol,
-        provider = ?provider,
+        provider = ?feed.provider,
         resume_book_capture,
         action = "reset_market_state",
         "switching feed/symbol; resetting chart"
     );
     // Before the attach, which takes a roll that reached this symbol.
     parts.auto_roll.switched_to(&parts.core.symbol);
-    owners.spawn_live(provider, false);
+    owners.spawn_live(feed, false);
     // Every pane rebuilds from scratch, each keeping its own bar spec:
     // retained trades from the old symbol must not leak in.
     owners.candles_market_changed();
@@ -279,7 +278,7 @@ fn close_recording<O: SourceOwners>(
     let core = owners.parts().core;
     (core.feed_id, core.symbol) = core.active.clone();
     core.refresh_chip_label(config);
-    let provider = config.provider_of(&core.feed_id);
+    let feed = config.feed(&core.feed_id);
     tracing::info!(
         target: "quantick::app",
         schema_version = 1_u8,
@@ -290,7 +289,7 @@ fn close_recording<O: SourceOwners>(
         "leaving market replay"
     );
     owners.apply_asset_bubbles();
-    let Some(provider) = provider else {
+    let Some(feed) = feed else {
         // The config changed under us: nothing to go back to, so the chart
         // stays rather than dying.
         owners.reset_market_state(false);
@@ -299,7 +298,7 @@ fn close_recording<O: SourceOwners>(
     // The replay position journals under the replay source, before the
     // attach flips the journal back to live.
     owners.flatten_paper();
-    owners.spawn_live(provider, false);
+    owners.spawn_live(feed, false);
     owners.reset_market_state(false);
     // The live market's readings return ahead of the backfill.
     let readings = owners.parts().core.deal_recorder.take_stash();
@@ -320,7 +319,7 @@ fn recover<O: SourceOwners>(
         return SourceOutcome::Refused(SourceRefusal::RecordingOwnsSource);
     }
     let parts = owners.parts();
-    let Some(provider) = config.provider_of(&parts.core.feed_id) else {
+    let Some(feed) = config.feed(&parts.core.feed_id) else {
         return SourceOutcome::Refused(SourceRefusal::UnknownFeed);
     };
     if !facts.transport {
@@ -344,7 +343,7 @@ fn recover<O: SourceOwners>(
         // the chart, not the session: taken before the handle is swapped so
         // it survives the attach.
         parts.seams.arm(facts.latest_trade_ms);
-        owners.spawn_live(provider, true);
+        owners.spawn_live(feed, true);
         owners.send_resume_seam();
     } else {
         tracing::info!(
@@ -358,7 +357,7 @@ fn recover<O: SourceOwners>(
         );
         // A rebuild has no timeline to resume onto: no floor, no seam.
         parts.seams.disarm();
-        owners.spawn_live(provider, false);
+        owners.spawn_live(feed, false);
         owners.reset_market_state(true);
     }
     // The new session opens with a complete book snapshot; nothing to reset.

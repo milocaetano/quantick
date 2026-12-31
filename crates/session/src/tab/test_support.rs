@@ -315,15 +315,12 @@ impl TabShell for TestShell {
     fn spawn_recording(recording: Infallible, _mt: &MetaTraderSettings) -> FakePort {
         match recording {}
     }
-    fn spawn_plugin(_plugin_id: &str, _symbol: &str) -> FakePort {
-        FakePort::default()
-    }
     fn reveal(_dir: &Path) {}
     fn shelf() -> Option<PathBuf> {
         None
     }
     fn spawn_live(
-        _provider: ProviderKind,
+        _feed: &FeedConfig,
         _symbol: &str,
         _mt: &MetaTraderSettings,
         _shelf: Option<PathBuf>,
