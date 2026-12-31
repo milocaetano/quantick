@@ -449,8 +449,8 @@ impl BinanceLoop {
     /// Neither the boundary nor a failed fetch is the feed going offline, so
     /// neither raises a [`FeedNotice`]: the boundary withdraws paging before the
     /// page goes out, so the run judging it ends on the venue having nothing
-    /// older, and a failure is logged and answered with an empty page, as
-    /// Hyperliquid answers every request.
+    /// older, and a failure is logged and answered with an empty page, so every
+    /// request is answered.
     async fn load_older(&mut self, count: usize, attempt: u32) -> ControlFlow<()> {
         let symbol = &self.symbol;
         let older = match self.earliest_id {

@@ -146,7 +146,6 @@ pub const RANK: &[Crate] = &[
         .consumed_only_by(Named(&["feed", "plugin-conformance"])),
     Crate::new("chart-interaction", 2, Headless, Wasm),
     Crate::new("feed-binance", 2, Unscanned, Native),
-    Crate::new("feed-hyperliquid", 2, Unscanned, Native),
     Crate::new("feed-plugin", 2, Unscanned, Native),
     Crate::new("mcp", 2, Unscanned, Native).consumed_only_by(Named(&[])),
     Crate::new("orderflow", 2, Headless, Wasm),
@@ -183,7 +182,6 @@ const PROVIDER_CRATES: &[&str] = &[
     "broker-mt5",
     "broker-plugin",
     "feed-binance",
-    "feed-hyperliquid",
     "feed-mt5",
     "feed-plugin",
 ];

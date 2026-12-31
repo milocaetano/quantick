@@ -18,6 +18,7 @@ use quantick_stores::bubble_presets::{self, BubblePreset, BubblePresetFile, Pres
 use quantick_stores::config::{
     AppConfig, ConfigSource, EMBEDDED_DEFAULT, load_with_private_section, parse_config_source,
 };
+use quantick_stores::plugins::PluginRegistry;
 
 mod scratch {
     quantick_test_support::scratch!();
@@ -67,9 +68,13 @@ fn logged<T>(run: impl FnOnce() -> T) -> (T, String) {
     (value, lines)
 }
 
+/// `text` as a launch of the shipped download loads it: its plugins installed.
 fn config(text: &str) -> AppConfig {
     let additions = Path::new("no-added-symbols.toml");
-    parse_config_source(text, &ConfigSource::Embedded, additions).unwrap()
+    let mut config = parse_config_source(text, &ConfigSource::Embedded, additions).unwrap();
+    let folders = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+    config.register_installed_plugins(&PluginRegistry::discover(&folders));
+    config
 }
 
 fn backup_of(path: &Path) -> PathBuf {

@@ -54,7 +54,6 @@ fn each_provider_answers_its_own_facts() {
     let rows = [
         crypto("binance", 'B', true, true),
         crypto("binance-futures", 'B', true, true),
-        crypto("hyperliquid", 'H', false, false),
         Row {
             feed: "metatrader-b3",
             wire: "metatrader",

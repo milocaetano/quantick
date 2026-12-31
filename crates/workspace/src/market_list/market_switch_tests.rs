@@ -39,19 +39,19 @@ fn tab(tab_id: u64, feed_id: &str, symbol: &str, replay: bool) -> OpenMarket {
     }
 }
 
-/// B3 with WINZ26 (tab 1, rolling to WINF27) and WDOZ26, Hyperliquid with
+/// B3 with WINZ26 (tab 1, rolling to WINF27) and WDOZ26, Acme with
 /// BTC, and a recording of WINV26 in tab 2.
 fn snapshot() -> MarketSnapshot {
     MarketSnapshot {
         venues: vec![
             venue("b3", "MetaTrader 5 \u{b7} B3", '5'),
-            venue("hyperliquid", "Hyperliquid", 'H'),
+            venue("acme", "Acme", 'H'),
         ],
         markets: vec![
             market("b3", "WINZ26"),
             market("b3", "WINF27"),
             market("b3", "WDOZ26"),
-            market("hyperliquid", "BTC"),
+            market("acme", "BTC"),
         ],
         open: vec![
             tab(1, "b3", "WINZ26", false),
@@ -115,7 +115,7 @@ fn switch_mode_labels_skips_the_tab_and_shows_the_roll_first_without_selecting_i
                 "live",
                 Some("Switch to WDOZ26 \u{b7} MetaTrader 5 \u{b7} B3")
             ),
-            row("BTC", "live", Some("Switch to BTC \u{b7} Hyperliquid")),
+            row("BTC", "live", Some("Switch to BTC \u{b7} Acme")),
         ],
         "no recording, and no plain row for the contract the roll offers"
     );
@@ -125,10 +125,7 @@ fn switch_mode_labels_skips_the_tab_and_shows_the_roll_first_without_selecting_i
         "the default is the first venue row: a reflex Enter never rolls"
     );
     palette.move_selection(1, &shown);
-    assert_eq!(
-        palette.primary_label(&shown),
-        "Switch to BTC \u{b7} Hyperliquid"
-    );
+    assert_eq!(palette.primary_label(&shown), "Switch to BTC \u{b7} Acme");
     palette.move_selection(-2, &shown);
     assert_eq!(
         palette.primary_label(&shown),
@@ -282,7 +279,7 @@ fn enter_switches_with_only_what_the_trader_changed_and_ctrl_enter_is_inert() {
         palette.submit(&shown, false),
         Some(PaletteIntent::Switch(SwitchChoice {
             tab_id: 1,
-            feed_id: "hyperliquid".to_owned(),
+            feed_id: "acme".to_owned(),
             symbol: "BTC".to_owned(),
             bar: None,
             workspace: None,

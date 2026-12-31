@@ -15,7 +15,7 @@ fn d(text: &str) -> Decimal {
 
 /// Every feed id a tab could be on, and none: the shipped catalog must
 /// answer the same for all of them.
-const FEEDS: [&str; 4] = ["metatrader-b3", "binance", "hyperliquid", ""];
+const FEEDS: [&str; 4] = ["metatrader-b3", "binance", "acme", ""];
 
 #[test]
 fn the_shipped_catalog_prices_each_instrument_whatever_the_feed() {

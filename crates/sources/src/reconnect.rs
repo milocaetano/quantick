@@ -2,7 +2,7 @@
 //! read silence that counts as a dead connection.
 //!
 //! Shared by every websocket venue so `quantick-feed-binance` and
-//! `quantick-feed-hyperliquid` keep one schedule without depending on each
+//! every later venue crate keep one schedule without depending on each
 //! other. Pure arithmetic over [`Duration`]: the venue's runtime does the
 //! waiting.
 

@@ -364,7 +364,7 @@ pub enum FeedNotice {
     /// provider-neutral connection state. The headline can also explain an
     /// empty chart while the reconnect loop is working.
     Reconnecting {
-        /// One line, e.g. `Hyperliquid disconnected — reconnecting`.
+        /// One line, e.g. `Binance disconnected — reconnecting`.
         headline: String,
     },
     /// Whatever was being reported is over; the chart speaks for itself now.

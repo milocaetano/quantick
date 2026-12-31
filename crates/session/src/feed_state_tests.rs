@@ -322,10 +322,7 @@ fn only_connected_and_reconnecting_move_the_transport_state() {
             FeedNotice::attention("late supervisor warning", "None."),
             Connected,
         ),
-        (
-            FeedNotice::reconnecting("Hyperliquid disconnected"),
-            Reconnecting,
-        ),
+        (FeedNotice::reconnecting("Acme disconnected"), Reconnecting),
         (FeedNotice::Connected, Connected),
     ] {
         say(&mut link, &mut port, notice.clone());

@@ -155,7 +155,7 @@ fn take_profit_close() -> quantick_trading::ClosedTrade {
 }
 
 /// Every feed id a tab could carry, and none.
-const TAB_FEEDS: [&str; 4] = ["metatrader-b3", "binance", "hyperliquid", ""];
+const TAB_FEEDS: [&str; 4] = ["metatrader-b3", "binance", "acme", ""];
 
 fn shipped_settings() -> crate::pnl::PnlSettings {
     crate::pnl::PnlSettings::load(

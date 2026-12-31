@@ -28,7 +28,6 @@ JOB_OF = {
         "control-local": "windows",
         "feed": "windows-heavy-tests",
         "feed-binance": "windows-heavy-tests",
-        "feed-hyperliquid": "windows-heavy-tests",
         "feed-mt5": "windows-heavy-tests",
         "feed-plugin": "windows-heavy-tests",
         "guards": "windows-heavy-tests",
