@@ -669,6 +669,12 @@ fn a_tape_dragged_shut_follows_the_panes_switch_across_assets() {
     trail.look.live_lane.tape_only = true;
     restored.look.wear(&trail, false, &mut restored.config);
     assert!(!marked(&restored), "a tape-only look's mark is its own");
+    trail.look.live_lane.shut_by_drag = true;
+    restored.look.wear(&trail, false, &mut restored.config);
+    assert!(
+        !restored.config.live_lane.dragged_shut(),
+        "Tape off by hand"
+    );
 
     // Wearing alone files nothing, or two tabs would overwrite each other.
     let store = AssetBubblesStore::default().shared();

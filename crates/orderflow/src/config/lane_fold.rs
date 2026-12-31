@@ -244,7 +244,9 @@ impl LiveLaneStyle {
     /// Whether a drag left the side that is away, shown or already let go.
     #[must_use]
     pub fn dragged_shut(&self) -> bool {
-        self.drag_close.is_some() || (self.shut_by_drag && !self.market_held())
+        // A tape-only look's mark is its Trail's: never a handle for the Tape.
+        let kept = self.shut_by_drag && (self.enabled || !self.tape_only);
+        self.drag_close.is_some() || (kept && !self.market_held())
     }
 
     /// The rail of a side dragged shut or held by the market, on a chart this
