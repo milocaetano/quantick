@@ -9,31 +9,23 @@
 //!
 //! Which backend runs is chosen at [`spawn`] time from a [`FeedSource`], so the
 //! consumer is provider-agnostic: it drains the same [`FeedHandle`] regardless
-//! of where the trades come from. [`binance`] streams public aggTrades
-//! directly; [`plugin`] hosts the provider plugins; [`metatrader`] listens for the local QuantickBridge EA (see
-//! `bridge/mt5/`); [`replay`] plays a recorded session back through the very
-//! same channel, which is what lets market replay reuse the whole chart
-//! untouched.
+//! of where the trades come from. [`plugin`] hosts the provider plugins;
+//! [`metatrader`] listens for the local QuantickBridge EA (see `bridge/mt5/`);
+//! [`replay`] plays a recorded session back through the very same channel,
+//! which is what lets market replay reuse the whole chart untouched.
 //!
 //! This is the level of the graph that owns runtimes, threads and the wall
 //! clock (see [`clock`]); everything below it stays clock-free. `README.md`
 //! states the rule in full.
 
-pub mod binance;
-#[cfg(test)]
-mod binance_admission_tests;
-#[cfg(test)]
-mod binance_history_tests;
 pub mod clock;
 pub mod continuity;
 pub mod day_reference;
 pub mod frame_hang;
 pub mod hooks;
-mod idle_timeout;
 pub mod log_sink;
 pub mod metatrader;
 pub mod mt5_bridge;
-pub mod ohlcv_plan;
 pub mod plugin;
 pub mod plugin_venue;
 pub mod port;
@@ -47,7 +39,6 @@ mod run_files;
 mod scratch;
 pub mod stall;
 pub mod timing;
-mod venue_loop;
 pub mod worker_threads;
 
 use std::path::PathBuf;
@@ -82,7 +73,7 @@ pub enum FeedCommand {
     LoadOlder { count: usize },
     /// The chart this fresh feed now serves already holds prints up to the seam:
     /// a feed that can refill a reconnect hole starts from there instead of
-    /// from an empty chart, Binance and plugins page older from the chart's
+    /// from an empty chart, and plugins page older from the chart's
     /// oldest print, not from their own opening. A recording ignores it.
     ResumeAfter(ResumeSeam),
     /// Enable or disable synchronized order-book capture.
@@ -131,7 +122,7 @@ pub enum FeedCommand {
     /// - `trade_count` is the venue's own count where it publishes one, and 0
     ///   where it does not — 0 meaning "not reported", not "no trades", since
     ///   a candle with no trades is not emitted at all.
-    /// - Only Binance publishes an aggressor split. Elsewhere `buy_volume` and
+    /// - Only some venues publish an aggressor split. Elsewhere `buy_volume` and
     ///   `sell_volume` each carry half the candle's volume, which keeps
     ///   [`Bar::volume`] exact and makes [`Bar::delta`] identically zero — read
     ///   as "not measured", never as "measured and found balanced".
@@ -269,24 +260,6 @@ pub fn fixed_capabilities(capabilities: FeedCapabilities) -> watch::Receiver<Fee
     watch::channel(capabilities).1
 }
 
-/// Translate the boolean lifecycle emitted by a provider reconnect loop into
-/// the app's notice protocol. `ever_connected` distinguishes first-connect
-/// retries from a real reconnect without consulting trade arrival.
-pub(crate) fn connection_notice(
-    connected: bool,
-    ever_connected: &mut bool,
-    provider: &str,
-) -> FeedNotice {
-    if connected {
-        *ever_connected = true;
-        FeedNotice::Connected
-    } else if *ever_connected {
-        FeedNotice::reconnecting(format!("{provider} disconnected — reconnecting"))
-    } else {
-        FeedNotice::working(format!("connecting to {provider}"))
-    }
-}
-
 /// The UI's handle on a running feed: events to drain, commands to send.
 pub struct FeedHandle {
     /// Feed → UI: backfill, prepended history and live trades.
@@ -344,19 +317,6 @@ pub fn initial_backfill_target(default: usize) -> usize {
     default
 }
 
-/// Configure the feed host, once, from the application's composition root
-/// before the first feed spawns: the initial Binance book depth from
-/// `QUANTICK_BOOK_DEPTH` and each provider's trade-stream idle timeout from
-/// the config's feeds. This crate reads neither the environment nor the
-/// config file.
-pub fn configure_launch(
-    book_depth: Option<&str>,
-    idle_timeouts: impl IntoIterator<Item = (String, std::time::Duration)>,
-) {
-    binance::configure_initial_book_depth(book_depth);
-    idle_timeout::configure_idle_timeouts(idle_timeouts);
-}
-
 /// Start the feed for `source` on a background thread, returning the handle the
 /// UI drains and sends commands through. Dropping the handle stops the feed.
 ///
@@ -382,7 +342,7 @@ pub fn spawn(
     }
 }
 
-/// An installed market-data plugin of the id, else the built-in provider, else
+/// An installed market-data plugin of the id, else MetaTrader, else
 /// the answer that the plugin is not installed.
 fn start_live(
     provider: &str,
@@ -397,10 +357,6 @@ fn start_live(
         return plugin::spawn(symbol, &manifest, &install_dir);
     }
     match provider {
-        "binance" => binance::spawn(symbol),
-        "binance-futures" => {
-            binance::spawn_market(symbol, quantick_feed_binance::BinanceMarket::UsdM)
-        }
         METATRADER => metatrader::spawn(symbol, mt5_settings, clock_cache_dir),
         _ => plugin::spawn_unconfigured(provider, symbol),
     }

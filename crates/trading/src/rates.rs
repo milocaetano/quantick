@@ -30,7 +30,7 @@ pub const RATES_HEADER: &str = "# quantick-rates v1";
 pub struct RatePair {
     pub from: Currency,
     pub to: Currency,
-    /// The venue that publishes the pair's daily candle, e.g. `binance`.
+    /// The venue that publishes the pair's daily candle, e.g. `acme`.
     pub venue: String,
     /// The venue's market for it, e.g. `USDTBRL`.
     pub symbol: String,

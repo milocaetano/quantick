@@ -1,7 +1,7 @@
 //! Turning full book images into snapshot-plus-delta streams.
 //!
 //! Venues publish depth in one of two shapes. Some send a starting image and
-//! then incremental updates carrying their own sequence ids (Binance). Others
+//! then incremental updates carrying their own sequence ids. Others
 //! send a *complete image every time anything changes* and carry no ids at all
 //! — MetaTrader 5's DOM works this way: one `OnBookEvent`, one full
 //! `MarketBookGet` result.

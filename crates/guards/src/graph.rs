@@ -145,7 +145,6 @@ pub const RANK: &[Crate] = &[
     Crate::new("broker-plugin", 2, Headless, Native)
         .consumed_only_by(Named(&["feed", "plugin-conformance"])),
     Crate::new("chart-interaction", 2, Headless, Wasm),
-    Crate::new("feed-binance", 2, Unscanned, Native),
     Crate::new("feed-plugin", 2, Unscanned, Native),
     Crate::new("mcp", 2, Unscanned, Native).consumed_only_by(Named(&[])),
     Crate::new("orderflow", 2, Headless, Wasm),
@@ -178,13 +177,7 @@ pub const RANK: &[Crate] = &[
 const FEED_HOSTS: &[&str] = &["feed"];
 
 /// The `feed-*` and `broker-*` crates of today. The list only shrinks.
-const PROVIDER_CRATES: &[&str] = &[
-    "broker-mt5",
-    "broker-plugin",
-    "feed-binance",
-    "feed-mt5",
-    "feed-plugin",
-];
+const PROVIDER_CRATES: &[&str] = &["broker-mt5", "broker-plugin", "feed-mt5", "feed-plugin"];
 
 /// The crate whose shipped sibling dependencies are capped.
 const TOP_OF_THE_GRAPH: &str = "ui-egui";

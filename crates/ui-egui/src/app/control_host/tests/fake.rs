@@ -14,7 +14,7 @@ use quantick_control_handlers::strategy_describe::{DescribeOwner, StrategyDescri
 use quantick_control_wire::strategy_describe::Status;
 use quantick_engine::bar_registry::definitions::TICK;
 use quantick_feed as feed;
-use quantick_sources::config::starting_capabilities;
+use quantick_session::tab::test_support::shipped_capabilities;
 use quantick_ui_model::strategy_describe::{Command, Intent};
 use tokio::sync::mpsc;
 
@@ -56,7 +56,7 @@ impl FakeWindow {
                 events,
                 book_events,
                 notices: feed::silent_notices(),
-                capabilities: feed::fixed_capabilities(starting_capabilities("binance")),
+                capabilities: feed::fixed_capabilities(shipped_capabilities()),
                 latency: feed::unsplit_latency(),
                 commands,
                 replay: None,

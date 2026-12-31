@@ -5,7 +5,7 @@ use quantick_engine::bar_registry::definitions::{TICK, TIME, TRADES};
 /// Every shipped feed names its tab code; a feed without one tags its
 /// tabs with its name's initials, and an unknown id with the id's.
 /// The plugins quantick ships, from their folders in this repository.
-fn shipped_plugins() -> crate::plugins::PluginRegistry {
+pub(crate) fn shipped_plugins() -> crate::plugins::PluginRegistry {
     let folders = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
     crate::plugins::PluginRegistry::discover(&folders)
 }
@@ -741,7 +741,8 @@ fn side_note_labels_inferred_sides_and_stays_silent_on_venue_truth() {
 /// bar's readouts with the story on hover; then the side note.
 #[test]
 fn print_note_discloses_a_recording_then_quote_derived_prints_then_sides() {
-    let (config, _) = sample();
+    let (mut config, _) = sample();
+    config.register_installed_plugins(&shipped_plugins());
     let replay = || Some("replay".to_owned());
     assert_eq!(
         config.print_note("binance", replay(), false),
@@ -1163,13 +1164,15 @@ fn trades_bars_and_deal_recording_are_metatrader_only() {
         )
     };
     for key in [r#"default_bars = "trades:2000""#, "record_deals = true"] {
-        let err = parse(
+        // What a venue counts is its plugin's fact.
+        let mut served = parse(
             &config("binance", key),
             ConfigSource::Embedded,
             &AddedSymbols::default(),
         )
-        .expect_err(key);
-        let message = err.to_string();
+        .expect("nothing is known of a feed before its plugin");
+        served.register_installed_plugins(&shipped_plugins());
+        let message = served.validate().expect_err(key).to_string();
         assert!(message.contains("'f'"), "the feed is named: {message}");
         assert!(
             message.contains("MetaTrader"),

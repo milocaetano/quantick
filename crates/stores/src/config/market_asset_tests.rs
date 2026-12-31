@@ -76,6 +76,7 @@ fn a_real_venue_answers_only_for_itself() {
 #[test]
 fn the_catalog_lists_every_venue_and_market_with_its_explicit_asset() {
     let mut config = shipped();
+    config.register_installed_plugins(&crate::config::config_tests::shipped_plugins());
     let mut added = AddedSymbols::default();
     // The file ships ETHUSDT too: recorded as added before it shipped.
     added.add("binance", "ETHUSDT");

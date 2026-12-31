@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 /// The mini index in two tabs, the first one selected.
 fn two_win_tabs() -> QuantickApp {
     let mut app = app_on(shipped_config(), "metatrader-b3", "WINV26");
-    app.open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
+    adopt_second_tab(&mut app, "BTCUSDT");
     select_market(&mut app, "metatrader-b3", "WIN$N");
     app.runtime.tabs.select(0);
     app

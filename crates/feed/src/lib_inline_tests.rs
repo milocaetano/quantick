@@ -39,22 +39,3 @@ fn a_provider_that_can_split_publishes_its_newest_reading() {
     drop(tx);
     assert_eq!(rx.borrow().map(|split| split.arrival_lag_ms), Some(300));
 }
-
-#[test]
-fn reconnect_loop_lifecycle_uses_explicit_transport_notices() {
-    let mut ever_connected = false;
-
-    assert!(matches!(
-        connection_notice(false, &mut ever_connected, "Binance"),
-        FeedNotice::Working { headline } if headline == "connecting to Binance"
-    ));
-    assert_eq!(
-        connection_notice(true, &mut ever_connected, "Binance"),
-        FeedNotice::Connected
-    );
-    assert!(matches!(
-        connection_notice(false, &mut ever_connected, "Binance"),
-        FeedNotice::Reconnecting { headline }
-            if headline == "Binance disconnected — reconnecting"
-    ));
-}

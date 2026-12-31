@@ -53,12 +53,16 @@ fn launched(mut config: AppConfig, off: &[&str]) -> AppConfig {
 #[test]
 fn with_nothing_switched_off_the_config_loads_as_declared() {
     let loaded = launched(config(true, true), &[]);
-    assert_eq!(loaded, config(true, true));
+    // No plugin serves the shipped default here, so another feed opens.
+    let mut expected = config(true, true);
+    (expected.default_feed, expected.default_symbol) =
+        ("metatrader-tickmill".to_owned(), "XAUUSD".to_owned());
+    assert_eq!(loaded, expected);
 }
 
 #[test]
 fn metatrader_switched_off_takes_its_feeds_and_its_grant() {
-    let loaded = launched(config(true, false), &["metatrader"]);
+    let loaded = beside_a_two_feed_plugin(&[("binance", true), ("metatrader", false)]);
     assert!(loaded.feed("metatrader-b3").is_none());
     assert!(loaded.feed("metatrader-tickmill").is_none());
     assert_eq!(loaded.broker.launch_venue(), None);
@@ -85,10 +89,15 @@ fn a_switch_on_never_grants_a_venue() {
 }
 
 #[test]
-fn a_default_feed_switched_off_gives_way_to_the_first_feed_left() {
-    let loaded = launched(config(false, false), &["binance"]);
-    assert_eq!(loaded.default_feed, "binance-futures");
+fn a_default_feed_with_no_plugin_gives_way_to_the_first_feed_that_runs() {
+    // The default is Binance, which only a plugin serves and none is here.
+    let loaded = launched(config(false, false), &[]);
+    assert_eq!(loaded.default_feed, "metatrader-tickmill");
     loaded.validate().expect("the new default resolves");
+    assert!(
+        loaded.feed("binance").is_some(),
+        "listed, for its chart to say so"
+    );
 }
 
 #[test]
@@ -97,10 +106,7 @@ fn switches_that_leave_no_market_keep_the_feeds_and_no_venue() {
         .iter()
         .map(|one| one.id.as_str())
         .collect();
-    let mut declared = config(true, false);
-    declared
-        .feeds
-        .retain(|feed| feed.manifest().id == feed.provider);
+    let declared = config(true, false);
     let loaded = launched(declared.clone(), &off);
     assert_eq!(loaded.feeds, declared.feeds);
     assert_eq!(loaded.broker.launch_venue(), None);
@@ -125,7 +131,7 @@ fn beside_a_two_feed_plugin(switches: &[(&str, bool)]) -> AppConfig {
     for (id, on) in switches {
         PluginRegistry::set_enabled(&root, id, *on).expect("switched");
     }
-    let mut config = config(false, false);
+    let mut config = config(true, false);
     let _ = config.load_installed_plugins_from_home(Some(home.to_path_buf()));
     config
 }
@@ -159,13 +165,18 @@ fn an_installed_plugin_takes_over_every_feed_it_lists() {
     }
 }
 
-/// Off or not yet switched on, it leaves no sibling behind on the built-in; a
-/// saved "binance-futures off" still takes that feed alone.
+/// Off or not yet switched on, both its feeds stay listed for their charts to
+/// say so; a saved "binance-futures off" still takes that feed alone.
 #[test]
-fn a_two_feed_plugin_hides_both_built_ins_and_a_feed_switch_takes_one() {
+fn a_two_feed_plugin_off_keeps_both_feeds_and_a_feed_switch_takes_one() {
     for (switches, spot, futures) in [
-        (&[("binance", false)][..], false, false),
-        (&[][..], false, false),
+        (&[("binance", false)][..], true, true),
+        (&[][..], true, true),
+        (
+            &[("binance", false), ("binance-futures", false)][..],
+            true,
+            false,
+        ),
         (
             &[("binance", true), ("binance-futures", false)][..],
             true,
@@ -175,6 +186,8 @@ fn a_two_feed_plugin_hides_both_built_ins_and_a_feed_switch_takes_one() {
         let loaded = beside_a_two_feed_plugin(switches);
         let left = ["binance", "binance-futures"].map(|id| loaded.feed(id).is_some());
         assert_eq!(left, [spot, futures], "{switches:?}");
+        let on = switches.contains(&("binance", true));
+        assert_eq!(loaded.default_feed == "binance", on, "{switches:?}");
         loaded.validate().expect("what is left is a whole config");
     }
 }

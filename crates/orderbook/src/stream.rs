@@ -9,7 +9,7 @@
 //! app depend on an unrelated exchange's crate.
 //!
 //! The vocabulary deliberately says nothing about *how* a source stays
-//! synchronized. Binance publishes a REST snapshot plus incremental diffs with
+//! synchronized. Some venues publish a REST snapshot plus incremental diffs with
 //! exchange update ids; MetaTrader's DOM publishes a complete image on every
 //! book event and has no ids at all. Both reach this contract — the second one
 //! through [`SnapshotDiffer`](crate::SnapshotDiffer), which turns full images

@@ -555,6 +555,7 @@ impl AppConfig {
                 self.feeds.push(feed);
             }
         }
+        loading::redirect_declared_looks(self);
     }
 
     /// Discover enabled plugins under `<home>/plugins`, register them into
@@ -583,12 +584,6 @@ impl AppConfig {
         let added = symbols_file::load(&home.join(symbols_file::SYMBOLS_FILE));
         self.merge_plugin_additions(declared, &added);
         registry.enabled_manifests()
-    }
-
-    #[must_use]
-    pub fn idle_timeouts(&self) -> Vec<(String, std::time::Duration)> {
-        let timeout = |f: &FeedConfig| (f.provider.clone(), f.idle_timeout());
-        self.feeds.iter().map(timeout).collect()
     }
 
     /// How far behind feed `id` a chart may fall; defaults for an unknown feed.
@@ -689,7 +684,7 @@ mod sync_limits_tests;
 
 #[cfg(test)]
 #[path = "config_tests.rs"]
-mod config_tests;
+pub(crate) mod config_tests;
 
 #[cfg(test)]
 #[path = "config/provider_facts_tests.rs"]

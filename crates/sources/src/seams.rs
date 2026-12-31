@@ -235,7 +235,7 @@ pub struct ResumeSeam {
     pub last_id: Option<u64>,
     /// The oldest print held, UTC ms: where a *load older* pages from.
     pub oldest_ms: i64,
-    /// Its id, for a venue whose ids last across sessions (Binance) to page
+    /// Its id, for a venue whose ids last across sessions to page
     /// from; `None` when the feed that built the seam numbers its own prints.
     pub oldest_id: Option<u64>,
 }

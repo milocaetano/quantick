@@ -4,7 +4,7 @@ use rust_decimal::Decimal;
 
 /// The aggressor (taker) side of a trade: the side that removed liquidity.
 /// # Venue mappings
-/// Binance `is_buyer_maker` `true` is [`Side::Sell`], `false` is [`Side::Buy`] ([`Side::from_buyer_is_maker`]).
+/// A venue's `is_buyer_maker` `true` is [`Side::Sell`], `false` is [`Side::Buy`] ([`Side::from_buyer_is_maker`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Side {
     /// A buy-initiated (taker-buy) trade — the aggressor lifted the offer.
@@ -14,7 +14,7 @@ pub enum Side {
 }
 
 impl Side {
-    /// Map Binance's `is_buyer_maker` flag to the aggressor side; see [type docs](Side#venue-mappings).
+    /// Map a venue's `is_buyer_maker` flag to the aggressor side; see [type docs](Side#venue-mappings).
     #[must_use]
     pub fn from_buyer_is_maker(is_buyer_maker: bool) -> Self {
         if is_buyer_maker {

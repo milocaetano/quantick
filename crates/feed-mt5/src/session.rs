@@ -3,7 +3,7 @@
 //! The bridge numbers ticks 1, 2, 3… per session. A hole in that sequence
 //! means the transport (socket, bridge buffer) lost ticks — which, per the
 //! data-honesty rule, must be detected and labelled, never papered over. This
-//! mirrors the vocabulary of the Binance `ContinuityTracker`, but for
+//! mirrors the vocabulary a venue plugin labels its own stream with, but for
 //! session-scoped synthetic ids (there is nothing to dedupe across sessions).
 //!
 //! Pure and deterministic: the caller decides what to do with each anomaly

@@ -445,7 +445,8 @@ fn venue_identity_is_market_specific_and_current_feed_presets_cannot_leak() {
 
 #[test]
 fn futures_is_selectable_without_changing_spot_startup_and_refuses_bad_aliases() {
-    let config = shipped();
+    let mut config = shipped();
+    config.register_installed_plugins(&crate::config::config_tests::shipped_plugins());
     assert_eq!(config.default_feed, "binance");
     assert_eq!(config.default_symbol, "BTCUSDT");
     let future = config.feed("binance-futures").unwrap();

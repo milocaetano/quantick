@@ -14,7 +14,7 @@
 //! its executable counterpart.
 //!
 //! Prices travel as strings (exact decimal digits, formatted by the bridge with
-//! the symbol's `digits`), mirroring how Binance ships prices — no float
+//! the symbol's `digits`), mirroring how venues ship prices — no float
 //! round-trips between the terminal and the engine.
 
 use quantick_engine::invariant::Invariant;

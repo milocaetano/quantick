@@ -452,3 +452,107 @@ async fn candles_are_asked_for_with_no_tape_and_come_back_oldest_first() {
         .expect("peer finishes")
         .expect("peer ok");
 }
+
+/// What a chart that ended at `held_ms` gets from a session that sends
+/// `frames`: the prints it keeps and the stretches it marks.
+async fn resumed(held_ms: i64, frames: &[serde_json::Value]) -> (Vec<i64>, Vec<(i64, i64)>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+    let port = listener.local_addr().expect("local addr").port();
+    let lines: String = frames.iter().map(|frame| format!("{frame}\n")).collect();
+    tokio::spawn(async move {
+        let stream = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("connect");
+        let (r, mut w) = stream.into_split();
+        let mut reader = BufReader::new(r);
+        let hello = hello::hello(
+            "venue",
+            "secret".to_owned(),
+            PluginCapabilitiesWire::default(),
+        );
+        let hello = serde_json::to_string(&hello).expect("encode hello") + "\n";
+        w.write_all(hello.as_bytes()).await.expect("write hello");
+        let mut incoming = String::new();
+        reader.read_line(&mut incoming).await.expect("read sub");
+        w.write_all(lines.as_bytes()).await.expect("write frames");
+        while reader.read_line(&mut incoming).await.is_ok_and(|n| n > 0) {}
+    });
+    let (stream, _) = listener.accept().await.expect("accept");
+    let wait = Duration::from_secs(3);
+    let (hello, transport) = connect_accepted_stream(stream, "venue", "secret", wait)
+        .await
+        .expect("handshake");
+    let hub = PluginSessionHub::from_transport(hello, transport, None);
+    let mut handle = spawn_with_hub("BTC", &hub);
+    let seam = ResumeSeam {
+        last_ms: held_ms,
+        held_at_last: 1,
+        last_id: None,
+        oldest_ms: held_ms - 60_000,
+        oldest_id: None,
+    };
+    let resume = FeedCommand::ResumeAfter(seam);
+    assert!(handle.commands.send(resume).await.is_ok(), "told");
+    let mut seams = quantick_sources::seams::TimelineSeams::default();
+    seams.arm(Some(held_ms));
+    let mut kept = Vec::new();
+    while let Ok(Some(event)) = timeout(Duration::from_secs(1), handle.events.recv()).await {
+        let trades = match &event {
+            FeedEvent::Backfilled(trades) | FeedEvent::LiveBatch(trades) => trades.as_slice(),
+            FeedEvent::Live(trade) => std::slice::from_ref(trade),
+            FeedEvent::Continuity(continuity) => {
+                if let Some(gap) = continuity.gap {
+                    seams.retain(gap, "test", "test");
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        let fresh = if seams.armed() {
+            seams.resume(trades, "test", "test")
+        } else {
+            trades
+        };
+        kept.extend(fresh.iter().map(|trade| trade.timestamp_ms));
+    }
+    let marked = seams.gaps().iter().map(|g| (g.from_ms, g.to_ms)).collect();
+    (kept, marked)
+}
+
+/// A chart kept through a reconnect: what was traded while the feed was away is
+/// on the chart or marked, however short.
+#[tokio::test]
+async fn what_a_kept_chart_missed_is_on_it_or_marked() {
+    let print = |ms: i64| {
+        serde_json::json!({"timestamp_ms": ms, "price": "1",
+        "quantity": "1", "side": "buy"})
+    };
+    let backfill = |at: &[i64]| {
+        let trades: Vec<_> = at.iter().map(|&ms| print(ms)).collect();
+        serde_json::json!({"type": "tape_backfill", "symbol": "BTC", "trades": trades,
+            "complete": true})
+    };
+    let live = |ms| serde_json::json!({"type": "trade", "symbol": "BTC", "trade": print(ms)});
+    let tape = [
+        backfill(&[100_000, 101_000, 102_000]),
+        live(105_000),
+        serde_json::json!({"type": "tape_gap", "symbol": "BTC", "from_ms": 105_000,
+            "to_ms": 109_000, "missing_messages": 3, "non_monotonic": false}),
+        live(109_000),
+    ];
+    let hole = (105_000, 109_000);
+    // The opening reaches the held print, ends long after it, or just after.
+    for (held, marked) in [
+        (101_000, vec![hole]),
+        (92_000, vec![(92_000, 100_000), hole]),
+        (99_000, vec![(99_000, 100_000), hole]),
+    ] {
+        assert_eq!(resumed(held, &tape).await.1, marked, "held {held}");
+    }
+    let kept = resumed(101_000, &tape).await.0;
+    assert_eq!(kept, [102_000, 105_000, 109_000]);
+    // The opening read failed: an empty backfill, then live prints.
+    let failed = [backfill(&[]), live(100_000)];
+    let expected = (vec![100_000], vec![(99_000, 100_000)]);
+    assert_eq!(resumed(99_000, &failed).await, expected);
+}
