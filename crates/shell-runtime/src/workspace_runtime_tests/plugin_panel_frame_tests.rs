@@ -79,7 +79,7 @@ fn host(home: &ScratchDir, screens: &[(&str, &str)], gate: Option<&'static Gate>
     let mut files = BTreeMap::new();
     for (id, source) in screens {
         home.write(
-            &format!("plugins/{id}/plugin.toml"),
+            format!("plugins/{id}/plugin.toml"),
             &format!(
                 "schema = 1\nid = \"{id}\"\nname = \"{id}\"\nshort_name = \"{id}\"\n\
                  chip = \"R\"\nversion = \"0.1.0\"\ndescription = \"A test.\"\n\
