@@ -141,13 +141,13 @@ pub trait WorkspaceOwner: TabDirectory {
     fn close_market_tab(&mut self, _tab: u64, _close: bool) -> bool {
         false
     }
-    /// Why the broker keeps this tab open, if it does
-    /// ([`quantick_paper::PaperAccount::leave_block`]).
     /// The windows open besides the main one, as their exit question names
     /// them.
     fn other_windows(&self) -> Vec<String> {
         Vec::new()
     }
+    /// Why the broker keeps this tab open, if it does
+    /// ([`quantick_paper::PaperAccount::leave_block`]).
     fn tab_leave_block(&self, _tab: u64) -> Option<String> {
         None
     }

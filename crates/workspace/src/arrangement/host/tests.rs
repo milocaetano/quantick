@@ -244,6 +244,9 @@ fn colliding_local_ids_and_generations_cannot_accept_foreign_transitions() {
     ));
 }
 
+/// The saved window numbers, the active tab, and each window's tabs after.
+type Restored = ([u64; 3], usize, [&'static [u64]; 2]);
+
 /// A window number as the file holds it: the main window's is absent.
 fn number(window: u64) -> Option<u64> {
     (window != 0).then_some(window)
@@ -254,7 +257,7 @@ fn number(window: u64) -> Option<u64> {
 /// active tab is the one focused.
 #[test]
 fn saved_window_numbers_put_the_tabs_back_into_their_windows() {
-    let rows: [([u64; 3], usize, [&[u64]; 2]); 3] = [
+    let rows: [Restored; 3] = [
         ([0, 3, 3], 1, [&[7], &[8, 9]]),
         ([0, 4, 0], 0, [&[7, 9], &[8]]),
         // The main window had given all its tabs away: the lowest takes it.
