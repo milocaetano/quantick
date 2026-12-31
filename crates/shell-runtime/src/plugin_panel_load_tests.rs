@@ -14,7 +14,7 @@ impl PluginPanel {
             });
         }
         if self.chosen.as_deref() != Some(id) {
-            (self.chosen, self.drawing) = (Some(id.to_owned()), Drawing::default());
+            self.chosen = Some(id.to_owned());
         }
         self.refused = None;
         self.folders = vec![model::Button {
@@ -25,7 +25,49 @@ impl PluginPanel {
         }];
         if let Some(screen) = self.screens.iter_mut().find(|s| s.id == id) {
             screen.load(files);
-            screen.view = Value::Null;
         }
+    }
+
+    /// Go by `found`, with a read of the folders under way that never answers.
+    pub(crate) fn hold_folders(&mut self, found: Folders) {
+        let (held, asked) = channel();
+        std::mem::forget(held);
+        self.shelf.found = Some(found);
+        self.shelf.asked = Some(asked);
+    }
+
+    /// Screens run on `engine` from here on.
+    pub(crate) fn run_on(&mut self, engine: &'static dyn ScriptRuntime) {
+        self.engine = Some(engine);
+    }
+
+    /// No screen owes an answer or waits to be asked.
+    pub(crate) fn idle(&self) -> bool {
+        self.screens.iter().all(Screen::idle)
+    }
+
+    /// The question each screen owes was asked `ago` earlier.
+    pub(crate) fn age(&mut self, ago: Duration) {
+        self.screens.iter_mut().for_each(|s| s.age(ago));
+    }
+
+    /// How many marks the chart in view was last given.
+    pub(crate) fn marks_shown(&self) -> usize {
+        self.marks.len()
+    }
+}
+
+/// Hear and ask, as frames do, until no screen owes anything.
+pub(crate) fn settle<H: PanelHand + ?Sized>(host: &mut H) {
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        heard(host);
+        let state = host.plugin_panel();
+        state.send(Instant::now());
+        if state.idle() {
+            return;
+        }
+        assert!(Instant::now() < until, "a screen never answered");
+        std::thread::sleep(Duration::from_millis(1));
     }
 }

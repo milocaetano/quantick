@@ -9,12 +9,14 @@
 //! another call, once `quantick_ui_model::plugin_panel` admits it. A fault
 //! stops that screen alone, its marks with it and its lamp saying so, until its
 //! files change.
+//! No frame waits for a script: each screen runs on a thread of its own
+//! ([`screen`]), the panel paints its last answer, and an answer it owes for
+//! too long is said, never shown as current.
 //! No folder or file is read on the window's thread: a thread of its own reads
 //! them ([`Folders`]) and the panel goes by the last read it finished.
 //! Owner: `quantick-shell-runtime`.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -25,37 +27,32 @@ use quantick_control_handlers::lock_script::Files;
 use quantick_control_handlers::plugin_list::{Folders, Shelf};
 use quantick_control_handlers::trade::Paper;
 use quantick_control_wire::lock_script::ANSWERS;
-use quantick_strategy::script_runtime::{Script, ScriptFault};
+use quantick_strategy::script_runtime::ScriptRuntime;
 use quantick_ui_model::dock::Intent;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::lamps::ScriptLamp;
 use quantick_ui_model::plugin_panel::{self as model, Drawing};
-use quantick_ui_model::price_marks;
 use quantick_workspace::dock::DockTab;
 use serde_json::{Map, Value, json};
 
 use crate::hand_calls::{Hand, HandResult};
-use crate::scripts::{PANEL_LIMITS, panel_script_runtime};
+use crate::scripts::panel_script_runtime;
+
+mod screen;
+use screen::{Heard, Market, Press, Question, Screen, Trust};
 
 /// How long the folders and what was read are trusted.
 const LOOK: Duration = Duration::from_secs(1);
-/// The most calls one screen reads.
-const MAX_READS: usize = 8;
+/// What is said of a screen that owes an answer, with and without one to show.
+const OLD: &str = "no answer yet; this is what it drew before";
+const NO_ANSWER: &str = "no answer yet";
+/// What is said of a press its screen never got.
+const CHANGED: &str = "the screen changed before the press ran; press again";
 /// The most plugin folders whose marks and lamps are shown.
 const MAX_SCREENS: usize = 8;
 
 /// The plugin manager's screen.
 const MANAGER_JS: &str = include_str!("plugin_manager.js");
-
-/// What the screen is run behind, on the first line of the first file so that
-/// every line keeps its number.
-const PRELUDE: &str = "var __screen; function screen(s) { __screen = s; } \
-     function __reads() { return __screen.reads || []; } \
-     function __drawer(view) { return __screen.drawer(view); } \
-     function __press(p) { return __screen.press(p.id, p.value, p.view); } \
-     function __has(name) { return typeof __screen[name] === 'function'; } \
-     function __marks(view) { return __screen.marks(view); } \
-     function __lamp(view) { return __screen.lamp(view) || null; } ";
 
 /// Whether a panel may make this call to look: one that changes nothing, and
 /// whose answer names no account and no server.
@@ -98,56 +95,41 @@ pub struct PluginPanel {
     chosen: Option<String>,
     /// When the folders were last asked for.
     asked: Option<Instant>,
-    /// `None` drops every kept read.
-    looked: Option<Instant>,
-    /// Each read younger than `LOOK`: its drawing and what the screen was told.
-    looks: Vec<(Instant, Drawing, Value)>,
+    /// Counted up to have every tab's desk read again.
+    round: u64,
+    /// What was last read where no desk keeps it.
+    bare: (String, Option<Instant>),
     /// The strategy library's folder; `None`: the default.
     library: Option<&'static str>,
     /// What the folders held when last read.
     pub(crate) shelf: Shelf,
     open: bool,
     dark: bool,
-    /// The asset of the chart in view, as the locks name it.
-    asset: Option<String>,
+    /// The market of the chart in view.
+    market: Market,
     /// The panel's width and line height, in points.
     size: (f32, f32),
-    pub(crate) drawing: Drawing,
     refused: Option<String>,
-    /// Every screen's marks, as the chart paints them.
+    /// The marks the chart in view was last given.
     marks: Rc<Vec<Value>>,
     painted: Rc<RefCell<Painted>>,
+    /// The engine screens run on; `None`: [`panel_script_runtime`].
+    engine: Option<&'static dyn ScriptRuntime>,
 }
 
-/// One plugin's screen, loaded.
+/// What a painting showed, which a press made on it is told.
 #[derive(Default)]
-struct Screen {
-    id: String,
-    /// Its files by name and text.
-    files: Vec<(String, String)>,
-    /// `None` once a fault stopped it.
-    script: Option<Box<dyn Script>>,
-    reads: Vec<String>,
-    has_marks: bool,
-    has_lamp: bool,
-    /// Its files ran at least once, so `has_lamp` is what they declare.
-    ran: bool,
-    /// What the lamp last answered, by the asset it was told.
-    lamps: BTreeMap<Option<String>, Value>,
-    memo: Value,
-    /// What the drawer was last told.
+struct Seen {
+    screen: String,
     view: Value,
-    /// What the marks were last told, and what they answered.
-    told: Value,
-    marks: Vec<Value>,
-    fault: Option<String>,
 }
 
 /// What the painted panel hands back for the next frame.
 #[derive(Default)]
 struct Painted {
-    /// Each area acted on, with a field's or a list's new value.
-    acted: Vec<(String, Option<String>)>,
+    /// Each area acted on, with a field's or a list's new value and what was
+    /// on screen then.
+    acted: Vec<(String, Option<String>, Rc<Seen>)>,
     size: (f32, f32),
     /// The plugin whose button was pressed.
     choose: Option<String>,
@@ -161,15 +143,17 @@ pub struct Shown {
     pub chosen: String,
     pub name: String,
     pub drawing: Drawing,
-    /// A fault of the screen, a refused press or shapes left out.
+    /// A fault of the screen, an answer it owes, a refused press or shapes
+    /// left out.
     pub said: Option<String>,
+    seen: Rc<Seen>,
     painted: Rc<RefCell<Painted>>,
 }
 
 impl Shown {
     /// The user pressed the area `id`, or gave it `value`.
     pub fn act(&self, id: &str, value: Option<String>) {
-        let acted = (id.to_owned(), value);
+        let acted = (id.to_owned(), value, Rc::clone(&self.seen));
         self.painted.borrow_mut().acted.push(acted);
     }
 
@@ -189,7 +173,11 @@ impl Shown {
     /// What the panel was acted on since the last [`shown`].
     #[must_use]
     pub fn acted(&self) -> Vec<(String, Option<String>)> {
-        self.painted.borrow().acted.clone()
+        let painted = self.painted.borrow();
+        let acted = painted.acted.iter();
+        acted
+            .map(|(id, value, _)| (id.clone(), value.clone()))
+            .collect()
     }
 
     /// The panel is `width` points wide, its text lines `line` high; `true`
@@ -212,7 +200,8 @@ fn choose(painted: &RefCell<Painted>, chosen: &str, id: &str, open: bool) -> Int
 
 /// The panel for this frame, its tab `open` or not, on a `dark` chart or not;
 /// `None` before the first read of the folders. What the last painting handed
-/// back is sent first, and the active tab is given the marks.
+/// back is queued for its screen, the answers that are in are kept, and the
+/// active tab is given the marks. No script is waited for.
 pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
     host: &mut H,
     open: bool,
@@ -225,86 +214,104 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
         let acted = std::mem::take(&mut painted.acted);
         (acted, painted.size, painted.choose.take())
     };
-    for (id, value) in acted {
-        press(host, &id, value.as_deref());
+    let clicked = Lend::<Paper>::lend(host).active_desk_mut().map(|desk| {
+        let asset = desk.account().lock_at().asset.to_owned();
+        let market = (desk.account().symbol().to_owned(), asset);
+        (market, desk.take_mark_clicks())
+    });
+    let state = host.plugin_panel();
+    // A new press takes the last refusal with it.
+    if !acted.is_empty() || clicked.as_ref().is_some_and(|(_, all)| !all.is_empty()) {
+        state.refused = None;
     }
-    let clicked = Lend::<Paper>::lend(host)
-        .active_desk_mut()
-        .map(|desk| desk.take_mark_clicks());
-    for click in clicked.unwrap_or_default() {
-        send(host, Some(&click.screen), &click.press, None);
+    for (id, value, seen) in acted {
+        state.queue(&seen.screen, (id, value), seen.view.clone(), false);
     }
+    if let Some((market, clicks)) = clicked {
+        for click in clicks {
+            let screen = state.screens.iter().find(|s| s.id == click.screen);
+            let kept = screen.and_then(|s| s.kept.get(&market));
+            let view = kept.map_or(Value::Null, |kept| kept.view.clone());
+            state.queue(&click.screen, (click.press, None), view, true);
+        }
+    }
+    heard(host);
     let state = host.plugin_panel();
     let opened = !std::mem::replace(&mut state.open, open) && open;
     // A new read of the folders refreshes every screen.
     if state.take_look() {
-        state.looked = None;
+        state.round += 1;
     }
     // One clock for the app, whichever tab or window draws.
     if opened || (state.asked).is_none_or(|at| now.saturating_duration_since(at) >= LOOK) {
         state.asked = Some(now);
         state.ask();
     }
+    if let Some(id) = choose {
+        state.select(Some(id));
+        state.round += 1;
+    }
+    let round = state.round;
+    // Each tab's desk is read on its own clock: two windows take turns.
     let seen = Lend::<Paper>::lend(host).active_desk_mut().map(|desk| {
         let held = desk.account().venue().position();
         let held = held.map(|p| (p.side, p.quantity, p.avg_price));
         let orders = desk.working_orders().len();
         let symbol = desk.account().symbol().to_owned();
         let asset = desk.account().lock_at().asset.to_owned();
-        let stamp = format!("{symbol} {asset} {held:?} {orders} {size:?} {dark}");
+        let stamp = format!("{symbol} {asset} {held:?} {orders} {size:?} {dark} {round}");
         let (_, kept, read, _) = desk.plugin_marks();
         let read = read.filter(|_| *kept == stamp);
-        let asset = Some(asset).filter(|asset| !asset.is_empty());
-        (symbol, stamp, read, asset)
+        ((symbol, asset), stamp, read)
     });
     let state = host.plugin_panel();
     (state.size, state.dark) = (size, dark);
-    state.asset = seen.as_ref().and_then(|(.., asset)| asset.clone());
-    if let Some(id) = choose {
-        state.select(Some(id));
-        state.looked = None;
-    }
-    // Each tab's desk is read on its own clock: two windows take turns.
-    let read = seen.as_ref().map_or(state.looked, |(_, _, read, _)| *read);
-    // Each tab's kept read is drawn back unread; a press or another choice drops all.
-    let looked = state.looked.is_some();
-    (state.looks).retain(|(at, ..)| looked && now.saturating_duration_since(*at) < LOOK);
-    let kept = (state.looks.iter()).find(|(at, ..)| Some(*at) == read && !opened);
-    if let Some((_, drawing, view)) = kept.cloned() {
-        (state.drawing, state.looked) = (drawing, read);
-        if let Some(screen) = state.chosen_mut() {
-            screen.view = view;
-        }
-    } else {
-        state.looked = Some(now);
+    let desk = seen.is_some();
+    let (market, stamp, read) = seen.unwrap_or_else(|| {
+        let stamp = format!("{size:?} {dark} {round}");
+        let read = state.bare.1.filter(|_| state.bare.0 == stamp);
+        (Market::default(), stamp, read)
+    });
+    state.market = market;
+    let due = opened || read.is_none_or(|at| now.saturating_duration_since(at) >= LOOK);
+    if due {
         look(host, open);
-        let state = host.plugin_panel();
-        let view = state.chosen_mut().map_or(Value::Null, |s| s.view.clone());
-        state.looks.push((now, state.drawing.clone(), view));
-        let marks = Rc::clone(&state.marks);
-        let mut owner = Lend::<Paper>::lend(host);
-        if let (Some((symbol, stamp, ..)), Some(desk)) = (seen, owner.active_desk_mut()) {
-            *desk.plugin_marks() = (symbol, stamp, Some(now), marks);
+        if !desk {
+            host.plugin_panel().bare = (stamp, Some(now));
+        } else if let Some(desk) = Lend::<Paper>::lend(host).active_desk_mut() {
+            let (_, kept, read, _) = desk.plugin_marks();
+            (*kept, *read) = (stamp, Some(now));
         }
     }
     let state = host.plugin_panel();
-    let chosen = state.chosen.clone()?;
-    // Chosen and no plugin's: the manager.
-    let found = state.folders.iter().find(|plugin| plugin.id == chosen);
-    let name = found.map_or("Plugins", |plugin| &plugin.name).to_owned();
-    let unknown = &state.drawing.unknown;
-    let unknown = (!unknown.is_empty()).then(|| format!("unknown shapes: {}", unknown.join(", ")));
-    Some(Shown {
-        buttons: model::strip(state.folders.clone()),
-        chosen,
-        said: state
-            .said()
-            .or(unknown)
-            .map(|said| format!("{name}: {said}")),
-        name,
-        drawing: state.drawing.clone(),
-        painted,
-    })
+    state.send(now);
+    let marks = state.marks_now(now);
+    let symbol = state.market.0.clone();
+    if let Some(desk) = Lend::<Paper>::lend(host).active_desk_mut() {
+        let (of, _, _, kept) = desk.plugin_marks();
+        if *of != symbol || !Rc::ptr_eq(kept, &marks) {
+            (*of, *kept) = (symbol, marks);
+        }
+    }
+    host.plugin_panel().panel(painted, now)
+}
+
+/// Keep every answer that is in, and send what a press's answer asks.
+fn heard<H: PanelHand + ?Sized>(host: &mut H) {
+    let state = host.plugin_panel();
+    let mut pressed = Vec::new();
+    for screen in &mut state.screens {
+        match screen.hear() {
+            Heard::Nothing => {}
+            Heard::Loaded => state.round += 1,
+            Heard::Pressed { answer, marked } => {
+                pressed.push((screen.id.clone(), answer, marked));
+            }
+        }
+    }
+    for (plugin, answer, marked) in pressed {
+        sent(host, plugin, answer, marked);
+    }
 }
 
 /// Take up the screens of the last read of the folders, ask each for its marks,
@@ -343,19 +350,15 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
     let files = files.chain(std::iter::once_with(manager));
     for (screen, files) in state.screens.iter_mut().zip(files) {
         match files {
-            Ok(files) => screen.load(files),
+            Ok(files) => {
+                if screen.load(files) {
+                    state.refused = Some(CHANGED.to_owned());
+                }
+            }
             // Forgotten, so the next good read loads afresh.
             Err(why) => {
-                if state.chosen.as_ref() == Some(&screen.id) {
-                    state.drawing = Drawing::default();
-                }
-                *screen = Screen {
-                    id: std::mem::take(&mut screen.id),
-                    fault: Some(why.to_string()),
-                    has_lamp: screen.has_lamp,
-                    ran: screen.ran,
-                    ..Screen::default()
-                };
+                let id = std::mem::take(&mut screen.id);
+                *screen = Screen::stopped(id, why.to_string(), screen.has_lamp, screen.ran);
             }
         }
     }
@@ -363,58 +366,6 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
     mark(host);
     if open {
         draw(host);
-    }
-}
-
-impl Screen {
-    /// Run `files`, unless they already do.
-    fn load(&mut self, files: Vec<(String, String)>) {
-        if self.files == files {
-            return;
-        }
-        (self.fault, self.view, self.told) = (None, Value::Null, Value::Null);
-        self.marks.clear();
-        self.lamps.clear();
-        if self.memo.is_null() {
-            self.memo = json!({});
-        }
-        let texts: Vec<&str> = files.iter().map(|(_, text)| text.as_str()).collect();
-        let source = format!("{PRELUDE}{}", texts.join("\n"));
-        let loaded = panel_script_runtime().load(&source, PANEL_LIMITS);
-        let script = loaded.map_err(|fault| self.fault = Some(said(&fault, &files)));
-        self.script = script.ok();
-        self.files = files;
-        let reads = self.call("__reads", &Value::Null);
-        self.reads = reads
-            .and_then(|reads| serde_json::from_value(reads).ok())
-            .unwrap_or_default();
-        self.reads.truncate(MAX_READS);
-        self.has_marks = self.has("marks");
-        let has_lamp = self.has("lamp");
-        if self.script.is_some() {
-            (self.has_lamp, self.ran) = (has_lamp, true);
-        } else if !self.ran {
-            // Never ran: only its text can say it meant to light one.
-            self.has_lamp = self.files.iter().any(|(_, text)| text.contains("lamp("));
-        }
-    }
-
-    /// Whether the screen has the function `name`.
-    fn has(&mut self, name: &str) -> bool {
-        let has = self.call("__has", &Value::from(name));
-        has == Some(Value::Bool(true))
-    }
-
-    /// Call `hook` of the screen; a fault stops it and takes its marks.
-    fn call(&mut self, hook: &str, input: &Value) -> Option<Value> {
-        let answer = self.script.as_mut()?.call(hook, input, PANEL_LIMITS.fuel);
-        answer
-            .map_err(|fault| {
-                self.fault = Some(said(&fault, &self.files));
-                self.script = None;
-                self.marks.clear();
-            })
-            .ok()
     }
 }
 
@@ -464,29 +415,135 @@ impl PluginPanel {
         let first = self.screens.first().map(|s| s.id.clone());
         let next = if known { wanted } else { first };
         if self.chosen != next {
-            (self.chosen, self.drawing, self.refused) = (next, Drawing::default(), None);
-            self.screens.iter_mut().for_each(|s| s.view = Value::Null);
+            (self.chosen, self.refused) = (next, None);
         }
     }
 
-    fn chosen_mut(&mut self) -> Option<&mut Screen> {
+    fn chosen(&self) -> Option<&Screen> {
         let chosen = self.chosen.as_deref()?;
-        self.screens.iter_mut().find(|s| s.id == chosen)
+        self.screens.iter().find(|s| s.id == chosen)
     }
 
-    /// The screens' lamps on a chart of `asset`, empty for none: what each
-    /// answered when told it, never another's.
+    /// Queue the press `(id, value)` for the screen `screen`, told `view`.
+    fn queue(
+        &mut self,
+        screen: &str,
+        (id, value): (String, Option<String>),
+        view: Value,
+        marked: bool,
+    ) {
+        let found = self.screens.iter_mut().find(|s| s.id == screen);
+        let Some(screen) = found else {
+            self.refused = Some(CHANGED.to_owned());
+            return;
+        };
+        let press = Press {
+            id,
+            value,
+            view,
+            marked,
+        };
+        // A stopped screen's own words already say why.
+        if !screen.press(press) && screen.fault.is_none() {
+            self.refused = Some("too many presses wait for this screen".to_owned());
+        }
+    }
+
+    /// Hand each screen that owes no answer its next question.
+    fn send(&mut self, now: Instant) {
+        let engine = self.engine.unwrap_or_else(panel_script_runtime);
+        for screen in &mut self.screens {
+            screen.ask_next(engine, now);
+        }
+    }
+
+    /// The screens with marks or a lamp that are shown.
+    fn marking(&self) -> impl Iterator<Item = usize> {
+        let marking = |s: &Screen| s.has_marks || s.has_lamp;
+        let screens = self.screens.iter().enumerate();
+        let marking = screens.filter(move |(_, s)| marking(s)).map(|(at, _)| at);
+        marking.take(MAX_SCREENS)
+    }
+
+    /// The marks of the market in view that may be shown now, the same list
+    /// while they do not change.
+    fn marks_now(&mut self, now: Instant) -> Rc<Vec<Value>> {
+        let kept = self.marking().filter_map(|at| {
+            let screen = &self.screens[at];
+            let kept = screen.kept.get(&self.market)?;
+            (screen.trust(kept.at, now) == Trust::Fresh).then_some(&kept.marks)
+        });
+        let marks: Vec<&Value> = kept.flatten().collect();
+        if !self.marks.iter().eq(marks.iter().copied()) {
+            self.marks = Rc::new(marks.into_iter().cloned().collect());
+        }
+        Rc::clone(&self.marks)
+    }
+
+    /// What this frame paints of the chosen screen.
+    fn panel(&self, painted: Rc<RefCell<Painted>>, now: Instant) -> Option<Shown> {
+        let chosen = self.chosen.clone()?;
+        // Chosen and no plugin's: the manager.
+        let found = self.folders.iter().find(|plugin| plugin.id == chosen);
+        let name = found.map_or("Plugins", |plugin| &plugin.name).to_owned();
+        let screen = self.chosen();
+        let drawn = screen.and_then(|s| {
+            let drawn = s.drawn.get(&self.market)?;
+            let shows = s.fault.is_some() || s.trust(drawn.at, now) != Trust::Gone;
+            shows.then_some(drawn)
+        });
+        let fault = screen.and_then(|s| s.fault.clone());
+        let late = screen.is_some_and(|s| s.late(now));
+        let waiting = if drawn.is_some() { OLD } else { NO_ANSWER };
+        let drawing = match drawn {
+            Some(drawn) => drawn.drawing.clone(),
+            None if fault.is_some() => Drawing::default(),
+            None => loading(self.size),
+        };
+        let unknown = &drawing.unknown;
+        let unknown =
+            (!unknown.is_empty()).then(|| format!("unknown shapes: {}", unknown.join(", ")));
+        let said = fault
+            .or_else(|| late.then(|| waiting.to_owned()))
+            .or_else(|| self.refused.clone())
+            .or(unknown);
+        let view = drawn.map_or(Value::Null, |drawn| drawn.view.clone());
+        Some(Shown {
+            buttons: model::strip(self.folders.clone()),
+            said: said.map(|said| format!("{name}: {said}")),
+            seen: Rc::new(Seen {
+                screen: chosen.clone(),
+                view,
+            }),
+            chosen,
+            name,
+            drawing,
+            painted,
+        })
+    }
+
+    /// The screens' lamps on a chart of `symbol` and `asset`: what each
+    /// answered when told it, never another's. One that owes a newer answer
+    /// for too long says it waits.
     #[must_use]
-    pub fn lamps(&self, asset: &str) -> Vec<ScriptLamp> {
-        let asset = (!asset.is_empty()).then(|| asset.to_owned());
+    pub fn lamps(&self, symbol: &str, asset: &str) -> Vec<ScriptLamp> {
+        let market = (symbol.to_owned(), asset.to_owned());
+        let now = crate::metrics::instant_now();
         let lit = self.screens.iter().filter(|screen| screen.has_lamp);
         lit.filter_map(|screen| {
             let plugin = self.folders.iter().find(|p| p.id == screen.id)?;
-            let answer = match &screen.fault {
-                Some(fault) => Err(fault.as_str()),
-                None => Ok(screen.lamps.get(&asset)?),
-            };
-            ScriptLamp::read(plugin, answer)
+            if let Some(fault) = &screen.fault {
+                return ScriptLamp::read(plugin, Err(fault));
+            }
+            let kept = screen.kept.get(&market);
+            let answer = kept.and_then(|kept| kept.lamp.as_ref());
+            let fresh = kept.is_some_and(|kept| screen.trust(kept.at, now) == Trust::Fresh);
+            if fresh {
+                return ScriptLamp::read(plugin, Ok(answer?));
+            }
+            let lit = answer.is_some_and(|answer| !answer.is_null());
+            let owed = screen.late(now) || (kept.is_some() && lit);
+            owed.then(|| ScriptLamp::waiting(plugin))
         })
         .collect()
     }
@@ -503,11 +560,17 @@ impl PluginPanel {
     /// Why the chosen screen is stopped or a press was refused.
     #[must_use]
     pub fn said(&self) -> Option<String> {
-        let mut screens = self.screens.iter();
-        let chosen = screens.find(|s| Some(&s.id) == self.chosen.as_ref());
-        let fault = chosen.and_then(|s| s.fault.clone());
+        let fault = self.chosen().and_then(|s| s.fault.clone());
         fault.or_else(|| self.refused.clone())
     }
+}
+
+/// The drawing of a screen that has not answered yet.
+fn loading((width, line): (f32, f32)) -> Drawing {
+    let line = if line > 0.0 { line } else { 16.0 };
+    let width = if width > 0.0 { width } else { 200.0 };
+    let text = json!(["text", 0, 0, width, "Loading...", "dim"]);
+    model::read(&json!({ "height": line * 2.0, "shapes": [text] }), line)
 }
 
 /// What each call of `reads` answers, by its name.
@@ -525,111 +588,79 @@ fn answers<H: PanelHand + ?Sized>(host: &mut H, reads: Vec<String>) -> Map<Strin
 /// Ask each screen with marks or a lamp for them, when what it would be told
 /// has changed.
 pub(crate) fn mark<H: PanelHand + ?Sized>(host: &mut H) {
-    let screens = &host.plugin_panel().screens;
-    let marking = (0..screens.len()).filter(|&at| screens[at].has_marks || screens[at].has_lamp);
-    let marking: Vec<usize> = marking.take(MAX_SCREENS).collect();
-    for &at in &marking {
+    let marking: Vec<usize> = host.plugin_panel().marking().collect();
+    for at in marking {
         let screen = &host.plugin_panel().screens[at];
-        if screen.script.is_none() {
+        if !screen.asks() {
             continue;
         }
         let reads = screen.reads.clone();
         let data = answers(host, reads);
+        let now = crate::metrics::instant_now();
         let panel = host.plugin_panel();
-        let (dark, asset) = (panel.dark, panel.asset.clone());
+        let (dark, market) = (panel.dark, panel.market.clone());
+        let asset = Some(&market.1).filter(|asset| !asset.is_empty());
         let screen = &mut panel.screens[at];
         let view = json!({ "dark": dark, "asset": asset, "memo": screen.memo, "data": data });
-        if view == screen.told {
-            continue;
-        }
-        screen.told.clone_from(&view);
-        if screen.has_marks
-            && let Some(answer) = screen.call("__marks", &view)
-        {
-            screen.marks = price_marks::read(&answer, &screen.id);
-        }
-        if screen.has_lamp
-            && let Some(answer) = screen.call("__lamp", &view)
-        {
-            screen.lamps.insert(asset, answer);
-        }
-    }
-    let panel = host.plugin_panel();
-    let marks = marking.iter().flat_map(|&at| &panel.screens[at].marks);
-    let marks: Vec<Value> = marks.cloned().collect();
-    if *panel.marks != marks {
-        panel.marks = Rc::new(marks);
+        let question = Question {
+            market,
+            view,
+            line: 0.0,
+        };
+        screen.want_marks(question, now);
     }
 }
 
-/// `fault` of a screen made of `files`, at its file and line.
-fn said(fault: &ScriptFault, files: &[(String, String)]) -> String {
-    let lines = match fault {
-        ScriptFault::Syntax { lines, .. } | ScriptFault::Thrown { lines, .. } => lines.as_slice(),
-        _ => &[],
-    };
-    let Some(&(mut line)) = lines.first() else {
-        return fault.to_string();
-    };
-    for (file, text) in files {
-        let length = text.split('\n').count();
-        if line <= length {
-            return format!("{file} line {line}: {fault}");
-        }
-        line -= length;
-    }
-    fault.to_string()
-}
-
-/// Tell the chosen screen what there is now, and draw it when that changed.
+/// Ask the chosen screen to draw what there is now, when that changed.
 pub(crate) fn draw<H: PanelHand + ?Sized>(host: &mut H) {
-    let Some(screen) = host.plugin_panel().chosen_mut() else {
+    let Some(screen) = host.plugin_panel().chosen().filter(|s| s.asks()) else {
         return;
     };
     let reads = screen.reads.clone();
     let data = answers(host, reads);
+    let now = crate::metrics::instant_now();
     let panel = host.plugin_panel();
-    let ((width, line), dark, asset) = (panel.size, panel.dark, panel.asset.clone());
-    let Some(screen) = panel.chosen_mut() else {
+    let ((width, line), dark, market) = (panel.size, panel.dark, panel.market.clone());
+    let asset = Some(&market.1).filter(|asset| !asset.is_empty());
+    let chosen = panel.chosen.as_deref();
+    let Some(screen) = panel
+        .screens
+        .iter_mut()
+        .find(|s| Some(s.id.as_str()) == chosen)
+    else {
         return;
     };
     let view = json!({ "width": width, "unit": line, "dark": dark,
         "asset": asset, "memo": screen.memo, "data": data });
-    if view == screen.view {
-        return;
-    }
-    screen.view.clone_from(&view);
-    // A stopped screen keeps its last drawing.
-    if let Some(answer) = screen.call("__drawer", &view) {
-        panel.drawing = model::read(&answer, line);
-    }
+    screen.want_draw(Question { market, view, line }, now);
 }
 
-/// The user pressed the area `id`, or gave the field or list `id` the `value`.
+/// The user pressed the area `id`, or gave the field or list `id` the `value`,
+/// on what the chosen screen last drew. It is sent once its script answers.
 pub fn press<H: PanelHand + ?Sized>(host: &mut H, id: &str, value: Option<&str>) {
-    send(host, None, id, value);
-}
-
-/// [`press`], or with `marked` a click on that screen's mark, told its marks' view.
-fn send<H: PanelHand + ?Sized>(host: &mut H, marked: Option<&str>, id: &str, value: Option<&str>) {
+    let now = crate::metrics::instant_now();
     let state = host.plugin_panel();
     state.refused = None;
-    let screen = match marked {
-        Some(by) => state.screens.iter_mut().find(|s| s.id == by),
-        None => state.chosen_mut(),
-    };
-    let Some(screen) = screen else {
+    let Some(screen) = state.chosen() else {
         return;
     };
-    let view = marked.map_or(&screen.view, |_| &screen.told);
-    let input = json!({ "id": id, "value": value, "view": view });
-    let Some(mut answer) = screen.call("__press", &input) else {
-        return;
-    };
-    if !answer["memo"].is_null() {
+    let (chosen, drawn) = (screen.id.clone(), screen.drawn.get(&state.market));
+    let view = drawn.map_or(Value::Null, |drawn| drawn.view.clone());
+    let id = (id.to_owned(), value.map(str::to_owned));
+    state.queue(&chosen, id, view, false);
+    state.send(now);
+}
+
+/// Send what the press of the screen `plugin` answered, `marked` one a click
+/// on a mark.
+fn sent<H: PanelHand + ?Sized>(host: &mut H, plugin: String, mut answer: Value, marked: bool) {
+    let state = host.plugin_panel();
+    let screen = state.screens.iter_mut().find(|s| s.id == plugin);
+    if let Some(screen) = screen
+        && !answer["memo"].is_null()
+    {
         screen.memo = answer["memo"].take();
     }
-    let plugin = screen.id.clone();
     // Read by key only: a press may answer anything.
     let steps = match answer.get_mut("do").map(Value::take).unwrap_or_default() {
         Value::Array(steps) => steps,
@@ -646,16 +677,16 @@ fn send<H: PanelHand + ?Sized>(host: &mut H, marked: Option<&str>, id: &str, val
             .map_err(|refused| ModelError::host(refused.message))
     });
     let state = host.plugin_panel();
-    state.refused = sent.err().map(|refused| refused.to_string());
+    // A mark's click says nothing over the panel unless it is refused.
+    let refused = sent.err().map(|refused| refused.to_string());
+    if refused.is_some() || !marked {
+        state.refused = refused;
+    }
     // The marks and, after a switch, the strip follow on this frame, and the
     // manager has the folders read again at once.
-    state.looked = None;
+    state.round += 1;
     if plugin == model::MANAGER {
         state.asked = None;
-    }
-    // A mark's screen may be closed: the next look draws what is open.
-    if marked.is_none() {
-        draw(host);
     }
 }
 
@@ -673,4 +704,4 @@ fn rows<H: PanelHand + ?Sized>(host: &mut H) -> Result<Vec<(String, String)>, Mo
 
 #[cfg(test)]
 #[path = "plugin_panel_load_tests.rs"]
-mod load_tests;
+pub(crate) mod load_tests;

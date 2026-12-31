@@ -48,6 +48,14 @@ would be told has changed. `unit` is the height of a line of text. `asset` is
 the chart in view's, as the locks name it (`WIN*` where a family is
 configured), or null.
 
+`drawer`, `marks`, `lamp` and `press` run beside the chart, one at a time per
+screen, so a slow one holds up no frame and no other screen. quantick paints
+the last answer meanwhile. After 1 s with no answer the panel says so, the
+marks go and the lamp says "waiting"; an answer older than 3 s is not shown
+at all. A press is told the view of the drawing it was made on and runs once,
+when the screen is free; 16 may wait. Before the first answer the panel says
+"Loading...".
+
 ## Shapes
 
 ```

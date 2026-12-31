@@ -36,6 +36,19 @@ pub struct ScriptLamp {
 }
 
 impl ScriptLamp {
+    /// The lamp of a `plugin` whose screen owes its answer: no old word of it.
+    #[must_use]
+    pub fn waiting(plugin: &Button) -> Self {
+        Self {
+            plugin: plugin.id.clone(),
+            tone: Tone::Near,
+            icon: plugin.glyph.clone(),
+            word: plugin.name.chars().take(WORD_CHARS).collect(),
+            figures: "waiting".to_owned(),
+            hover: format!("{}: no answer yet", plugin.name),
+        }
+    }
+
     /// The lamp of `plugin`: what its script answered, else the fault that
     /// stopped its screen. A null answer shows none; a stopped screen, or an
     /// answer that is no lamp, says so.

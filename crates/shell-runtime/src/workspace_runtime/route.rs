@@ -245,7 +245,8 @@ impl<S: TabShell> super::WorkspaceRuntime<S> {
     /// The top bar's lamps on the chart `account` trades from.
     #[must_use]
     pub fn lamps(&self, account: &PaperAccount) -> Vec<RowLamp> {
-        let scripts = self.plugin_panel.lamps(account.lock_at().asset);
+        let asset = account.lock_at().asset;
+        let scripts = self.plugin_panel.lamps(account.symbol(), asset);
         lamps::lit(account, self.kill_notice().as_ref(), scripts)
     }
 }
