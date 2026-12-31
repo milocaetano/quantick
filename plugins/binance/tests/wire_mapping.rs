@@ -33,3 +33,13 @@ fn recorded_ws_message_maps() {
     assert_eq!(trade.side, Side::Buy);
     assert_eq!(trade.timestamp_ms, 1_700_000_000_450);
 }
+
+/// The copy quantick's side of the comparison reads says what `plugin.toml` does.
+#[test]
+fn the_recorded_manifest_is_the_shipped_one() {
+    let shipped: quantick_plugin_protocol::PluginManifest =
+        toml::from_str(include_str!("../plugin.toml")).unwrap();
+    let recorded: quantick_plugin_protocol::PluginManifest =
+        serde_json::from_str(include_str!("golden/manifest.json")).unwrap();
+    assert_eq!(recorded, shipped);
+}

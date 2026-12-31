@@ -599,6 +599,45 @@ async fn a_tab_that_joins_late_hears_the_whole_tape_and_the_last_one_ends_it() {
     assert_eq!(said.last(), Some(&HostToPluginMsg::Shutdown));
 }
 
+/// Each feed the plugin offers has the facts of the built-in one. What differs
+/// is what a program has and a built-in does not.
+#[test]
+fn the_manifest_carries_the_built_in_facts_of_both_feeds() {
+    let plugin: PluginManifest = serde_json::from_str(&golden("manifest.json")).unwrap();
+    for (id, name, short_name) in [
+        ("binance", "Binance", "BIN"),
+        ("binance-futures", "Binance USD-M perpetual", "BINF"),
+    ] {
+        let built_in = quantick_sources::config::provider_manifest(id);
+        let offered = (plugin.offered_feeds().into_iter())
+            .find(|feed| feed.id == id)
+            .unwrap_or_else(|| panic!("{id} is offered"));
+        // The names are the shipped configuration's.
+        assert_eq!(
+            (offered.name.as_str(), offered.short_name.as_deref()),
+            (name, Some(short_name))
+        );
+        assert_eq!(
+            offered.symbol_suffix,
+            built_in
+                .feeds
+                .first()
+                .and_then(|feed| feed.symbol_suffix.clone()),
+            "{id}"
+        );
+        let mut expected = built_in.clone();
+        expected.id = plugin.id.clone();
+        expected.name = plugin.name.clone();
+        expected.short_name = plugin.short_name.clone();
+        expected.version = plugin.version.clone();
+        expected.description = plugin.description.clone();
+        expected.command = plugin.command.clone();
+        expected.single_connection = true;
+        expected.feeds = plugin.feeds.clone();
+        assert_eq!(plugin, expected, "{id}");
+    }
+}
+
 #[path = "binance_live_compare_tests.rs"]
 mod live;
 
