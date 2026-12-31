@@ -4,32 +4,21 @@
 
 use std::str::FromStr;
 
+use quantick_plugin_protocol::{PluginDataMode, PluginTradeSide};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::quote::DataMode;
+use crate::quote::data_mode_from_cedro_flag;
 
 /// Maximum request ID length accepted by Cedro `GCH` (`E:14` is returned if exceeded).
 pub const MAX_REQUEST_ID_LEN: usize = 14;
 
-/// Trade aggressor side normalized for Quantick Provider Plugin Protocol v1.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Aggressor {
-    Buy,
-    Sell,
-    #[default]
-    Unknown,
-}
-
-impl Aggressor {
-    /// Map Cedro `GQT` aggressor flag: `A` -> Buy, `V` -> Sell, anything else -> Unknown.
-    pub fn from_cedro(raw: &str) -> Self {
-        match raw.trim() {
-            "A" | "a" => Self::Buy,
-            "V" | "v" => Self::Sell,
-            _ => Self::Unknown,
-        }
+/// Map Cedro `GQT` aggressor flag: `A` -> Buy, `V` -> Sell, anything else -> Unknown.
+pub fn side_from_cedro(raw: &str) -> PluginTradeSide {
+    match raw.trim() {
+        "A" | "a" => PluginTradeSide::Buy,
+        "V" | "v" => PluginTradeSide::Sell,
+        _ => PluginTradeSide::Unknown,
     }
 }
 
@@ -62,7 +51,7 @@ pub struct RawTrade {
     pub qty: Decimal,
     pub trade_id: String,
     pub condition: String,
-    pub aggressor: Aggressor,
+    pub aggressor: PluginTradeSide,
     pub original_condition: String,
 }
 
@@ -163,7 +152,7 @@ pub enum CedroMessage {
     },
     Permission {
         raw: String,
-        mode: DataMode,
+        mode: PluginDataMode,
     },
     /// `E:12:<host>` server redirect.
     Redirect {
@@ -369,8 +358,8 @@ fn parse_trade_line(rest: &str, full: &str) -> CedroMessage {
             };
             let aggressor = parts
                 .get(9)
-                .map(|s| Aggressor::from_cedro(s))
-                .unwrap_or(Aggressor::Unknown);
+                .map(|s| side_from_cedro(s))
+                .unwrap_or(PluginTradeSide::Unknown);
             let original_condition = parts.get(10).copied().unwrap_or("").trim().to_string();
 
             CedroMessage::TradeAdd(RawTrade {
@@ -645,14 +634,14 @@ fn parse_warning_line(rest: &str) -> CedroMessage {
 fn parse_permission_line(rest: &str) -> CedroMessage {
     let raw = rest.trim().to_string();
     let tokens: Vec<&str> = rest.split([':', ';', ',', ' ']).collect();
-    let mut mode = DataMode::Unknown;
+    let mut mode = PluginDataMode::Unknown;
     for tok in tokens {
-        let parsed = DataMode::from_cedro_flag(tok);
-        if parsed != DataMode::Unknown {
+        let parsed = data_mode_from_cedro_flag(tok);
+        if parsed != PluginDataMode::Unknown {
             // If any market permission is Delay, prefer surfacing Delay over Realtime unless
             // only Realtime is present.
-            if parsed == DataMode::Delay {
-                mode = DataMode::Delay;
+            if parsed == PluginDataMode::Delay {
+                mode = PluginDataMode::Delay;
                 break;
             }
             mode = parsed;
@@ -691,20 +680,20 @@ mod tests {
                 assert_eq!(t.sell_broker, "45");
                 assert_eq!(t.qty, Decimal::from(5));
                 assert_eq!(t.trade_id, "100042");
-                assert_eq!(t.aggressor, Aggressor::Buy);
+                assert_eq!(t.aggressor, PluginTradeSide::Buy);
             }
             other => panic!("expected TradeAdd, got {other:?}"),
         }
 
         let sell_msg = parse_line("V:WDOFUT:A:090002:5120.5:3:85:10:100043:0:V:0");
         match sell_msg {
-            CedroMessage::TradeAdd(t) => assert_eq!(t.aggressor, Aggressor::Sell),
+            CedroMessage::TradeAdd(t) => assert_eq!(t.aggressor, PluginTradeSide::Sell),
             other => panic!("expected TradeAdd, got {other:?}"),
         }
 
         let unknown_agg = parse_line("V:PETR4:A:100000:38.45:3:85:100:100044:0:I:0");
         match unknown_agg {
-            CedroMessage::TradeAdd(t) => assert_eq!(t.aggressor, Aggressor::Unknown),
+            CedroMessage::TradeAdd(t) => assert_eq!(t.aggressor, PluginTradeSide::Unknown),
             other => panic!("expected TradeAdd, got {other:?}"),
         }
 

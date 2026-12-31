@@ -1,8 +1,7 @@
+use quantick_plugin_protocol::{PluginToHostMsg, PluginTradeSide, PluginTradeWire};
 use rust_decimal::Decimal;
 
 use super::{MAX_BACKFILL_FRAME_BYTES, backfill_frames, backfill_frames_within};
-use crate::plugin_wire::{PluginToHostMsg, PluginTradeWire};
-use crate::protocol::Aggressor;
 
 /// The host's NDJSON line limit (`quantick_feed_plugin::MAX_LINE_BYTES`).
 const HOST_LINE_LIMIT: usize = 4 * 1024 * 1024;
@@ -15,9 +14,9 @@ fn tape(count: usize) -> Vec<PluginTradeWire> {
             price: Decimal::new(131_500 + (i % 40) as i64 * 5, 0),
             quantity: Decimal::from(1 + i % 7),
             side: if i % 2 == 0 {
-                Aggressor::Buy
+                PluginTradeSide::Buy
             } else {
-                Aggressor::Sell
+                PluginTradeSide::Sell
             },
             trade_id: Some(format!("{i}")),
             deal_count: Some(i as u64),

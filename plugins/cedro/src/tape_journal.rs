@@ -9,6 +9,7 @@
 //! much; a torn last line is skipped on read. The newest [`KEEP_DAYS`] session dates are kept.
 //! A failing disk never stops the tape: the bridge logs and streams on.
 
+use quantick_plugin_protocol::{PluginTradeSide, PluginTradeWire};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
@@ -19,8 +20,6 @@ use std::time::{Duration, Instant};
 use rust_decimal::Decimal;
 
 use crate::coalesce::numeric_id;
-use crate::plugin_wire::PluginTradeWire;
-use crate::protocol::Aggressor;
 use crate::time::{CivilDate, parse_yyyymmdd};
 
 /// Session dates kept on disk; older day folders are deleted when the journal opens.
@@ -240,11 +239,11 @@ impl PrintKey {
     }
 }
 
-fn side_code(side: Aggressor) -> u8 {
+fn side_code(side: PluginTradeSide) -> u8 {
     match side {
-        Aggressor::Buy => b'b',
-        Aggressor::Sell => b's',
-        Aggressor::Unknown => b'u',
+        PluginTradeSide::Buy => b'b',
+        PluginTradeSide::Sell => b's',
+        PluginTradeSide::Unknown => b'u',
     }
 }
 
@@ -266,9 +265,9 @@ fn parse_print(line: &str) -> Option<PluginTradeWire> {
     let price = parts.next()?.parse().ok()?;
     let quantity = parts.next()?.parse().ok()?;
     let side = match parts.next()? {
-        "b" => Aggressor::Buy,
-        "s" => Aggressor::Sell,
-        "u" => Aggressor::Unknown,
+        "b" => PluginTradeSide::Buy,
+        "s" => PluginTradeSide::Sell,
+        "u" => PluginTradeSide::Unknown,
         _ => return None,
     };
     let trade_id = Some(parts.next()?).filter(|id| !id.is_empty());
