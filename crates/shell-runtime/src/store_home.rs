@@ -27,7 +27,7 @@ pub fn load_plugins(config: &mut AppConfig, home: Option<PathBuf>) {
         quantick_stores::plugins::set_shipped_root(beside.join("plugins"));
     }
     if let Some(home) = &home {
-        quantick_feed::plugin::set_data_home(home.clone());
+        quantick_feed::set_plugin_data_home(home.clone());
     }
     quantick_feed::plugin::configure_installed_plugins(
         config.load_installed_plugins_from_home(home),

@@ -26,8 +26,6 @@ use quantick_sources::config::{FeedCapabilities, PLUGIN_PROVIDER, starting_capab
 use quantick_sources::feed_event::FeedNotice;
 use quantick_sources::seams::ResumeSeam;
 
-pub use quantick_feed_plugin::set_data_home;
-
 type HubSlot = Arc<AsyncMutex<Option<PluginSessionHub>>>;
 
 /// Shared tokio runtime hosting supervised provider plugin hubs and their
