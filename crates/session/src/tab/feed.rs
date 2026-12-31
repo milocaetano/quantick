@@ -639,6 +639,22 @@ impl<S: TabShell> Tab<S> {
         self.reconnect_feed_with_spawn(config, &mut S::spawn_live)
     }
 
+    /// Press Reconnect for a plugin feed that died, when it is due
+    /// ([`FeedState::plugin_reconnect_due`]).
+    pub fn reconnect_dead_plugin(
+        &mut self,
+        config: &AppConfig,
+        now_ms: i64,
+        spawn: &mut LiveSpawn<'_, S::Handle>,
+    ) {
+        let plugin = config.feed(&self.core.feed_id);
+        if plugin.is_some_and(|feed| feed.installed.is_some())
+            && self.link.plugin_reconnect_due(now_ms)
+        {
+            let _ = self.reconnect_feed_with_spawn(config, spawn);
+        }
+    }
+
     pub fn reconnect_feed_with_spawn(
         &mut self,
         config: &AppConfig,

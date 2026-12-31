@@ -24,6 +24,7 @@ use crate::{
 };
 use quantick_sources::config::{FeedCapabilities, PLUGIN_PROVIDER, starting_capabilities};
 use quantick_sources::feed_event::FeedNotice;
+use quantick_sources::feed_event::{FeedContinuity, FeedGap, MIN_MARKED_GAP_MS};
 use quantick_sources::seams::ResumeSeam;
 
 type HubSlot = Arc<AsyncMutex<Option<PluginSessionHub>>>;
@@ -272,6 +273,19 @@ async fn bridge_subscription(
 
     loop {
         tokio::select! {
+            // The seam of a kept chart is known before its opening is judged.
+            biased;
+            cmd = commands_rx.recv() => {
+                let Some(cmd) = cmd else { break };
+                if let FeedCommand::ResumeAfter(seam) = &cmd {
+                    chart_start.resume(seam);
+                }
+                if let Some(sub_cmd) = map_command(cmd, chart_start.ms)
+                    && sub.commands.send(sub_cmd).await.is_err()
+                {
+                    break;
+                }
+            }
             ev = sub.events.recv() => {
                 let Some(ev) = ev else { break };
                 // What the hub said before a page reaches the chart before it:
@@ -280,6 +294,11 @@ async fn bridge_subscription(
                     caps_tx.send_replace(*sub.capabilities.borrow_and_update());
                 }
                 chart_start.hear(&ev);
+                if let Some(hole) = chart_start.unverified(&ev)
+                    && events_tx.send(hole).await.is_err()
+                {
+                    break;
+                }
                 if events_tx.send(ev).await.is_err() {
                     break;
                 }
@@ -302,18 +321,12 @@ async fn bridge_subscription(
                 }
                 caps_tx.send_replace(*sub.capabilities.borrow_and_update());
             }
-            cmd = commands_rx.recv() => {
-                let Some(cmd) = cmd else { break };
-                if let FeedCommand::ResumeAfter(seam) = &cmd {
-                    chart_start.resume(seam);
-                }
-                if let Some(sub_cmd) = map_command(cmd, chart_start.ms)
-                    && sub.commands.send(sub_cmd).await.is_err()
-                {
-                    break;
-                }
-            }
         }
+    }
+    // A dying plugin's last words, `attention` above all, decide whether it is
+    // tried again.
+    while let Ok(notice) = sub.notices.try_recv() {
+        let _ = notices_tx.try_send(map_notice(notice));
     }
 }
 
@@ -323,12 +336,36 @@ struct ChartStart {
     ms: Option<i64>,
     /// The chart kept its prints across a reconnect.
     resumed: bool,
+    /// The newest print a kept chart held, until the new session's first ones.
+    held_ms: Option<i64>,
 }
 
 impl ChartStart {
     /// A kept chart starts where it did, whatever this session's opening holds.
     fn resume(&mut self, seam: &ResumeSeam) {
         (self.ms, self.resumed) = (Some(seam.oldest_ms), true);
+        self.held_ms = Some(seam.last_ms);
+    }
+
+    /// A new session that does not reach back to the held print lost what
+    /// traded between, however short. The chart marks a long silence itself.
+    fn unverified(&mut self, event: &FeedEvent) -> Option<FeedEvent> {
+        let trades = match event {
+            FeedEvent::Backfilled(trades) | FeedEvent::LiveBatch(trades) => trades.as_slice(),
+            FeedEvent::Live(trade) => std::slice::from_ref(trade),
+            _ => return None,
+        };
+        let from_ms = self.held_ms?;
+        let to_ms = trades.iter().map(|trade| trade.timestamp_ms).min()?;
+        self.held_ms = None;
+        let gap = FeedGap { from_ms, to_ms };
+        (to_ms > from_ms && gap.duration_ms() < MIN_MARKED_GAP_MS).then_some(FeedEvent::Continuity(
+            FeedContinuity {
+                gap: Some(gap),
+                missing_messages: None,
+                non_monotonic: false,
+            },
+        ))
     }
 
     /// Follow what the chart is handed. A kept chart drops the part of an
