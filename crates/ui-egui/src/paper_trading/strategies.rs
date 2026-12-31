@@ -193,6 +193,8 @@ fn field<R>(ui: &mut egui::Ui, inside: impl FnOnce(&mut egui::Ui) -> R) -> R {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.set_height(FIELD_HEIGHT);
+                // A text box is its text's height, so the row centres it.
+                ui.spacing_mut().interact_size.y = 0.0;
                 inside(ui)
             })
             .inner
@@ -205,7 +207,6 @@ fn boxed(text: &mut String) -> egui::TextEdit<'_> {
     egui::TextEdit::singleline(text)
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
-        .min_size(egui::vec2(0.0, FIELD_HEIGHT))
 }
 
 /// The editor window's width, in points.
@@ -368,6 +369,8 @@ fn draw_strategy_rows(
     };
     let mut edits = Vec::new();
     ui.horizontal(|ui| {
+        // The box's own height, so the word beside it is centred on it.
+        ui.set_height(FIELD_HEIGHT + 6.0);
         ui.label(egui::RichText::new("Name").color(palette.text_muted()));
         let mut name = plan.name.clone();
         let typed = field(ui, |ui| {
