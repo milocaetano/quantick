@@ -169,7 +169,7 @@ fn orders(
 fn account(day: AccountDay) -> LockAccount {
     LockAccount {
         currency: day.currency,
-        closed: day.closed.map_err(Missing::new),
+        closed: day.closed.map_err(|why| Missing::new(why.to_string())),
         others: day.others,
     }
 }
