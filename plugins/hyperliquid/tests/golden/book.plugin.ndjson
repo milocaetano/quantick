@@ -1,0 +1,4 @@
+{"type": "book_snapshot", "symbol": "BTC", "timestamp_ms": 1000, "bids": [{"price": "99", "quantity": "2"}, {"price": "100", "quantity": "1"}], "asks": [{"price": "101", "quantity": "3"}, {"price": "102", "quantity": "4"}], "coverage": {"window": 20}}
+{"type": "book_delta", "symbol": "BTC", "timestamp_ms": 1200, "bids": [{"price": "100", "quantity": "5"}], "asks": [{"price": "102", "quantity": "0"}]}
+{"type": "book_down", "symbol": "BTC"}
+{"type": "book_snapshot", "symbol": "BTC", "timestamp_ms": 2000, "bids": [{"price": "100", "quantity": "1"}], "asks": [{"price": "101", "quantity": "1"}], "coverage": {"window": 20}}

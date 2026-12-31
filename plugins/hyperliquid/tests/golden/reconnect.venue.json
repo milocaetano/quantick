@@ -1,0 +1,130 @@
+{
+ "trades": [
+  [
+   {
+    "channel": "subscriptionResponse",
+    "data": {}
+   },
+   {
+    "channel": "trades",
+    "data": [
+     {
+      "coin": "BTC",
+      "side": "A",
+      "px": "101",
+      "sz": "2",
+      "time": 1001,
+      "tid": 2
+     },
+     {
+      "coin": "BTC",
+      "side": "B",
+      "px": "100",
+      "sz": "1",
+      "time": 1000,
+      "tid": 1
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "channel": "subscriptionResponse",
+    "data": {}
+   },
+   {
+    "channel": "trades",
+    "data": [
+     {
+      "coin": "BTC",
+      "side": "A",
+      "px": "101",
+      "sz": "2",
+      "time": 1001,
+      "tid": 2
+     },
+     {
+      "coin": "BTC",
+      "side": "B",
+      "px": "100.5",
+      "sz": "0.25",
+      "time": 1002,
+      "tid": 3
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "channel": "subscriptionResponse",
+    "data": {}
+   },
+   {
+    "channel": "trades",
+    "data": [
+     {
+      "coin": "BTC",
+      "side": "A",
+      "px": "102",
+      "sz": "3",
+      "time": 1005,
+      "tid": 5
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "channel": "subscriptionResponse",
+    "data": {}
+   },
+   {
+    "channel": "trades",
+    "data": [
+     {
+      "coin": "BTC",
+      "side": "A",
+      "px": "102",
+      "sz": "3",
+      "time": 1005,
+      "tid": 5
+     }
+    ]
+   },
+   {
+    "channel": "trades",
+    "data": [
+     {
+      "coin": "BTC",
+      "side": "B",
+      "px": "103",
+      "sz": "1",
+      "time": 1006,
+      "tid": 6
+     }
+    ]
+   },
+   {
+    "channel": "trades",
+    "data": [
+     {
+      "coin": "BTC",
+      "side": "?",
+      "px": "1",
+      "sz": "1",
+      "time": 1007,
+      "tid": 7
+     },
+     {
+      "coin": "BTC",
+      "side": "B",
+      "px": "104",
+      "sz": "1",
+      "time": 1008,
+      "tid": 8
+     }
+    ]
+   }
+  ]
+ ]
+}
