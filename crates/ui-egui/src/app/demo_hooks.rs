@@ -18,7 +18,7 @@ use quantick_shell_runtime::demo_staging::{StrategyStageOutcome, stage_strategy_
 use super::workspace_runtime::WorkspaceRuntime;
 use super::{GatewayPort as _, QuantickApp};
 use eframe::egui;
-use quantick_shell_runtime::drawing_demo;
+use quantick_shell_runtime::{drawing_demo, tab_hooks};
 
 /// The `QUANTICK_CONTROL_EVIDENCE` hook: capture one evidence bundle
 /// through the very read a connected client calls.
@@ -146,18 +146,16 @@ pub(super) fn apply_control_annotate_hooks(desk: &mut QuantickApp) {
 /// Scripted views, the drawing demos and pending history requests, in
 /// the order a launch composes them.
 pub(super) fn apply_scenario_hooks(app: &mut QuantickApp) {
-    app.chrome
-        .harness
-        .apply_scripted_view(&mut app.runtime.tabs);
+    tab_hooks::apply_scripted_view(&app.chrome.harness, &mut app.runtime.tabs);
     apply_drawing_demo(&mut app.runtime, &mut app.surfaces);
-    app.chrome
-        .harness
-        .apply_load_older(&mut app.runtime.tabs, &app.config);
-    app.chrome
-        .harness
-        .apply_load_older_candles(&mut app.runtime.tabs, &app.config);
+    tab_hooks::apply_load_older(&mut app.chrome.harness, &mut app.runtime.tabs, &app.config);
+    tab_hooks::apply_load_older_candles(
+        &mut app.chrome.harness,
+        &mut app.runtime.tabs,
+        &app.config,
+    );
     apply_drawing_draft(&mut app.runtime, &mut app.surfaces);
-    apply_venue_history_demo(&mut app.chrome.harness, &mut app.runtime);
+    tab_hooks::apply_venue_history_demo(&mut app.chrome.harness, &mut app.runtime);
     apply_frvp_demo(&mut app.runtime, &mut app.surfaces);
     apply_avwap_demo(&mut app.runtime, &mut app.surfaces);
     apply_strategy_demo(
@@ -166,50 +164,7 @@ pub(super) fn apply_scenario_hooks(app: &mut QuantickApp) {
         &mut app.chrome.harness,
         &mut *app.audio.alerts,
     );
-    app.chrome
-        .harness
-        .apply_replay_restart(&mut app.runtime.tabs);
-}
-
-/// The `QUANTICK_VENUE_HISTORY_DEMO` hook: a venue candle prefix in front
-/// of the bars cut from prints, delivered through the very path a feed's
-/// reply takes, so what is photographed is the real seam and the real
-/// loading state rather than a picture of them.
-pub(super) fn apply_venue_history_demo(
-    harness: &mut crate::harness::Harness,
-    runtime: &mut WorkspaceRuntime,
-) {
-    let bars = runtime.active_tab().flow_pane.series.state.bars().len();
-    let Some((candles, slice)) = harness
-        .venue_history_demo()
-        .and_then(|demo| demo.stage(bars))
-    else {
-        return;
-    };
-    harness.venue_history_demo_staged();
-    deliver_synthetic_prefix(runtime, candles, slice);
-}
-
-/// Deliver `candles` of [`quantick_ui_model::harness::demo::synthetic_prefix`]
-/// before the first engine bar. Returns whether the candles were delivered: without a bar to sit them
-/// in front of there is no seam to anchor on, and a caller that promised a
-/// long history in its caption had better wait rather than photograph a
-/// short one.
-pub(super) fn deliver_synthetic_prefix(
-    runtime: &mut WorkspaceRuntime,
-    candles: i64,
-    slice: quantick_sources::ohlcv::OhlcvSlice,
-) -> bool {
-    let tab_id = runtime.tabs.active_id();
-    let tab = runtime.active_tab_mut();
-    let Some(first) = tab.flow_pane.series.state.bars().first() else {
-        return false;
-    };
-    let interval = quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS;
-    let bars =
-        quantick_ui_model::harness::demo::synthetic_prefix(first.open_time, first.open, candles);
-    tab.deliver_ohlcv_slice(tab_id, interval, bars, slice);
-    true
+    tab_hooks::apply_replay_restart(&mut app.chrome.harness, &mut app.runtime.tabs);
 }
 
 /// The `QUANTICK_STRATEGY_DEMO` hook: a named rectangle over the recent
@@ -289,7 +244,7 @@ pub(super) fn apply_frvp_demo(
         &mut surfaces.drawing_chrome.model_state,
         |runtime, candles| {
             let complete = quantick_sources::ohlcv::OhlcvSlice::Last { complete: true };
-            deliver_synthetic_prefix(runtime, candles, complete)
+            tab_hooks::deliver_synthetic_prefix(runtime, candles, complete)
         },
     );
 }
