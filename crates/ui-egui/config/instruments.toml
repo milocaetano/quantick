@@ -61,7 +61,7 @@ same = { USDT = "USD", USDC = "USD" }
 # The app fills that file from the venue at startup; a day it holds no rate
 # for is listed as not converted, never guessed. Your own file adds pairs.
 #   from, to  one `from` is worth the rate in `to`
-#   venue     who publishes the daily candle: binance
+#   venue     the provider id of the plugin asked for the daily candle
 #   symbol    the venue's market for the pair
 [[rates]]
 from = "USDT"

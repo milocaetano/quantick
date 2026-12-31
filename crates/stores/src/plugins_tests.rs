@@ -369,3 +369,40 @@ fn a_first_start_with_no_plugins_asks_for_every_later_one() {
     write_plugin_manifest(&root.join("added"), "added", "Added", "ADD", 'A');
     assert!(!PluginRegistry::discover(&root).is_on("added"));
 }
+
+/// A plugin's further feeds are listed and switched under their own ids, and
+/// stand in for a built-in of the same id.
+#[test]
+fn a_feed_a_plugin_offers_is_listed_and_switched_by_its_own_id() {
+    let root = ScratchDir::new("plugins-offered");
+    let dir = root.join("binance");
+    write_plugin_manifest(&dir, "binance", "Binance", "BIN", 'B');
+    let manifest = dir.join(PLUGIN_MANIFEST_FILE);
+    let text = fs::read_to_string(&manifest).expect("the manifest");
+    let feeds = "[[feeds]]\nid = \"binance\"\nname = \"Spot\"\n\
+                 [[feeds]]\nid = \"pair-perp\"\nname = \"Perpetual\"\n\
+                 [[feeds]]\nid = \"binance-futures\"\nname = \"Futures\"\n";
+    fs::write(&manifest, text + feeds).expect("its feeds");
+
+    let offered = |root: &Path| {
+        let registry = PluginRegistry::discover(root);
+        assert!(
+            registry
+                .built_in()
+                .all(|(one, _)| one.id != "binance-futures")
+        );
+        let rows = registry.offered().map(|(_, feed, on)| (feed.id, on));
+        rows.collect::<Vec<_>>()
+    };
+    let row = |id: &str, on| (id.to_owned(), on);
+    assert_eq!(
+        offered(&root),
+        [row("pair-perp", true), row("binance-futures", true)]
+    );
+    PluginRegistry::set_enabled(&root, "pair-perp", false).expect("an offered id switches");
+    assert_eq!(
+        offered(&root),
+        [row("pair-perp", false), row("binance-futures", true)]
+    );
+    assert!(PluginRegistry::set_enabled(&root, "nobody-offers", false).is_err());
+}

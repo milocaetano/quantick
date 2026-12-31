@@ -23,7 +23,7 @@ function wrap(words, width, unit) {
 function notes(plugin, rows) {
   const out = [[plugin.description || "", "dim"]];
   if (plugin.doors.includes("program")) out.push(["A program. It is set in the config file.", "dim"]);
-  else if (!plugin.doors.includes("scripts")) out.push(["Built into quantick.", "dim"]);
+  else if (!plugin.doors.includes("scripts") && !plugin.doors.includes("feed")) out.push(["Built into quantick.", "dim"]);
   if (plugin.doors.includes("program") && plugin.on === false) out.push(["Off. Press its switch to turn it on.", "bad"]);
   if (typeof plugin.on === "boolean" && !plugin.doors.includes("scripts")) {
     out.push(["Its switch counts after a restart.", "dim"]);

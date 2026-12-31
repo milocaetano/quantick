@@ -10,11 +10,15 @@ use quantick_engine::invariant::Invariant;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
+use quantick_engine::Bar;
 use quantick_feed_plugin::{
-    PluginManifest, PluginNotice, PluginSessionHub, PluginSubscription, SubscriberCommand,
+    PluginError, PluginManifest, PluginNotice, PluginSessionHub, PluginSubscription,
+    SubscriberCommand,
 };
 use quantick_sources::feed_event::FeedEvent;
+use quantick_sources::ohlcv::OhlcvSlice;
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 
@@ -31,7 +35,7 @@ type HubSlot = Arc<AsyncMutex<Option<PluginSessionHub>>>;
 
 /// Shared tokio runtime hosting supervised provider plugin hubs and their
 /// `FeedHandle` bridge tasks.
-fn plugin_runtime() -> &'static Runtime {
+pub(crate) fn plugin_runtime() -> &'static Runtime {
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
         Builder::new_multi_thread()
@@ -112,49 +116,20 @@ pub fn spawn(symbol: &str, manifest: &PluginManifest, install_dir: &Path) -> Fee
     let backfill = initial_backfill_target(DEFAULT_BACKFILL_TARGET);
 
     plugin_runtime().spawn(async move {
-        let subscription =
-            {
-                let mut guard = slot.lock().await;
-                let existing_sub = guard
-                    .as_ref()
-                    .filter(|h| !h.is_closed())
-                    .and_then(|existing| existing.subscribe(&symbol_owned, Some(backfill)).ok());
-
-                if let Some(sub) = existing_sub {
-                    sub
-                } else {
-                    let fresh =
-                        match PluginSessionHub::spawn_process(&manifest_owned, &install_dir_owned)
-                            .await
-                        {
-                            Ok(fresh) => fresh,
-                            Err(err) => {
-                                let _ = notices_tx
-                                    .send(FeedNotice::attention(
-                                        format!("Plugin '{}' failed to start", manifest_owned.name),
-                                        err.to_string(),
-                                    ))
-                                    .await;
-                                return;
-                            }
-                        };
-                    match fresh.subscribe(&symbol_owned, Some(backfill)) {
-                        Ok(sub) => {
-                            *guard = Some(fresh);
-                            sub
-                        }
-                        Err(err) => {
-                            let _ = notices_tx
-                                .send(FeedNotice::attention(
-                                    format!("Plugin '{}' session closed", manifest_owned.name),
-                                    err.to_string(),
-                                ))
-                                .await;
-                            return;
-                        }
-                    }
-                }
-            };
+        let subscribe = |hub: &PluginSessionHub| hub.subscribe(&symbol_owned, Some(backfill));
+        let subscription = match attach(&slot, &manifest_owned, &install_dir_owned, subscribe).await
+        {
+            Ok(subscription) => subscription,
+            Err((failed, err)) => {
+                let _ = notices_tx
+                    .send(FeedNotice::attention(
+                        format!("Plugin '{}' {failed}", manifest_owned.name),
+                        err.to_string(),
+                    ))
+                    .await;
+                return;
+            }
+        };
 
         bridge_subscription(
             subscription,
@@ -176,6 +151,99 @@ pub fn spawn(symbol: &str, manifest: &PluginManifest, install_dir: &Path) -> Fee
         commands,
         replay: None,
     }
+}
+
+/// Subscribe on the plugin's running session, starting one when there is
+/// none. The error says which of the two failed.
+async fn attach(
+    slot: &HubSlot,
+    manifest: &PluginManifest,
+    install_dir: &Path,
+    subscribe: impl Fn(&PluginSessionHub) -> Result<PluginSubscription, PluginError>,
+) -> Result<PluginSubscription, (&'static str, PluginError)> {
+    let mut guard = slot.lock().await;
+    let running = guard.as_ref().filter(|hub| !hub.is_closed());
+    if let Some(subscription) = running.and_then(|hub| subscribe(hub).ok()) {
+        return Ok(subscription);
+    }
+    let fresh = PluginSessionHub::spawn_process(manifest, install_dir)
+        .await
+        .map_err(|error| ("failed to start", error))?;
+    let subscription = subscribe(&fresh).map_err(|error| ("session closed", error))?;
+    *guard = Some(fresh);
+    Ok(subscription)
+}
+
+/// Why no candles came from a plugin.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum CandlesError {
+    #[error("no plugin that is on serves '{0}'")]
+    NoPlugin(String),
+    #[error("plugin '{plugin}' {failed}: {source}")]
+    Session {
+        plugin: String,
+        failed: &'static str,
+        source: PluginError,
+    },
+    #[error("the plugin's session ended")]
+    Ended,
+    #[error("the plugin did not answer in time")]
+    Silent,
+}
+
+/// The longest one candle request is waited for.
+const CANDLES_WAIT: Duration = Duration::from_secs(60);
+
+/// One run of venue candles for `symbol`, asked over the plugin's session with
+/// no tape, oldest first, and whether they cover the whole span.
+pub(crate) async fn candles(
+    manifest: &PluginManifest,
+    install_dir: &Path,
+    symbol: &str,
+    (interval_ms, span_ms): (i64, i64),
+) -> Result<(Vec<Bar>, bool), CandlesError> {
+    let subscribe = |hub: &PluginSessionHub| hub.subscribe_candles(symbol);
+    let slot = hub_slot_for(&manifest.id);
+    let subscription = attach(&slot, manifest, install_dir, subscribe)
+        .await
+        .map_err(|(failed, source)| CandlesError::Session {
+            plugin: manifest.id.clone(),
+            failed,
+            source,
+        })?;
+    ask_candles(subscription, interval_ms, span_ms).await
+}
+
+async fn ask_candles(
+    mut subscription: PluginSubscription,
+    interval_ms: i64,
+    span_ms: i64,
+) -> Result<(Vec<Bar>, bool), CandlesError> {
+    let request = SubscriberCommand::FetchOhlcv {
+        interval_ms,
+        span_ms,
+        before_ms: None,
+    };
+    let sent = subscription.commands.send(request).await;
+    sent.map_err(|_| CandlesError::Ended)?;
+    let answer = async {
+        // Slices go newest first.
+        let mut slices = Vec::new();
+        loop {
+            let event = subscription.events.recv().await;
+            let event = event.ok_or(CandlesError::Ended)?;
+            if let FeedEvent::OhlcvHistory { bars, slice, .. } = event {
+                slices.push(bars);
+                if let OhlcvSlice::Last { complete } = slice {
+                    let bars = slices.into_iter().rev().flatten().collect();
+                    return Ok((bars, complete));
+                }
+            }
+        }
+    };
+    tokio::time::timeout(CANDLES_WAIT, answer)
+        .await
+        .map_err(|_| CandlesError::Silent)?
 }
 
 /// Attach a [`FeedHandle`] directly to an already-running

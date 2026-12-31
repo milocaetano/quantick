@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use quantick_sources::config::built_in_providers;
-use quantick_sources::plugin::{PluginManifest, validate_plugin_id};
+use quantick_sources::plugin::{PluginFeed, PluginManifest, validate_plugin_id};
 use serde::{Deserialize, Serialize};
 
 /// Filename of each plugin's static manifest inside its install directory.
@@ -302,7 +302,8 @@ impl PluginRegistry {
         let built_in = built_in_providers().iter().any(|one| one.id == plugin_id);
         let shipped = shipped_root().map(|root| root.join(plugin_id));
         let shipped = shipped.is_some_and(|dir| dir.join(PLUGIN_MANIFEST_FILE).is_file());
-        if !built_in && !shipped && !manifest_path.is_file() {
+        let offered = || Self::discover(plugins_root).answered(plugin_id);
+        if !built_in && !shipped && !manifest_path.is_file() && !offered() {
             return Err(StoreError::invalid(format!(
                 "plugin '{plugin_id}' is not installed"
             )));
@@ -368,12 +369,31 @@ impl PluginRegistry {
         self.switches.get(id).copied().unwrap_or_else(unswitched)
     }
 
+    /// Whether an installed plugin is `id` or offers a feed of that id.
+    #[must_use]
+    pub fn answered(&self, id: &str) -> bool {
+        self.installed
+            .iter()
+            .any(|plugin| plugin.manifest.answers(id))
+    }
+
     /// The built-in providers, each with whether it is on. An installed plugin
-    /// of the same id is listed in its place.
+    /// that answers for one is listed in its place.
     pub fn built_in(&self) -> impl Iterator<Item = (&'static PluginManifest, bool)> {
         let all = built_in_providers().iter();
-        let shown = all.filter(|one| self.get(&one.id).is_none());
+        let shown = all.filter(|one| !self.answered(&one.id));
         shown.map(|one| (one, self.is_on(&one.id)))
+    }
+
+    /// The feeds installed plugins offer under ids of their own, each with its
+    /// plugin and whether its switch is on. A plugin's own id is its own row.
+    pub fn offered(&self) -> impl Iterator<Item = (&InstalledPlugin, PluginFeed, bool)> {
+        self.installed.iter().flat_map(move |plugin| {
+            let own = &plugin.manifest.id;
+            let feeds = plugin.manifest.feeds.iter();
+            let others = feeds.filter(move |feed| feed.id != *own);
+            others.map(move |feed| (plugin, feed.clone(), self.is_on(&feed.id)))
+        })
     }
 
     /// Log every problem of [`Self::diagnostics`] and keep it, with `also`,
