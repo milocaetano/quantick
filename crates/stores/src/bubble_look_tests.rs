@@ -654,4 +654,26 @@ fn a_tape_dragged_shut_follows_the_panes_switch_across_assets() {
         .look
         .wear(&settings(false), false, &mut screen.config);
     assert!(marked(&screen), "dragged shut keeps it on the next asset");
+
+    let mut restored = Screen::open(embedded());
+    restored
+        .look
+        .wear(&settings(true), false, &mut restored.config);
+    restored.config.live_lane.restore_enabled(false);
+    restored
+        .look
+        .wear(&settings(false), false, &mut restored.config);
+    assert!(marked(&restored), "and after a restart");
+
+    let mut trail = settings(false);
+    trail.look.live_lane.tape_only = true;
+    restored.look.wear(&trail, false, &mut restored.config);
+    assert!(!marked(&restored), "a tape-only look's mark is its own");
+
+    // Wearing alone files nothing, or two tabs would overwrite each other.
+    let store = AssetBubblesStore::default().shared();
+    let mut tab = bound(&store, ("metatrader-b3", "WINZ26"), &embedded());
+    tab.config.live_lane.set_enabled(false);
+    tab.look.wear(&settings(true), false, &mut tab.config);
+    assert!(!tab.look.asset().expect("bound").edited());
 }

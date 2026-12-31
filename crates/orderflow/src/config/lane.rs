@@ -105,9 +105,9 @@ pub struct LiveLaneStyle {
     pub old_tape_fold: OldTapeFold,
     /// The side now away was dragged shut, not switched off: it keeps a handle.
     pub shut_by_drag: bool,
-    /// A hand set this pane's sides, so its `shut_by_drag` outlasts an asset's
-    /// while the Tape is off. Runtime only.
-    pub set_by_hand: bool,
+    /// This pane's sides were set here, by hand or restored off, so its
+    /// `shut_by_drag` outlasts an asset's while the Tape is off. Runtime only.
+    pub pane_set: bool,
     /// The side a drag past its threshold would close, shown over the stored view
     /// until the release writes it. Runtime only, like the hold.
     pub drag_close: Option<LaneView>,
@@ -118,7 +118,7 @@ super::exact::exact_fields! {
         width_share, window, cluster_ms, radius_scale, show_marks, enabled, show_depth,
         show_aggressions, native_tape, depth_time_averaging, forward_book_preview,
         bbo_lines, stable_size, tape_only, fold_market_closed, market_hold, old_tape_fold, drag_close,
-        shut_by_drag, set_by_hand,
+        shut_by_drag, pane_set,
     }
 }
 
@@ -143,7 +143,7 @@ impl Default for LiveLaneStyle {
             market_hold: MarketHold::default(),
             old_tape_fold: OldTapeFold::default(),
             shut_by_drag: false,
-            set_by_hand: false,
+            pane_set: false,
             drag_close: None,
         }
     }
@@ -231,7 +231,7 @@ impl From<LiveLaneStyleRepr> for LiveLaneStyle {
             market_hold: MarketHold::default(),
             old_tape_fold: OldTapeFold::default(),
             shut_by_drag: repr.shut_by_drag,
-            set_by_hand: false,
+            pane_set: false,
             drag_close: None,
         };
         style.read_old_fold(repr.fold);

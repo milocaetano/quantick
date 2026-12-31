@@ -235,8 +235,7 @@ impl BubbleLook {
         settings.look.apply_to(config);
         let marked = settings.look.live_lane.old_tape_fold.0;
         let spent = self.spend_old_tape_fold(&settings.look.name);
-        // A mark the pane carried over is filed for this asset too.
-        if marked || config.live_lane.shut_by_drag != settings.look.live_lane.shut_by_drag {
+        if marked {
             self.note_edit();
         }
         if keep_navigation {

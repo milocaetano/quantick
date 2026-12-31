@@ -278,7 +278,7 @@ fn presets_apply_only_the_bubble_section() {
             old_tape_fold: Default::default(),
             drag_close: None,
             shut_by_drag: false,
-            set_by_hand: false,
+            pane_set: false,
         },
     });
     view.look = BubbleLook::open(

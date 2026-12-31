@@ -178,7 +178,7 @@ impl LiveLaneStyle {
             return self.open_beside();
         }
         self.enabled = enabled;
-        (self.shut_by_drag, self.set_by_hand) = (false, true);
+        (self.shut_by_drag, self.pane_set) = (false, true);
         true
     }
 
@@ -187,6 +187,7 @@ impl LiveLaneStyle {
     /// it changed.
     pub fn restore_enabled(&mut self, enabled: bool) -> bool {
         let changed = self.enabled != enabled;
+        self.pane_set |= changed && !enabled;
         self.enabled = enabled;
         changed
     }
@@ -201,7 +202,7 @@ impl LiveLaneStyle {
             return self.open_beside();
         }
         self.tape_only = tape_only;
-        (self.shut_by_drag, self.set_by_hand) = (false, true);
+        (self.shut_by_drag, self.pane_set) = (false, true);
         true
     }
 
