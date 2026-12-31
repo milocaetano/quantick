@@ -327,6 +327,8 @@ struct HubActor {
     /// The last price each symbol's quote states, for tabs that join too;
     /// `None` once a live print answered it.
     venue_last: BTreeMap<String, Option<(Decimal, i64)>>,
+    /// The last day reference each symbol's quote gave.
+    day_references: BTreeMap<String, DayReference>,
     pending_ohlcv: BTreeMap<u64, (u64, i64)>,
     /// The subscriber each request is for, the market time its page must be
     /// older than, and whether another page moved that time since.
@@ -394,6 +396,7 @@ impl PluginSessionHub {
             book_sequences: BTreeMap::new(),
             symbol_tick_sizes: BTreeMap::new(),
             venue_last: BTreeMap::new(),
+            day_references: BTreeMap::new(),
             pending_ohlcv: BTreeMap::new(),
             pending_load_older: BTreeMap::new(),
             next_request_id: 1,
@@ -616,6 +619,8 @@ impl HubActor {
                         book_image_sent: false,
                     },
                 );
+
+                self.hand_references(sub_id, &symbol);
 
                 let count = self.tape_refcounts.entry(symbol.clone()).or_insert(0);
                 *count += 1;
@@ -1139,6 +1144,7 @@ impl HubActor {
                 let opened = (day_open.filter(positive))
                     .map(|price| DayReference::daily_open(day_start, price));
                 if let Some(reference) = opened.or_else(settled) {
+                    self.day_references.insert(symbol.clone(), reference);
                     for sub in self.subscribers.values() {
                         if sub.symbol == symbol {
                             sub.tape.pass(FeedEvent::DayReference(Some(reference)));
@@ -1163,6 +1169,24 @@ impl HubActor {
             | PluginToHostMsg::ExecSnapshot { .. } => {
                 debug!(plugin_id = %self.plugin_id, "execution message on a market-data session ignored");
             }
+        }
+    }
+
+    /// Tell a tab that joins what the quote said of `symbol`: its decimals,
+    /// and the day reference unless the tape has left that day.
+    fn hand_references(&self, sub_id: u64, symbol: &str) {
+        let Some(sub) = self.subscribers.get(&sub_id) else {
+            return;
+        };
+        if let Some(tick) = self.symbol_tick_sizes.get(symbol) {
+            sub.tape
+                .pass(FeedEvent::PriceDecimals(tick.normalize().scale()));
+        }
+        let newest = self.newest_print_ms.get(symbol);
+        if let Some(&day) = self.day_references.get(symbol)
+            && newest.is_none_or(|&ms| ms < day.until_ms)
+        {
+            sub.tape.pass(FeedEvent::DayReference(Some(day)));
         }
     }
 
@@ -1196,6 +1220,8 @@ impl HubActor {
                 self.ended_tapes.insert(symbol.to_string(), None);
                 self.tape_cache.forget(symbol);
                 self.newest_print_ms.remove(symbol);
+                self.symbol_tick_sizes.remove(symbol);
+                self.day_references.remove(symbol);
                 self.owed_gaps.remove(symbol);
                 let _ = self
                     .writer

@@ -190,9 +190,5 @@ The plugin holds the venue's connection, so these are its job:
   venue may open on more.
 - **One candle request at a time.** Queue the next; do not answer it empty.
   Slices go newest first, each strictly older than the one before.
-- **A tab that joins later** is not announced. It gets the tape, book and
-  capabilities and `last` price the host kept, but not the day reference or
-  decimals: repeat `quote_reference` (`day_open`, `tick_size`) at least every
-  10 s.
 - **Settings.** The plugin inherits quantick's environment: a venue that takes a
   book depth reads `QUANTICK_BOOK_DEPTH` (`subscribe_book.depth` is not sent).

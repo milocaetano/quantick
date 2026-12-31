@@ -316,3 +316,38 @@ async fn a_lost_book_is_not_live_until_a_whole_one_arrives() {
     let next = next_book_event(&mut tab.book_events).await;
     assert!(matches!(next, DepthEvent::Snapshot { generation: 2, .. }));
 }
+
+#[tokio::test]
+async fn a_tab_that_joins_gets_the_references_of_the_day_the_tape_is_in() {
+    let (hub, mut peer, mut tab) = tab().await;
+    let quote = format!(
+        r#"{{"type":"quote_reference","symbol":"BTC","timestamp_ms":{DAY},"day_open":"8","tick_size":"0.01"}}"#
+    );
+    say(&mut peer, &quote).await;
+    let open = Some(DayReference::daily_open(DAY, Decimal::new(8, 0)));
+    assert_eq!(day_reference_after_decimals(&mut tab).await, open);
+
+    let mut late = hub.subscribe("BTC", Some(100)).expect("late tab");
+    assert_eq!(day_reference_after_decimals(&mut late).await, open);
+
+    // The tape moves into the next day: only the decimals still hold.
+    peer.send_raw(
+        format!(
+            r#"{{"type":"trades_batch","symbol":"BTC","trades":[{}]}}"#,
+            prints(&[2 * DAY])
+        )
+        .as_bytes(),
+    )
+    .await;
+    let _ = next_event(&mut tab.events).await;
+    let mut later = hub.subscribe("BTC", Some(100)).expect("next day's tab");
+    let decimals = next_event(&mut later.events).await;
+    assert!(matches!(decimals, FeedEvent::PriceDecimals(2)));
+    assert!(later.events.try_recv().is_err());
+}
+
+async fn day_reference_after_decimals(tab: &mut PluginSubscription) -> Option<DayReference> {
+    let decimals = next_event(&mut tab.events).await;
+    assert!(matches!(decimals, FeedEvent::PriceDecimals(2)));
+    day_reference(tab).await
+}
