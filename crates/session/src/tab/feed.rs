@@ -458,6 +458,7 @@ impl<S: TabShell> Tab<S> {
         >,
         observer: &mut dyn crate::pane_alerts::Observer,
     ) {
+        self.land_recuts();
         let now_ms = self.core.now.wall_ms;
         let mut owners = TabDrain {
             tab: self,

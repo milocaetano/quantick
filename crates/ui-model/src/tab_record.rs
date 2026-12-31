@@ -54,6 +54,15 @@ pub trait PaneRecordRead {
     /// The order-flow owner the layer answers read.
     type Flow: FlowLayers;
     fn series(&self) -> &PaneSeries;
+    /// The bar rule the trader chose, the one a record must keep: the bars
+    /// shown lag it while they are cut again.
+    fn chosen_spec(&self) -> BarConfiguration {
+        *self.series().state.spec()
+    }
+    /// [`Self::chosen_spec`] as a config spells it.
+    fn chosen_bars(&self) -> String {
+        self.chosen_spec().to_config_string()
+    }
     /// Current layout membership, or the pending opening choice.
     fn layout_id(&self) -> Option<LayoutId>;
     /// Whether the on-chart indicator legend is folded to its puck.
@@ -74,6 +83,9 @@ where
     type Flow = F;
     fn series(&self) -> &PaneSeries {
         &self.series
+    }
+    fn chosen_spec(&self) -> BarConfiguration {
+        PaneCore::chosen_spec(self)
     }
     fn layout_id(&self) -> Option<LayoutId> {
         PaneCore::layout_id(self)
@@ -220,14 +232,11 @@ pub fn saved_tab_of<T: TabRecordRead>(tab: &T) -> SavedTab {
         context_panes_collapsed: tab.context_collapsed_slots(),
         focus: Some(focus),
         focus_slot,
-        flow_bars: flow.series().bar_config(),
+        flow_bars: flow.chosen_bars(),
         // Only a pane that exists has an interval worth recording; a tab that
         // never showed the split restores on the default, which is what it had.
-        time_bars: context.first().map(|pane| pane.series().bar_config()),
-        context_bars: context
-            .iter()
-            .map(|pane| pane.series().bar_config())
-            .collect(),
+        time_bars: context.first().map(|pane| pane.chosen_bars()),
+        context_bars: context.iter().map(|pane| pane.chosen_bars()).collect(),
         flow_layout: flow.layout_id().map(|layout| layout.0),
         context_layouts: context.iter().map(unrecorded).collect(),
         flow_legend_collapsed: flow.legend_collapsed(),
@@ -459,7 +468,7 @@ pub fn market_snapshot<T: TabRecordRead>(
         symbol: tab.symbol().to_owned(),
         asset: config.market_asset(tab.feed(), tab.symbol()),
         workspace: book.tab_row(tabs.id_at(index)).0,
-        bar: tab.flow_pane().series().bar_config(),
+        bar: tab.flow_pane().chosen_bars(),
         context_bars: saved_tab_of(tab).context_bars,
         replay: tab.feed_link().0,
         streaming: tab.feed_link().1,
@@ -474,7 +483,7 @@ pub fn market_snapshot<T: TabRecordRead>(
         recent: recent.clone(),
         starter_feed: config.default_feed.clone(),
         workspaces: book.book().list().into_iter().map(|row| row.name).collect(),
-        inherited_bar: Some(active.series().bar_config()),
+        inherited_bar: Some(active.chosen_bars()),
     }
 }
 
@@ -523,7 +532,7 @@ impl TabInheritance {
         let focused = pane_at(active, active.focused_side()).layout_id();
         let time = active.context_panes().first();
         Self {
-            spec: (asked.or_else(declared)).unwrap_or_else(|| *flow.series().state.spec()),
+            spec: (asked.or_else(declared)).unwrap_or_else(|| flow.chosen_spec()),
             layers: flow.layer_read().states(style),
             flow_inverted,
             time_inverted: time.map_or(flow_inverted, |pane| pane.price_view().is_inverted()),

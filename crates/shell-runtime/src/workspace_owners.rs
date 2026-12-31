@@ -316,7 +316,7 @@ where
     }
     fn focused_bar_spec(&self, tab: u64) -> Option<BarConfiguration> {
         let pane = self.runtime.tabs.by_id(tab)?.focused_pane();
-        Some(*pane.series.state.spec())
+        Some(pane.chosen_spec())
     }
     fn creation_layout(&mut self, tab: u64, apply: bool) -> Result<(), OwnerFault> {
         self.layout()
