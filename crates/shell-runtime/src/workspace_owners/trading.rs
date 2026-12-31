@@ -131,7 +131,7 @@ pub(crate) fn lock_desk<'a, S: TabShell + 'static, C>(
     }
 }
 
-/// [`lock_desk`]'s list of every lock; empty, with no account, with no chart.
+/// Every lock over the chart in view; empty, with no account, with no chart.
 pub(crate) fn locks_listed<S: TabShell + 'static, C>(
     owners: WorkspaceOwners<'_, S, C>,
     library: Option<&str>,
