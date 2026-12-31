@@ -383,6 +383,7 @@ fn draw_strategy_rows(
     ui.add_space(6.0);
     egui::Grid::new("strategy_rungs")
         .spacing([8.0, 6.0])
+        .min_row_height(FIELD_HEIGHT + 6.0)
         .show(ui, |ui| {
             for label in ["", "Close", "Stop", "Target", ""] {
                 ui.label(egui::RichText::new(label).small().weak());
