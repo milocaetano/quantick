@@ -219,9 +219,11 @@ class KillSwitch:
 
     def is_flat(self, account: dict) -> bool:
         """Whether nothing of its own was seen there for as long as anything
-        sent before may take to show."""
+        sent before may take to show. A look without the mode `account` names
+        may have been at its namesake, so it does not count."""
+        named = account.get("trade_mode")
         return any(
-            same_account(account, {"login": login, "server": server, "trade_mode": mode}) and last - first >= UNSEEN_REST_S
+            (login, server) == (account["login"], account["server"]) and named in (None, mode) and last - first >= UNSEEN_REST_S
             for (login, server, mode), (first, last) in self.flat.items()
         )
 
@@ -244,7 +246,7 @@ class KillSwitch:
             return f"still open at the broker: {len(own[0])} position(s), {len(own[1])} order(s) on {where}{left}"
         if not self.is_flat(here):
             return f"nothing is open, but not for {UNSEEN_REST_S:g} seconds yet: a close or an order sent before may still fill"
-        unseen = next((a for a in self.accounts if not same_account(a, here) and not self.is_flat(a)), None)
+        unseen = next((a for a in self.accounts if not self.is_flat(a)), None)
         if unseen is None:
             return None
         namesake = (unseen["login"], unseen["server"]) == (here["login"], here["server"])

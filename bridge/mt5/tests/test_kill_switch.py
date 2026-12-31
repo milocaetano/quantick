@@ -1587,6 +1587,22 @@ def test_a_halt_on_demo_closes_nothing_on_the_real_namesake():
     check("the demo account is closed", closed(broker) == [77], broker.sent)
 
 
+def test_a_look_with_the_mode_unread_is_not_a_flat_reading_of_a_named_mode():
+    broker = FakeBroker()
+    broker.account.trade_mode = 9
+    s = latched_session(broker, None)
+    s.answer({"type": "halt", "id": "h-1", "accounts": [HERE_DEMO]})
+    s.pump()
+    rested(s)
+    reply = s.answer({"type": "resume", "id": "r-1"})
+    check("still halted: it may be the real namesake", reply["halted"] and f"{HERE['server']} (demo) was not seen flat" in reply["error"], reply)
+    broker.account.trade_mode = 0
+    again(s)
+    rested(s)
+    reply = s.answer({"type": "resume", "id": "r-2"})
+    check("cleared once read as demo and seen flat", reply["halted"] is False, reply)
+
+
 def test_a_resume_forgets_every_account():
     broker = FakeBroker()
     s = latched_session(broker, None)
