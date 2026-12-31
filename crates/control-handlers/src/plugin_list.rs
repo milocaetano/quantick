@@ -1,6 +1,6 @@
 //! `plugin.list`: the plugins built into this build, from [`crate::built_in`],
-//! and those installed. `plugin.switch`: an installed folder of scripts, on or
-//! off.
+//! the built-in market providers and the installed plugins. `plugin.switch`: a
+//! provider or an installed plugin, on or off.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{
     COCKPIT_PERMISSIONS, DURABLE, PLUGIN_MODULE_ID, READ, Spec,
 };
-use quantick_stores::plugins::{PluginRegistry, root};
+use quantick_stores::plugins::{BuiltInProvider, PluginRegistry, root};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -52,15 +52,16 @@ pub struct PluginView {
     /// One line, as its manifest says it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
-    /// Whether an installed folder of scripts is switched on; absent for one
-    /// `plugin.switch` does not switch.
+    /// Whether a market provider or an installed plugin is switched on; absent
+    /// for one `plugin.switch` does not switch.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on: Option<bool>,
     /// What it gives quantick: `top_bar`, a lamp and its card; `settings`, a
     /// form's rows; `calls`, the ones it sends; `storage`, the texts quantick
     /// keeps for it, which the `plugin.storage` calls read and change; `scripts`,
     /// a folder of scripts, listed as `<id>/<file>`; `program`, one that runs
-    /// beside quantick and is set in the config file.
+    /// beside quantick and is set in the config file; `market_data` and
+    /// `execution`, a provider built into quantick.
     pub doors: Vec<String>,
     /// The calls its card and its settings may send, by id.
     pub calls: Vec<String>,
@@ -122,7 +123,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
             id: LIST_CAPABILITY_ID,
             module: PLUGIN_MODULE_ID,
             title: "List the plugins",
-            description: "Reads the plugins built into this build and the installed ones: each one's id, name, version and description, whether a folder of scripts is switched on, the doors it answers at and the calls its card and its settings may send, and the plugin folders that could not be read. strategy.script.list names the scripts of a folder. Changes nothing.",
+            description: "Reads the plugins built into this build and the installed ones: each one's id, name, version and description, whether a market provider or an installed plugin is switched on, the doors it answers at and the calls its card and its settings may send, and the plugin folders that could not be read. strategy.script.list names the scripts of a folder. Changes nothing.",
             permissions: &["observe"],
             stale_input_safety: None,
             posture: READ,
@@ -156,6 +157,21 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
                 &now
             }
         };
+        let providers = installed.built_in().map(|(one, on)| {
+            let doors: &[&str] = match one.executes {
+                true => &["market_data", "execution"],
+                false => &["market_data"],
+            };
+            PluginView {
+                id: one.id.to_owned(),
+                name: one.name.to_owned(),
+                version: env!("CARGO_PKG_VERSION").to_owned(),
+                description: String::new(),
+                on: Some(on),
+                doors: texts(doors),
+                calls: Vec::new(),
+            }
+        });
         let others = installed.installed().iter().map(|plugin| {
             let scripts = plugin.manifest.is_scripts();
             PluginView {
@@ -163,19 +179,19 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
                 name: plugin.manifest.name.clone(),
                 version: plugin.manifest.version.clone(),
                 description: plugin.manifest.description.clone(),
-                on: scripts.then_some(plugin.enabled),
+                on: Some(plugin.enabled),
                 doors: texts(&[if scripts { "scripts" } else { "program" }]),
                 calls: Vec::new(),
             }
         });
         Ok(PluginList {
-            plugins: built_in.chain(others).collect(),
+            plugins: built_in.chain(providers).chain(others).collect(),
             problems: installed.problems(),
         })
     }
 }
 
-/// `plugin.switch`: which folder of scripts, and where it is to stand.
+/// `plugin.switch`: which plugin, and where it is to stand.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PluginSwitchInput {
@@ -193,7 +209,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginSwitchInput {
             id: SWITCH_CAPABILITY_ID,
             module: PLUGIN_MODULE_ID,
             title: "Switch a plugin on or off",
-            description: "Switches an installed folder of scripts on or off, also after a restart. Off hides its panel and takes its scripts out of the script and lock lists, an indicator menu's after a restart; a lock made from one and counting goes on refusing, from the text it saved. Nothing is loosened. Journaled as plugin.switched.",
+            description: "Switches a built-in market provider or an installed plugin on or off and keeps it so. A provider or a program plugin changes at the next start: off, its feeds are left out and nothing of it is started, orders included; on, the config file alone says what it may do. A folder of scripts changes at once: off hides its panel and takes its scripts out of the script and lock lists, an indicator menu's after a restart; a lock made from one and counting goes on refusing, from the text it saved. Nothing is loosened. Journaled as plugin.switched.",
             permissions: COCKPIT_PERMISSIONS,
             stale_input_safety: Some("The call says where the switch is to stand, not to flip it."),
             posture: DURABLE,
@@ -208,14 +224,14 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginSwitchInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<Self, ControlError> {
-        let folder = root().filter(|root| {
+        let known = root().filter(|root| {
             let registry = PluginRegistry::discover(root);
-            let found = registry.get(&input.plugin);
-            found.is_some_and(|plugin| plugin.manifest.is_scripts())
+            let provider = |(one, _): (&BuiltInProvider, bool)| one.id == input.plugin;
+            registry.get(&input.plugin).is_some() || registry.built_in().any(provider)
         });
-        let root = folder.ok_or_else(|| {
+        let root = known.ok_or_else(|| {
             invalid(format!(
-                "`{}` is no installed folder of scripts; plugin.list says which have `on`",
+                "`{}` cannot be switched; plugin.list says which have `on`",
                 input.plugin
             ))
         })?;

@@ -2,7 +2,7 @@
 //!
 //! Owns discovery, installation, enable/disable state, and uninstallation of
 //! plugins under a caller-supplied plugins root directory: out-of-process
-//! providers and folders of scripts.
+//! providers and folders of scripts. It also switches the built-in providers.
 //!
 //! Strictly headless: no async, no network, no wall clock, deterministic
 //! ordering (`BTreeMap` / sorted `Vec`), and every state file write goes
@@ -95,6 +95,8 @@ struct PluginsStateFile {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PluginRegistry {
     installed: Vec<InstalledPlugin>,
+    /// The state file: each plugin or built-in provider a switch was set on.
+    switches: BTreeMap<String, bool>,
     diagnostics: Vec<PluginDiagnostic>,
 }
 
@@ -114,6 +116,7 @@ impl PluginRegistry {
         if !plugins_root.exists() {
             return Self {
                 installed: Vec::new(),
+                switches: state.enabled,
                 diagnostics,
             };
         }
@@ -128,6 +131,7 @@ impl PluginRegistry {
                 });
                 return Self {
                     installed: Vec::new(),
+                    switches: state.enabled,
                     diagnostics,
                 };
             }
@@ -186,6 +190,7 @@ impl PluginRegistry {
         installed.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
         Self {
             installed,
+            switches: state.enabled,
             diagnostics,
         }
     }
@@ -237,12 +242,12 @@ impl PluginRegistry {
         })
     }
 
-    /// Enable or disable an installed plugin in `<plugins_root>/plugins-state.toml`.
+    /// Enable or disable an installed plugin or a built-in provider in `<plugins_root>/plugins-state.toml`.
     ///
     /// # Errors
     ///
-    /// Returns an error if `plugin_id` is invalid, the plugin is not installed,
-    /// or saving the state file fails.
+    /// Returns an error if `plugin_id` is invalid, names no built-in provider
+    /// and no installed plugin, or saving the state file fails.
     pub fn set_enabled(
         plugins_root: &Path,
         plugin_id: &str,
@@ -250,7 +255,8 @@ impl PluginRegistry {
     ) -> Result<(), StoreError> {
         validate_plugin_id(plugin_id)?;
         let manifest_path = plugins_root.join(plugin_id).join(PLUGIN_MANIFEST_FILE);
-        if !manifest_path.is_file() {
+        let built_in = BUILT_IN_PROVIDERS.iter().any(|one| one.id == plugin_id);
+        if !built_in && !manifest_path.is_file() {
             return Err(StoreError::invalid(format!(
                 "plugin '{plugin_id}' is not installed"
             )));
@@ -308,9 +314,23 @@ impl PluginRegistry {
         &self.diagnostics
     }
 
-    /// Log every problem of [`Self::diagnostics`] and keep it for
-    /// [`launch_notice`]. The state file's own is the store's to tell.
-    pub(crate) fn report(&self) {
+    /// Whether nothing switched `id` off.
+    #[must_use]
+    pub fn is_on(&self, id: &str) -> bool {
+        self.switches.get(id).copied().unwrap_or(true)
+    }
+
+    /// The built-in providers, each with whether it is on. An installed plugin
+    /// of the same id is listed in its place.
+    pub fn built_in(&self) -> impl Iterator<Item = (&'static BuiltInProvider, bool)> {
+        let all = BUILT_IN_PROVIDERS.iter();
+        let shown = all.filter(|one| self.get(one.id).is_none());
+        shown.map(|one| (one, self.is_on(one.id)))
+    }
+
+    /// Log every problem of [`Self::diagnostics`] and keep it, with `also`,
+    /// for [`launch_notice`]. The state file's own is the store's to tell.
+    pub(crate) fn report(&self, also: Option<&str>) {
         for PluginDiagnostic { path, error } in &self.diagnostics {
             if !path.ends_with(PLUGINS_STATE_FILE) {
                 tracing::warn!(
@@ -324,7 +344,8 @@ impl PluginRegistry {
                 );
             }
         }
-        let lines = self.problems();
+        let mut lines = self.problems();
+        lines.extend(also.map(str::to_owned));
         if !lines.is_empty() {
             let _ = LAUNCH_NOTICE.set(lines.join("\n"));
         }
@@ -374,6 +395,7 @@ impl PluginRegistry {
 
     /// Take `id` as switched to `on`, as [`Self::set_enabled`] wrote it.
     pub fn switched(&mut self, id: &str, on: bool) {
+        self.switches.insert(id.to_owned(), on);
         let found = self.installed.iter_mut().find(|p| p.manifest.id == id);
         found.into_iter().for_each(|plugin| plugin.enabled = on);
     }
@@ -396,7 +418,9 @@ impl PluginRegistry {
     }
 }
 
+mod built_in;
 mod swap;
+pub use built_in::{BUILT_IN_PROVIDERS, BuiltInProvider};
 
 /// The plugin folder a problem at `path` is about.
 fn folder_of(path: &Path) -> &Path {
