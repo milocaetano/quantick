@@ -253,8 +253,8 @@ fn a_zoom_burst_reconciles_no_frame_past_its_budget_and_every_one_exactly() {
 
 #[test]
 fn a_rebuild_that_lands_behind_the_tape_is_caught_up_beside_the_frame_too() {
-    // One zoom to a wide window, and a runner forty frames slow: the landed
-    // memory is four seconds of windows behind, too many for a frame.
+    // One zoom to a wide window, and a runner forty-six frames slow: the landed
+    // memory is nearly five seconds of windows behind, too many for a frame.
     let changes = [(900, config(128_000, 100_000))];
     let run = play_hosted(
         &tape(150, None),
@@ -262,7 +262,7 @@ fn a_rebuild_that_lands_behind_the_tape_is_caught_up_beside_the_frame_too() {
         &Schedule {
             changes: &changes,
             stalled: 0..0,
-            delay: 40,
+            delay: 46,
         },
     );
     assert!(

@@ -11,7 +11,9 @@
 //! drawn zoom level ([`Zoom`]) and the last [`KEPT_LEVELS`] keep their own,
 //! at most [`MAX_SEALED_CELLS`] cells each, the farthest from the window out
 //! first. A zoom in time or price, live or held, leaves the level: its cells
-//! are grouped again at the new scale, and a kept level comes back as it was.
+//! are grouped again at the new one, and a kept level comes back as it was.
+//! Levels are fixed steps of scale and cells are grouped at the step's own
+//! scale, so the zoom steps that led to a view never change what it groups.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -33,38 +35,45 @@ use crate::projection::{AggressionPrimitive, DotSizing, TapeDotGeometry, draws_b
 /// The zoom levels a pane keeps beside the one drawn.
 const KEPT_LEVELS: usize = 2;
 
-/// How much wider or narrower a millisecond may be drawn within one level.
-const ZOOM_BAND: f32 = 1.25;
+/// How much wider one level draws a millisecond than the one below it: two
+/// wheel notches leave a level, one does not.
+const ZOOM_STEP: f32 = 1.5;
 
 /// The same for a price unit: wider, so an axis fit seldom leaves a level.
-const PRICE_ZOOM_BAND: f32 = 1.5;
+const PRICE_ZOOM_STEP: f32 = 2.0;
 
-/// What time is grouped once under: the native window, and the pixels a
-/// millisecond and a price unit it was first drawn at.
-#[derive(Debug, Clone, Copy)]
+/// What time is grouped once under: the native window, and the steps of the
+/// pixels a millisecond and a price unit are drawn at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Zoom {
     dot_window_ms: i64,
-    px_per_ms: f32,
-    px_per_price: f32,
+    time_step: i32,
+    price_step: i32,
 }
 
 impl Zoom {
     pub(super) fn of(view: TapeDotView) -> Self {
-        let span = view.prices.high - view.prices.low;
+        let step = |now: f32, by: f32| (now.ln() / by.ln()).round() as i32;
         Self {
             dot_window_ms: view.dot_window_ms,
-            px_per_ms: view.geometry.width_px / view.window_ms as f32,
-            px_per_price: view.geometry.height_px / span.to_f32().unwrap_or(f32::MAX),
+            time_step: step(view.geometry.width_px / view.window_ms as f32, ZOOM_STEP),
+            price_step: step(view.geometry.height_px / price_span(view), PRICE_ZOOM_STEP),
         }
     }
 
-    /// Whether `other` draws the groups of this level.
-    pub(super) fn shares(self, other: Self) -> bool {
-        let near = |a: f32, b: f32, band: f32| (1.0 / band..=band).contains(&(a / b));
-        self.dot_window_ms == other.dot_window_ms
-            && near(self.px_per_ms, other.px_per_ms, ZOOM_BAND)
-            && near(self.px_per_price, other.px_per_price, PRICE_ZOOM_BAND)
+    /// `view` at the pixels of its level, which its cells are grouped at.
+    pub(super) fn grouping_view(view: TapeDotView) -> TapeDotView {
+        let zoom = Self::of(view);
+        let mut at = view;
+        at.geometry.width_px = ZOOM_STEP.powi(zoom.time_step) * view.window_ms as f32;
+        at.geometry.height_px = PRICE_ZOOM_STEP.powi(zoom.price_step) * price_span(view);
+        at
     }
+}
+
+fn price_span(view: TapeDotView) -> f32 {
+    let span = view.prices.high - view.prices.low;
+    span.to_f32().unwrap_or(f32::MAX)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -294,7 +303,7 @@ impl TapeDotMemory {
         let merged_through = self.merged_through.take();
         let mut sealed = std::mem::take(&mut self.sealed);
         sealed.read.clear();
-        let kept = (self.levels.iter()).position(|level| level.zoom.shares(zoom));
+        let kept = (self.levels.iter()).position(|level| level.zoom == zoom);
         let kept = kept.map(|index| self.levels.remove(index));
         if let Some(old) = self.zoom.replace(zoom) {
             let level = KeptLevel {
@@ -309,7 +318,6 @@ impl TapeDotMemory {
         let Some(level) = kept else {
             return;
         };
-        self.zoom = Some(level.zoom);
         self.sealed = level.sealed;
         (self.frontier, self.merged_through) = (level.frontier, level.merged_through);
     }
@@ -339,13 +347,17 @@ impl TapeDotMemory {
         opening_bursts: &[i64],
     ) -> TapeDotFrame {
         if super::keys_native_cells(sizing, view) {
-            self.prepare_epoch(view);
+            // With nothing read yet, the groups on screen stay.
+            if held.is_some() {
+                self.prepare_epoch(view);
+            }
             if let Some(horizon) = view.evicted_through_ms {
                 self.replace_facts(&mut BTreeMap::new(), Some(horizon), Some(i64::MAX), true);
                 self.sealed.evict_through(horizon, view.dot_window_ms);
             }
             if let Some(source) = held {
-                self.group_held(source, view, sizing, bubbles, lane, opening_bursts);
+                let at = Zoom::grouping_view(view);
+                self.group_held(source, at, sizing, bubbles, lane, opening_bursts);
             }
         }
         self.draw_groups(&[], view, sizing, bubbles, opening_bursts, true)

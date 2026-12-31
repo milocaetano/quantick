@@ -227,16 +227,18 @@ fn a_window_re_resolve_or_a_lane_resize_keeps_closed_membership() {
 #[test]
 fn a_wheel_notch_out_and_back_reshapes_native_groups_at_full_size() {
     let mut config = tape_config();
-    config.live_lane.window = crate::LaneWindow::Fixed { ms: WINDOW_MS };
+    // A window whose notch out stays on one zoom level.
+    let window_ms = 26_000;
+    config.live_lane.window = crate::LaneWindow::Fixed { ms: window_ms };
     let mut out = config.clone();
     out.zoom_lane_window(1.0 / 1.12);
     let mut back = out.clone();
     back.zoom_lane_window(1.12);
     let windows = [&config, &out, &back].map(|config| config.lane_window_ms(0));
-    assert_eq!(windows, [WINDOW_MS, 33_600, WINDOW_MS]);
+    assert_eq!(windows, [window_ms, 29_120, window_ms]);
 
-    // 640 px over 30 s: the small pair stands 10 px apart, clear of each
-    // other at W and overlapping once the notch out squeezes it to 8.9 px.
+    // 640 px over 26 s: the small pair stands 11.5 px apart, and 10.3 px once
+    // the notch out squeezes it.
     let prints = [
         mark(1, WIN_TIME_MS - 12_000, 187_530, 9),
         mark(2, WIN_TIME_MS - 4_000, 187_500, 1),
@@ -299,6 +301,16 @@ fn a_zoom_in_either_axis_splits_a_grouped_dot_and_back_restores_it() {
         );
         let back = draw(&mut memory, &prints, wide);
         assert_eq!(back.marks, first.marks, "{axis} and back");
+    }
+    // Wheel steps in and out, past the levels kept, meet each view alike.
+    let steps = [30_000, 26_000, 22_000, 16_000, 9_000, 4_000];
+    let mut step = |window_ms| {
+        let at = TapeDotView { window_ms, ..wide };
+        members(&draw(&mut memory, &prints, at))
+    };
+    let inwards = steps.map(&mut step);
+    for (window_ms, seen) in steps.into_iter().zip(inwards).rev() {
+        assert_eq!(step(window_ms), seen, "{window_ms} on the way out");
     }
 }
 
@@ -410,7 +422,7 @@ fn automatic_price_transforms_preserve_membership_and_the_full_radius() {
     assert_eq!(
         changed.marks.len(),
         3,
-        "an axis fit within the band keeps the groups"
+        "an axis fit within the level keeps the groups"
     );
     for original in originals {
         let mark = represented(&changed, &original.0);

@@ -32,7 +32,7 @@ mod work;
 pub use work::TapeWork;
 
 /// Drawing inputs. A pan keeps the retained groups; a zoom in time or price
-/// past its level's band groups them again. The pane
+/// past its level's step groups them again. The pane
 /// decides which settings clear the memory
 /// ([`HeatmapConfig::same_tape_grouping`](crate::HeatmapConfig::same_tape_grouping)).
 #[derive(Debug, Clone, Copy)]
@@ -63,7 +63,7 @@ pub struct TapeDotFrame {
 pub struct TapeDotMemory {
     /// The zoom level the groups are kept under.
     zoom: Option<sealed::Zoom>,
-    /// The longest window this epoch has drawn; groups are retained over it.
+    /// The longest window this zoom level has drawn; groups are retained over it.
     retained_ms: i64,
     settled: Vec<Group>,
     frontier: Vec<Group>,
@@ -328,8 +328,10 @@ impl TapeDotMemory {
         opening_bursts: &[i64],
     ) -> TapeDotFrame {
         self.reconciled = incoming.len();
+        // Grouped at the level's pixels, drawn at the view's.
+        let at = sealed::Zoom::grouping_view(view);
         if below.is_none() {
-            self.recall(view, bubbles.max_radius);
+            self.recall(at, bubbles.max_radius);
         }
         if let Some(horizon) = view.evicted_through_ms {
             self.sealed.evict_through(horizon, view.dot_window_ms);
@@ -367,7 +369,7 @@ impl TapeDotMemory {
                 continue;
             }
             // Settled groups a later window drops are let go once, after the last.
-            self.seal_frontier_at(closed_at, view, bubbles.max_radius);
+            self.seal_frontier_at(closed_at, at, bubbles.max_radius);
             last_closed = Some(closed_at);
             self.grouped += 1;
             self.merged_through = Some(self.merged_through.map_or(window, |at| at.max(window)));
@@ -384,7 +386,7 @@ impl TapeDotMemory {
                 ),
                 quantities: &quantities,
             };
-            self.frontier = merge_groups(candidates, 0, view, sizing, bubbles, lane, reference);
+            self.frontier = merge_groups(candidates, 0, at, sizing, bubbles, lane, reference);
             changed = true;
         }
         if let Some(closed_at) = last_closed {
@@ -393,7 +395,7 @@ impl TapeDotMemory {
         if changed {
             self.coalesce_coincident();
         }
-        self.seal_at(view.now_ms, view, bubbles.max_radius);
+        self.seal_at(view.now_ms, at, bubbles.max_radius);
         let has_forming = !forming.is_empty();
         let active: Vec<&Group> = self.frontier.iter().chain(&forming).collect();
         let quantities = reference_quantities(active.iter().copied(), opening_bursts);
@@ -409,7 +411,7 @@ impl TapeDotMemory {
         };
         let active = preview_groups(
             &active,
-            view,
+            at,
             sizing,
             bubbles,
             lane,
@@ -508,7 +510,7 @@ impl TapeDotMemory {
     /// grouped again.
     fn starts_over(&self, view: TapeDotView) -> bool {
         let zoom = sealed::Zoom::of(view);
-        self.zoom.is_some_and(|old| !old.shares(zoom))
+        self.zoom.is_some_and(|old| old != zoom)
     }
 
     /// Go on at the zoom level of `view`.
