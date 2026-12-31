@@ -324,7 +324,7 @@ async fn ask(
             remember(&manifest.id, &symbols);
             (AskState::Answered, symbols)
         }
-        Ok(Err(why)) => failed(why),
+        Ok(Err(why)) => failed(why.to_string()),
         Err(_) => failed("the plugin's session ended".to_owned()),
     }
 }
