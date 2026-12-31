@@ -90,13 +90,12 @@ Try the engine first, with no window: print the bars of a small sample session. 
 cargo run -p quantick-cli -- replay crates/cli/tests/fixtures/session.csv tick:3
 ```
 
-Then run the app:
+Then run the app with the plugins it ships:
 
 ```sh
+python tools/release/build.py
 cargo run --release -p quantick-ui-egui
 ```
-
-`python tools/release/build.py` builds the app together with the plugins a release ships, beside it in `target/release/`.
 
 The first app build is long: many crates and a large graphics stack. On Ubuntu, first install [the packages CI uses](.github/actions/rust-setup/action.yml):
 

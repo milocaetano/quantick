@@ -3,23 +3,21 @@
 //!
 //! The report never fetches. It reads `quantick_trading::rates::RateStore`
 //! from disk and converts only with what it finds; this module is the other
-//! half, run once at startup on a thread of its own. A pair whose venue this
-//! build cannot fetch from is logged and skipped, a fetch that fails leaves
-//! the store as it was, and a store that does not parse is never written
+//! half, run once at startup off the window's thread. A pair's venue is the
+//! provider id of the plugin asked for its candles; with none on, the rate is
+//! logged as missing, a fetch that fails leaves the store as it was, and a store that does not parse is never written
 //! over: the trader's file is not ours to discard.
 
 use std::path::{Path, PathBuf};
 
 use quantick_engine::Bar;
-use quantick_feed_binance::{BinanceKlineHttp, BinanceMarket, KLINE_INTERVAL_1D, fetch_history};
+use quantick_sources::plugin::PluginCapabilityKind;
 use quantick_trading::rates::{RatePair, RateStore};
 
-/// How far back the daily closes are fetched: a year and a margin, inside
-/// one page of Binance's klines.
-pub const RATE_DAYS: i64 = 400;
+use crate::plugin::{self, CandlesError};
 
-/// The venue token a pair names for Binance's spot market.
-pub const BINANCE: &str = "binance";
+/// How far back the daily closes are fetched: a year and a margin.
+pub const RATE_DAYS: i64 = 400;
 
 const DAY_MS: i64 = 86_400_000;
 
@@ -35,50 +33,41 @@ pub fn record(store: &mut RateStore, pair: &RatePair, bars: &[Bar], now_ms: i64)
         .count()
 }
 
-/// Fetch every pair's daily closes once, on a background thread, and write
-/// them into the store at `path`. Nothing to fetch spawns nothing.
+/// Fetch every pair's daily closes once, in the background, and write them
+/// into the store at `path`. Nothing to fetch spawns nothing.
 pub fn refresh_in_background(path: PathBuf, pairs: &[RatePair]) {
     if pairs.is_empty() {
         return;
     }
     let pairs = pairs.to_vec();
-    let spawned = std::thread::Builder::new()
-        .name("quantick-rates".into())
-        .spawn(move || {
-            let runtime = match tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-            {
-                Ok(runtime) => runtime,
-                Err(error) => {
-                    tracing::warn!(target: "quantick::feed", event_code = "RATES_FETCH", %error, "no runtime for the rates fetch");
-                    return;
+    plugin::plugin_runtime().spawn(async move {
+        let mut fetched = Vec::new();
+        for pair in pairs {
+            match daily_closes(&pair).await {
+                Ok(bars) => fetched.push((pair, bars)),
+                Err(reason) => {
+                    tracing::warn!(target: "quantick::feed", event_code = "RATES_FETCH", venue = %pair.venue, symbol = %pair.symbol, %reason, "rate missing");
                 }
-            };
-            let to_ms = crate::clock::wall_clock_ms();
-            let from_ms = to_ms.saturating_sub(RATE_DAYS * DAY_MS);
-            let mut fetched = Vec::new();
-            for pair in &pairs {
-                if !pair.venue.eq_ignore_ascii_case(BINANCE) {
-                    tracing::warn!(target: "quantick::feed", event_code = "RATES_FETCH", venue = %pair.venue, symbol = %pair.symbol, "no rates fetch for this venue");
-                    continue;
-                }
-                let source = BinanceKlineHttp::for_market(BinanceMarket::Spot);
-                let history = runtime.block_on(fetch_history(
-                    &source,
-                    &pair.symbol,
-                    KLINE_INTERVAL_1D,
-                    DAY_MS,
-                    from_ms,
-                    to_ms,
-                ));
-                fetched.push((pair.clone(), history.bars));
             }
-            write(&path, &fetched, to_ms);
-        });
-    if let Err(error) = spawned {
-        tracing::warn!(target: "quantick::feed", event_code = "RATES_FETCH", %error, "rates fetch thread not started");
+        }
+        write(&path, &fetched, crate::clock::wall_clock_ms());
+    });
+}
+
+/// The daily candles of `pair`, asked of the installed plugin that answers
+/// for its venue.
+async fn daily_closes(pair: &RatePair) -> Result<Vec<Bar>, CandlesError> {
+    let venue = pair.venue.to_ascii_lowercase();
+    let market_data = PluginCapabilityKind::MarketData;
+    let (manifest, install_dir) = plugin::installed(&venue)
+        .filter(|(manifest, _)| manifest.capabilities.contains(&market_data))
+        .ok_or_else(|| CandlesError::NoPlugin(venue.clone()))?;
+    let asked = (DAY_MS, RATE_DAYS * DAY_MS);
+    let (bars, complete) = plugin::candles(&manifest, &install_dir, &pair.symbol, asked).await?;
+    if !complete {
+        tracing::warn!(target: "quantick::feed", event_code = "RATES_FETCH", venue = %venue, symbol = %pair.symbol, "the venue's daily closes came short");
     }
+    Ok(bars)
 }
 
 /// Merge `fetched` into the store at `path`, replaced durably; a session that

@@ -26,8 +26,9 @@ use quantick_trading::{Bracket, BracketTarget, BrokerVenue, Order, OrderId, Posi
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
+use crate::kept_day::CloseMoney;
 use crate::route::Route;
-use crate::trading_lock::{AssetDay, ClockTime, DayUnknown};
+use crate::trading_lock::{AccountDay, AssetDay, ClockTime, DayUnknown, LockHandle};
 
 /// Questions kept while nobody takes them; the oldest goes first.
 pub const MAX_LOCK_QUESTIONS: usize = 64;
@@ -52,6 +53,8 @@ pub enum Unknown {
     NoTradingLock,
     #[error("{0}")]
     Day(DayUnknown),
+    #[error("{0} has no point value: set it in the ticket's risk settings")]
+    NoPointValue(String),
 }
 
 /// What was asked of the account.
@@ -109,6 +112,9 @@ pub struct LockQuestion {
     /// close on its way, never a price or a stop on its way to change.
     pub unanswered_others: Result<usize, Unknown>,
     pub day: Result<AssetDay, Unknown>,
+    /// The day's closed money on every asset of the route, in the symbol's
+    /// currency.
+    pub account: Result<AccountDay, Unknown>,
     /// The time the host told the trading lock last.
     pub told_ms: Result<i64, Unknown>,
     /// The local time of day told with it.
@@ -239,9 +245,20 @@ impl PaperAccount {
                     "" => Err(Unknown::NoAsset),
                     _ => Ok(day),
                 }),
+            account: lock
+                .clone()
+                .and_then(|lock| self.account_money(lock, at.route)),
             told_ms: (lock.clone()).and_then(|lock| lock.told_ms().map_err(Unknown::Day)),
             told_time: lock.and_then(|lock| lock.told_time().map_err(Unknown::Day)),
         }
+    }
+
+    fn account_money(&self, lock: &LockHandle, route: Route) -> Result<AccountDay, Unknown> {
+        let own = self.symbol_money();
+        let own = own.ok_or_else(|| Unknown::NoPointValue(self.symbol.clone()))?;
+        let book = |symbol: &str| self.pnl_book().money(symbol).map(CloseMoney::from);
+        let rules = self.pnl_settings().catalog.currencies();
+        (lock.account_day(route, &own.currency, book, rules)).map_err(Unknown::Day)
     }
 
     /// Keep the question of an order that went.
