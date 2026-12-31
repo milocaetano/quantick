@@ -117,10 +117,12 @@ fn a_runaway_screen_stops_alone_and_a_loosening_press_waits() {
     assert!(panel.said().is_some());
 
     let loosen = r#"screen({ drawer() { return { shapes: [] }; }, press() {
-        return { do: { call: "trade.lock.script.inputs.set",
+        return { memo: { sent: true }, do: { call: "trade.lock.script.inputs.set",
             input: { row: "few.js", values: { few: { type: "int", value: 5 } } } } };
     } });"#;
     assert_eq!(pressed(&mut host, loosen), None, "another screen runs on");
+    let memo = host.desk.runtime.plugin_panel.memo();
+    assert_eq!(memo, json!({ "sent": true }), "taken: its call went out");
     let read = host
         .invoke("trade.lock.script.answers", &json!({}))
         .expect("reads");

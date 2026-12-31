@@ -93,6 +93,8 @@ pub trait PanelHand: Hand + TabDirectory {
 struct Waiting {
     plugin: String,
     steps: Vec<Value>,
+    /// Kept once every call is taken.
+    memo: Value,
     chart: Chart,
     since: Instant,
 }
@@ -485,27 +487,38 @@ impl PluginPanel {
         }
     }
 
-    /// Keep the memo of a press's answer, and its calls to be sent.
+    /// Take up a press's answer: its calls wait to be sent, and its memo with
+    /// them; a memo with no calls is kept at once.
     fn answered(&mut self, plugin: String, mut answer: Value, chart: Chart, since: Instant) {
-        let screen = self.screens.iter_mut().find(|s| s.id == plugin);
-        if let Some(screen) = screen
-            && !answer["memo"].is_null()
-        {
-            screen.memo = answer["memo"].take();
-        }
         self.round += 1;
+        let memo = answer.get_mut("memo").map(Value::take).unwrap_or_default();
         // Read by key only: a press may answer anything.
         let steps = match answer.get_mut("do").map(Value::take).unwrap_or_default() {
             Value::Array(steps) => steps,
-            Value::Null => return,
+            Value::Null => Vec::new(),
             step => vec![step],
         };
+        if steps.is_empty() {
+            self.remember(&plugin, memo);
+            return;
+        }
         self.waiting.push(Waiting {
             plugin,
             steps,
+            memo,
             chart,
             since,
         });
+    }
+
+    /// The screen `plugin` is told `memo` from here on, unless it is null.
+    fn remember(&mut self, plugin: &str, memo: Value) {
+        let screen = self.screens.iter_mut().find(|s| s.id == plugin);
+        if let Some(screen) = screen
+            && !memo.is_null()
+        {
+            screen.memo = memo;
+        }
     }
 
     /// Hand each screen that owes no answer its next question.
@@ -733,9 +746,11 @@ fn send_calls<H: PanelHand + ?Sized>(host: &mut H, press: Waiting) {
             .map_err(|refused| ModelError::host(refused.message))
     });
     let state = host.plugin_panel();
-    // A new press already cleared the last refusal.
-    if let Err(refused) = sent {
-        state.refused = Some(refused.to_string());
+    // A refused press keeps no memo: the screen would say it happened. A new
+    // press already cleared the last refusal.
+    match sent {
+        Ok(()) => state.remember(&plugin, press.memo),
+        Err(refused) => state.refused = Some(refused.to_string()),
     }
     // The marks and, after a switch, the strip follow on this frame, and the
     // manager has the folders read again at once.

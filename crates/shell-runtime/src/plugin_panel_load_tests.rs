@@ -52,6 +52,12 @@ impl PluginPanel {
         self.chart.clone()
     }
 
+    /// What the chosen screen's presses have had it remember.
+    pub(crate) fn memo(&self) -> Value {
+        self.chosen()
+            .map_or(Value::Null, |screen| screen.memo.clone())
+    }
+
     /// How many presses' calls wait for a frame of their tab.
     pub(crate) fn waiting(&self) -> usize {
         self.waiting.len()

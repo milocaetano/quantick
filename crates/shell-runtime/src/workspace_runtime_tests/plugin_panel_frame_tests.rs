@@ -7,7 +7,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use quantick_strategy::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::plugin_panel::Shown;
@@ -223,12 +223,14 @@ fn a_press_heard_on_another_chart_sends_nothing() {
     let gate: &'static Gate = Box::leak(Box::default());
     let switch = "// held
 screen({ drawer() { return { height: 7, shapes: [] }; }, press() {
-    return { do: { call: 'plugin.switch', input: {} } }; } });";
+    return { memo: { sent: true }, do: { call: 'plugin.switch', input: {} } }; } });";
     let mut host = host(&home, &[("range", switch)], Some(gate));
     let seen = until(&mut host, |host, shown| {
         height(shown) == 7.0 && host.desk.runtime.plugin_panel.idle()
     });
     gate.shut(Some("__press"));
+    // The second waits for the screen while the first's script runs.
+    seen.act("go", None);
     seen.act("go", None);
     frame(&mut host);
     // Another chart by the time the script answers.
@@ -240,6 +242,32 @@ screen({ drawer() { return { height: 7, shapes: [] }; }, press() {
     settle(&mut host);
     let said = host.desk.runtime.plugin_panel.said().expect("said");
     assert!(said.contains("chart changed"), "{said}");
+    assert_eq!(host.desk.runtime.plugin_panel.memo(), json!({}), "not sent");
+    let pressed = gate.pressed();
+    assert_eq!(pressed.len(), 2);
+    assert_eq!(pressed[1]["view"]["memo"], json!({}), "told what was seen");
+}
+
+#[test]
+fn a_memo_is_kept_only_of_a_press_whose_calls_are_taken() {
+    let home = ScratchDir::new("plugin-frame-memo");
+    let asks = "screen({ drawer() {}, press(id) {
+    if (id === 'refused') return { memo: { id }, do: { call: 'no.such.call', input: {} } };
+    return { memo: { id } }; } });";
+    let mut host = host(&home, &[("range", asks)], None);
+    let mut pressed = |id: &str| {
+        frame(&mut host);
+        settle(&mut host);
+        press(&mut host, id, None);
+        settle(&mut host);
+        host.desk.runtime.plugin_panel.memo()
+    };
+    assert_eq!(
+        pressed("alone"),
+        json!({ "id": "alone" }),
+        "no calls: at once"
+    );
+    assert_eq!(pressed("refused"), json!({ "id": "alone" }), "refused");
 }
 
 #[test]

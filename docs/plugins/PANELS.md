@@ -56,6 +56,8 @@ at all. A press is told the view of the drawing it was made on and runs once,
 when the screen is free; 16 may wait. Its calls are sent by a frame
 of the tab it was made on; if that tab shows another market by then, or none
 of its frames come within 1 s, they are not sent and the panel says so.
+A press's `memo` is kept once all its calls are taken, at once when it has
+none; a refused press keeps none.
 
 ## Shapes
 
