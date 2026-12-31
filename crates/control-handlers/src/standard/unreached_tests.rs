@@ -111,7 +111,7 @@ lends!(
     crate::market_palette::MarketPaletteOwner,
     crate::widgets::WidgetOwner,
     crate::workspace_book::WorkspaceOwner,
-    crate::plugin_list::settings::PluginHost,
+    crate::plugin_list::settings::PluginSettingsPort,
 );
 
 impl From<Unreached> for crate::home_tab::HomeTab<'_> {

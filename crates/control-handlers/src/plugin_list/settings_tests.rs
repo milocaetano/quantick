@@ -41,7 +41,7 @@ struct Window {
 
 struct Shell<'a>(&'a mut Window);
 
-impl PluginHost for Shell<'_> {
+impl PluginSettingsPort for Shell<'_> {
     fn data_dir(&self, plugin: &str, _: &Path) -> Option<PathBuf> {
         Some(self.0.home.join("plugin-data").join(plugin))
     }
@@ -64,7 +64,7 @@ impl Lend<PluginFolders> for Window {
 }
 
 impl Lend<PluginProcesses> for Window {
-    fn lend(&mut self) -> Box<dyn PluginHost + '_> {
+    fn lend(&mut self) -> Box<dyn PluginSettingsPort + '_> {
         Box::new(Shell(self))
     }
 }

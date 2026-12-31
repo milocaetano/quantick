@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use quantick_control_handlers::plugin_list::settings::PluginHost;
+use quantick_control_handlers::plugin_list::settings::PluginSettingsPort;
 use quantick_control_handlers::tab_doors::TabHooks;
 use quantick_platform::credentials::{self, CredentialError};
 use quantick_session::tab::Tab;
@@ -54,7 +54,7 @@ struct Processes<'a, S: TabShell> {
     config: &'a AppConfig,
 }
 
-impl<S: TabShell> PluginHost for Processes<'_, S> {
+impl<S: TabShell> PluginSettingsPort for Processes<'_, S> {
     fn data_dir(&self, plugin: &str, install_dir: &Path) -> Option<PathBuf> {
         quantick_feed::plugin_data_path(plugin, install_dir)
     }
@@ -83,7 +83,9 @@ impl<S: TabShell> PluginHost for Processes<'_, S> {
     }
 }
 
-impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for Box<dyn PluginHost + 'a> {
+impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>>
+    for Box<dyn PluginSettingsPort + 'a>
+{
     fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
         Box::new(Processes {
             tabs: &mut owners.runtime.tabs,

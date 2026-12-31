@@ -3,7 +3,7 @@
 //!
 //! Contract: no answer, refusal or journal row holds a secret, and no refusal
 //! quotes what was sent. Only the trader's own hand sets anything of a plugin
-//! that declares a secret or sends orders. [`PluginHost`] is what the shell
+//! that declares a secret or sends orders. [`PluginSettingsPort`] is what the shell
 //! alone can do: the system's credential store, this process's environment and
 //! the plugin's running process.
 
@@ -37,7 +37,7 @@ pub const SET_CAPABILITY_ID: &str = "plugin.settings.set";
 pub const SET_EVENT_KIND: &str = "plugin.settings_changed";
 
 /// What only the shell can do for a plugin's settings.
-pub trait PluginHost {
+pub trait PluginSettingsPort {
     /// The data folder a start of the plugin is told; `None` when it gets none.
     fn data_dir(&self, plugin: &str, install_dir: &Path) -> Option<PathBuf>;
     fn vault(&self) -> &dyn SecretVault;
@@ -48,11 +48,11 @@ pub trait PluginHost {
     fn restart(&mut self, plugin: &str) -> usize;
 }
 
-/// The window's [`PluginHost`].
+/// The window's [`PluginSettingsPort`].
 pub struct PluginProcesses;
 
 impl Family for PluginProcesses {
-    type Lent<'a> = Box<dyn PluginHost + 'a>;
+    type Lent<'a> = Box<dyn PluginSettingsPort + 'a>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -162,7 +162,11 @@ fn installed<H: Lend<PluginFolders> + ?Sized>(
         .ok_or_else(|| invalid("no installed plugin of this id; plugin.list names them"))
 }
 
-fn data_dir(host: &dyn PluginHost, id: &str, install: &Path) -> Result<PathBuf, ControlError> {
+fn data_dir(
+    host: &dyn PluginSettingsPort,
+    id: &str,
+    install: &Path,
+) -> Result<PathBuf, ControlError> {
     host.data_dir(id, install).ok_or_else(|| {
         write_failed(
             "plugin_settings_unavailable",
