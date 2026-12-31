@@ -29,6 +29,7 @@ const WALKED: &[(&str, &[&str])] = &[
     ("graph", &["crates"]),
     ("headless", &["crates/engine/src", "crates/ui-egui/src"]),
     ("durable-write", &["crates/stores/src"]),
+    ("broker-names", &["crates", "plugins"]),
     (
         "generated",
         &[

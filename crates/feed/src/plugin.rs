@@ -3,7 +3,7 @@
 //! **Owner & contract:** Bridges [`quantick_feed_plugin::PluginSessionHub`] to
 //! the provider-agnostic [`FeedHandle`] port. Maintains a process-wide
 //! registry of active hubs keyed by `plugin_id` so multiple chart tabs for the
-//! same plugin (e.g. `"cedro-crystal"`) multiplex onto **one** supervised
+//! same plugin multiplex onto **one** supervised
 //! plugin process, and automatically shuts it down when the last tab closes.
 
 use quantick_engine::invariant::Invariant;

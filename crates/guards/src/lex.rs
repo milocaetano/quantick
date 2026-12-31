@@ -70,9 +70,24 @@ fn raw_start(source: &[char], at: usize) -> Option<(usize, usize)> {
 
 /// `mask`: comments and literal contents blanked to spaces, newlines kept.
 pub(crate) fn mask(source: &[char]) -> Vec<char> {
+    blanked(source, true)
+}
+
+/// `source` with its comments alone blanked, for a guard that reads literals.
+pub(crate) fn without_comments(source: &str) -> String {
+    let source: Vec<char> = source.chars().collect();
+    blanked(&source, false).into_iter().collect()
+}
+
+fn blanked(source: &[char], literals: bool) -> Vec<char> {
     let n = source.len();
     let mut out = source.to_vec();
     let mut at = 0;
+    let blank_literal = |out: &mut [char], from: usize, to: usize| {
+        if literals {
+            blank(out, from, to);
+        }
+    };
     while at < n {
         let c = source[at];
         let starts_word = at == 0 || !is_ident_char(source[at - 1]);
@@ -105,7 +120,7 @@ pub(crate) fn mask(source: &[char]) -> Vec<char> {
                     source[*from] == '"' && (1..=hashes).all(|k| source.get(from + k) == Some(&'#'))
                 })
                 .unwrap_or(n);
-            blank(&mut out, start, end);
+            blank_literal(&mut out, start, end);
             at = end + 1 + hashes;
         } else if c == '"' || (matches!(c, 'b' | 'c') && starts_word && next_is(1, '"')) {
             let start = if c == '"' { at + 1 } else { at + 2 };
@@ -113,16 +128,16 @@ pub(crate) fn mask(source: &[char]) -> Vec<char> {
             while end < n && source[end] != '"' {
                 end += if source[end] == '\\' { 2 } else { 1 };
             }
-            blank(&mut out, start, end);
+            blank_literal(&mut out, start, end);
             at = end + 1;
         } else if c == '\'' || (c == 'b' && starts_word && next_is(1, '\'')) {
             let open = if c == '\'' { at + 1 } else { at + 2 };
             if open < n && source[open] == '\\' {
                 let close = find(source, '\'', open + 2).unwrap_or(n);
-                blank(&mut out, open, close);
+                blank_literal(&mut out, open, close);
                 at = close + 1;
             } else if open + 1 < n && source[open + 1] == '\'' {
-                blank(&mut out, open, open + 1);
+                blank_literal(&mut out, open, open + 1);
                 at = open + 2;
             } else {
                 // A lifetime or a loop label.

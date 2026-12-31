@@ -43,7 +43,7 @@ Scripts
 
 Programs
 
-11. A Rust program links `quantick-plugin-protocol` and no other quantick crate (`plugin-conformance` in its tests aside), and never copies its types.
+11. A Rust program links `quantick-plugin-protocol` and no other quantick crate (`plugin-conformance` in its tests and the [`plugins/kit`](../../plugins/kit) library aside), and never copies its types.
 12. Send trades that are waiting together as one `trades_batch`, and book changes at most once every 16 ms. Never hold a trade back to fill a batch.
 13. Answer `ping` always, and exit when the connection closes.
 14. An unsupported ability is reported as `false`.

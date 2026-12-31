@@ -111,7 +111,6 @@ egui-phosphor = "0.15"
 # Test-only app driver; no wgpu renderer, no snapshots: tests read the app
 # state and the painted shapes, never pixels.
 egui_kittest = { version = "0.38", default-features = false }
-futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
 # Exact pin, carried over unchanged from `crates/control` where it was
 # introduced with the control contract.
@@ -159,7 +158,7 @@ sha2 = "0.10"
 smallvec = "1"
 subtle = "2.6"
 thiserror = "2"
-# The union of what `app` and the three feeds ask for. `test-util` is
+# The union of what the crates that run async ask for. `test-util` is
 # deliberately *not* here: it swaps tokio's clock for a pausable one, which is
 # right for a test and wrong for anything else, so a crate that needs it adds
 # it on its own dev-dependency line.
@@ -172,10 +171,6 @@ tokio = { version = "1", features = [
     "rt-multi-thread",
     "sync",
     "time",
-] }
-tokio-tungstenite = { version = "0.24", default-features = false, features = [
-    "connect",
-    "rustls-tls-webpki-roots",
 ] }
 toml = "0.8"
 tracing = "0.1"
