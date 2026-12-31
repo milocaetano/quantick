@@ -2,13 +2,14 @@
 //! broker is one folder, and quantick has one path for all of them.
 //!
 //! The names are read from every `plugins/<folder>/plugin.toml`, its `id` and
-//! its feeds' ids, so a new plugin is covered the day it arrives. A name is
-//! matched whole, as one word of code or of a string, whatever its case,
-//! hyphens and underscores: `binance-futures` finds `BinanceFutures`, and
-//! `cedro-crystal` does not find `crystal`. A name glued into a longer word
-//! (`binance_rate`) is not seen. Comments, tests and `fixtures/` are not read;
-//! neither are documents and recorded data. [`ALLOWED`] is every other
-//! exception, and an entry that no longer names a broker is a finding.
+//! its feeds' ids, so a new plugin is covered the day it arrives. Names and the
+//! words of code and strings are compared whatever their case, hyphens and
+//! underscores. A name of [`ANYWHERE`] letters or more is found anywhere in a
+//! word (`spawn_binance`, `BinanceFeed`); a shorter one, likelier part of an
+//! ordinary word, only as a whole word. `cedro-crystal` does not find
+//! `crystal`. Comments, tests and `fixtures/` are not read; neither are
+//! documents and recorded data. [`ALLOWED`] is every other exception, and an
+//! entry that no longer names a broker is a finding.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -16,6 +17,9 @@ use std::path::Path;
 
 use crate::walk::{self, Links, Listing};
 use crate::{Finding, lex};
+
+/// The length from which a name is found inside a longer word.
+const ANYWHERE: usize = 6;
 
 /// The built-in MetaTrader imports, and asks the user to install, a Python
 /// package named like its plugin.
@@ -87,6 +91,12 @@ pub const REMEDY: &str = "Ask the plugin's manifest or its `hello` for what tell
 fn plain(word: &str) -> String {
     let kept = word.chars().filter(|c| !matches!(c, '-' | '_'));
     kept.flat_map(char::to_lowercase).collect()
+}
+
+/// Whether `word` names the broker `name`, spelled as [`plain`] does.
+fn says(word: &str, name: &str) -> bool {
+    let word = plain(word);
+    word == name || (name.chars().count() >= ANYWHERE && word.contains(name))
 }
 
 /// The `id` of a manifest and of each feed it offers.
@@ -183,7 +193,8 @@ pub fn check(root: &Path) -> Vec<Finding> {
             });
             for (number, line) in code_lines(&text, extension, comment) {
                 let mut words = line.split(|c: char| !(c.is_alphanumeric() || "-_".contains(c)));
-                let Some(word) = words.find(|word| names.contains(&plain(word))) else {
+                let Some(word) = words.find(|word| names.iter().any(|name| says(word, name)))
+                else {
                     continue;
                 };
                 if let Some((entry, _)) = allowed {

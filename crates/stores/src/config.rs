@@ -577,8 +577,6 @@ impl AppConfig {
         crate::plugins::set_root(&root);
         crate::plugins::take_baseline(&root);
         let registry = crate::plugins::PluginRegistry::discover(&root);
-        let off = registry.installed().iter().filter(|one| !one.enabled);
-        quantick_sources::plugin::note_off_plugins(off.map(|one| &one.manifest));
         let declared = self.feeds.len();
         self.register_installed_plugins(&registry);
         let (declared, said) = self.apply_switches(&registry, declared);

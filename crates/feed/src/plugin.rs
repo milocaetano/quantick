@@ -336,18 +336,14 @@ pub fn spawn_unconfigured(plugin_id: &str, symbol: &str) -> FeedHandle {
     let (notices_tx, notices) = mpsc::channel(4);
     let (commands, _commands_rx) = mpsc::channel(1);
 
-    // The chart shows only the headline, so it says how to turn it on. A
-    // feed an installed plugin offers is named as the plugin list shows it.
-    let off = quantick_sources::plugin::off_plugin_name(plugin_id);
-    let (name, state, install) = match &off {
-        Some(name) => (name.as_str(), "is off", ""),
-        None => (plugin_id, "is off or not installed", " (or install it)"),
-    };
+    // The chart shows only the headline, so it says how to turn it on.
     let headline = format!(
-        "Plugin '{name}' for {symbol} {state}: turn it on in the plugin list, then restart"
+        "Plugin '{plugin_id}' for {symbol} is off or not installed: turn it on in the plugin \
+         list, then restart"
     );
     let next_step = format!(
-        "Turn '{name}' on in the plugin list{install}, then restart quantick; or pick another feed."
+        "Turn '{plugin_id}' on in the plugin list (or install it), then restart quantick; or pick \
+         another feed."
     );
     let _ = notices_tx.try_send(FeedNotice::attention(headline, next_step));
 

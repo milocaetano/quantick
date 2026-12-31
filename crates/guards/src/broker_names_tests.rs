@@ -9,7 +9,11 @@ const MANIFEST: &str = "schema = 1\nid = \"acme-markets\"\nname = \"Acme Markets
 /// A workspace with one plugin and one file of code.
 fn workspace(path: &str, source: &str) -> ScratchDir {
     let root = ScratchDir::new("broker-names");
-    for (path, text) in [("plugins/acme/plugin.toml", MANIFEST), (path, source)] {
+    for (path, text) in [
+        ("plugins/acme/plugin.toml", MANIFEST),
+        ("plugins/zed/plugin.toml", "id = \"zed\"\n"),
+        (path, source),
+    ] {
         let file = root.join(path);
         fs::create_dir_all(file.parent().expect("a folder")).expect("scratch dirs are creatable");
         fs::write(file, text).expect("the file is writable");
@@ -23,7 +27,7 @@ type Row<'a> = (&'a str, &'a str, Option<(usize, &'a str)>);
 #[test]
 fn production_code_names_no_broker_that_is_a_plugin() {
     let source = "crates/feed/src/lib.rs";
-    let rows: [Row; 14] = [
+    let rows: [Row; 18] = [
         (
             source,
             "const A: &str = \"acme-markets\";",
@@ -49,9 +53,27 @@ fn production_code_names_no_broker_that_is_a_plugin() {
             "FEED = 'acme-perpetual'",
             Some((1, "acme-perpetual")),
         ),
-        // Parts of a name, and a longer word holding it, are other words.
+        // A long name is found inside a longer word.
+        (
+            source,
+            "spawn_acme_markets();",
+            Some((1, "spawn_acme_markets")),
+        ),
+        (
+            source,
+            "let acme_markets_rate = 1;",
+            Some((1, "acme_markets_rate")),
+        ),
+        (
+            source,
+            "struct AcmeMarketsFeed;",
+            Some((1, "AcmeMarketsFeed")),
+        ),
+        // A short one only as a whole word.
+        (source, "let a = zed;", Some((1, "zed"))),
+        (source, "let a = amazed;", None),
+        // Parts of a name are other words.
         (source, "let markets = acme.user;", None),
-        (source, "let acme_markets_rate = 1;", None),
         // Comments, tests and fixtures say what they like.
         (
             source,

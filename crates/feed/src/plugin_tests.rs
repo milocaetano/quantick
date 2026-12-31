@@ -33,24 +33,6 @@ fn spawn_unconfigured_emits_honest_attention_and_conservative_capabilities() {
     assert!(!caps.order_routing);
 }
 
-#[test]
-fn a_feed_of_an_installed_plugin_that_is_off_is_named_as_the_plugin_list_shows_it() {
-    let off: PluginManifest = serde_json::from_value(serde_json::json!({
-        "schema": 1, "id": "acme", "name": "Acme Markets", "short_name": "AC", "chip": "A",
-        "version": "0.1.0", "capabilities": ["market_data"], "command": ["acme"],
-        "feeds": [{ "id": "acme-perpetual", "name": "Perpetual" }],
-    }))
-    .expect("a manifest");
-    quantick_sources::plugin::note_off_plugins(std::iter::once(&off));
-    let mut handle = spawn_unconfigured("acme-perpetual", "XYZ");
-    let notice = handle.notices.try_recv().expect("attention notice queued");
-    assert!(matches!(
-        notice,
-        FeedNotice::Attention { headline, .. }
-            if headline.starts_with("Plugin 'Acme Markets' for XYZ is off:")
-    ));
-}
-
 /// *Load older* asks for prints older than the chart holds, also when the chart
 /// was kept across a reconnect and this session opened elsewhere.
 #[test]
