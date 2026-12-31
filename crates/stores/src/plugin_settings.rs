@@ -267,7 +267,7 @@ fn is_text(secret: &Secret) -> bool {
 }
 
 mod change;
-pub use change::{Applied, Change, MAX_SECRET_BYTES, Setting, Shown, Source, apply, view};
+pub use change::{Applied, Change, MAX_SECRET_BYTES, Setting, Shown, Source, apply, check, view};
 
 #[cfg(test)]
 #[path = "plugin_settings_tests.rs"]

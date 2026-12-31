@@ -352,6 +352,9 @@ where
             return Err(refused);
         }
         let change = asked(input)?;
+        // What the plugin does not take is the caller's to correct, not a
+        // store to try again.
+        store::check(&manifest, &change).map_err(invalid)?;
         let mut shell = Lend::<PluginProcesses>::lend(host);
         let data = data_dir(&*shell, &manifest.id, &install)?;
         let applied = {

@@ -115,7 +115,10 @@ pub fn view<'a>(
 }
 
 /// Refuse a change before any of it is made. No refusal quotes what was sent.
-fn check(manifest: &PluginManifest, change: &Change) -> Result<(), StoreError> {
+///
+/// # Errors
+/// A key or a value the plugin does not take.
+pub fn check(manifest: &PluginManifest, change: &Change) -> Result<(), StoreError> {
     let unknown = || StoreError::invalid("the plugin has no setting of one of these keys");
     for (key, value) in &change.values {
         let spec = spec(manifest, key).ok_or_else(unknown)?;

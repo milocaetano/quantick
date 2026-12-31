@@ -165,6 +165,9 @@ fn a_secret_reaches_the_vault_and_no_answer_refusal_journal_or_file() {
         let why = set(&mut window, &mut access, &trader, input).unwrap_err();
         said.push(format!("{why:?}"));
     }
+    let wrong = json!({ "plugin": "guarded", "set": { "depth": "deep" } });
+    let why = set(&mut window, &mut access, &trader, &wrong).unwrap_err();
+    assert_eq!(why.code.as_str(), codes::INVALID_REQUEST);
     let why = set(&mut window, &mut access, &agent, &good).unwrap_err();
     assert_eq!(why.code.as_str(), codes::PERMISSION_DENIED);
     said.push(format!("{why:?}"));
