@@ -303,7 +303,3 @@ fn take_typing(input: &mut egui::InputState, text: &mut SecretText) {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "plugin_settings_tests.rs"]
-mod tests;

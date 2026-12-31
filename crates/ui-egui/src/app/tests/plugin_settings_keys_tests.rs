@@ -5,6 +5,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui_kittest::kittest::Queryable as _;
+use quantick_control::id::{IdempotencyKey, RequestId};
+use quantick_control_local::client::LocalClient;
 use quantick_shell_runtime::plugin_panel::PanelHand as _;
 use quantick_ui_model::plugin_settings_form::{Draft, SettingsForm};
 use serde_json::json;
@@ -12,19 +14,18 @@ use serde_json::json;
 use super::*;
 use crate::dock::DockTab;
 
-const PLUGIN: &str = "form-keys";
-
-/// The form's plugin: a required user, a required saved secret and a destination.
+// A required user, a required saved secret and a destination.
 fn form() -> SettingsForm {
-    let row = |key: &str, kind: &str, destination: bool| {
-        json!({ "key": key, "label": key, "kind": kind, "required": key != "host",
-            "advanced": false, "secret_destination": destination,
-            "secret_set": (kind == "secret").then_some(true),
-            "source": if kind == "secret" { "saved" } else { "unset" } })
-    };
-    let read = json!({ "plugin": PLUGIN, "by_hand_only": true, "sends_orders": false,
-        "settings": [row("user", "text", false), row("key", "secret", false),
-            row("host", "text", true)] });
+    let settings: Vec<_> = [("user", "text"), ("key", "secret"), ("host", "text")]
+        .map(|(key, kind)| {
+            json!({ "key": key, "label": key, "kind": kind, "required": key != "host",
+                "advanced": false, "secret_destination": key == "host",
+                "secret_set": (kind == "secret").then_some(true),
+                "source": if kind == "secret" { "saved" } else { "unset" } })
+        })
+        .into();
+    let read = json!({ "plugin": "form-keys", "by_hand_only": true, "sends_orders": false,
+        "settings": settings });
     SettingsForm::new("Keys".to_owned(), serde_json::from_value(read).unwrap())
 }
 
@@ -38,15 +39,12 @@ impl Open {
         let (mut app, _commands) = app_with_history(40);
         app.surfaces.dock.open_tab(DockTab::Plugins);
         let form = app.plugin_panel().hold_form(form());
-        let mut open = Self {
-            h: app_harness(app, TEST_WINDOW),
-            form,
-        };
+        let h = app_harness(app, TEST_WINDOW);
+        let mut open = Self { h, form };
         open.until("password");
         open
     }
 
-    /// Frames until the field named `label` is painted.
     fn until(&mut self, label: &str) {
         for _ in 0..600 {
             self.h.step();
@@ -58,17 +56,9 @@ impl Open {
         panic!("no {label} is painted");
     }
 
-    /// Every trading command the journal holds.
     fn orders(&self) -> usize {
-        let journal = self
-            .h
-            .state()
-            .control
-            .control_access
-            .as_ref()
-            .unwrap()
-            .journal();
-        let events = journal.read(1, 256, 1 << 20).events;
+        let access = self.h.state().control.control_access.as_ref();
+        let events = access.unwrap().journal().read(1, 256, 1 << 20).events;
         let kinds = events.iter().map(|event| event.kind.as_str());
         kinds.filter(|kind| kind.starts_with("trade.")).count()
     }
@@ -88,21 +78,19 @@ impl Open {
 
     /// A password of order keys, digits and arrows; all of it must be typed.
     fn types_a_password(&mut self, when: &str) {
-        use egui::Key;
+        use egui::Key::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, B, Num1, Num5, S};
         let before = self.orders();
-        let (none, shift) = (egui::Modifiers::NONE, egui::Modifiers::SHIFT);
-        for (key, modifiers, text) in [
-            (Key::B, shift, Some("B")),
-            (Key::ArrowLeft, none, None),
-            (Key::S, shift, Some("S")),
-            (Key::ArrowUp, none, None),
-            (Key::Num1, none, Some("1")),
-            (Key::ArrowRight, none, None),
-            (Key::Num5, none, Some("5")),
-            (Key::ArrowDown, none, None),
-            (Key::B, shift, Some("B")),
+        for key in [
+            B, ArrowLeft, S, ArrowUp, Num1, ArrowRight, Num5, ArrowDown, B,
         ] {
-            self.key(key, modifiers, text);
+            let text = [(B, "B"), (S, "S"), (Num1, "1"), (Num5, "5")];
+            let text = text
+                .iter()
+                .find(|(typed, _)| *typed == key)
+                .map(|pair| pair.1);
+            let shift = matches!(key, B | S);
+            let held = [egui::Modifiers::NONE, egui::Modifiers::SHIFT][usize::from(shift)];
+            self.key(key, held, text);
         }
         assert_eq!(self.orders(), before, "{when}: no order call");
         let switch = &self.h.state().surfaces.bar_switch.model_state;
@@ -124,17 +112,15 @@ fn a_password_stays_in_the_field_it_was_typed_into() {
 
     // A destination edited and put back: what was typed stays in sight.
     for (host, asked) in [("x", true), ("", false)] {
-        for field in &mut open.form.borrow_mut().fields {
-            if let (true, Draft::Text { now, .. }) = (field.view.key == "host", &mut field.draft) {
-                host.clone_into(now);
-            }
+        if let Draft::Text { now, .. } = &mut open.form.borrow_mut().fields[2].draft {
+            host.clone_into(now);
         }
         open.h.run_steps(2);
         assert_eq!(open.form.borrow().moved(), asked);
         assert!(open.h.query_by_label_contains("password").is_some());
     }
 
-    // Clear empties the field and keeps the keyboard in it.
+    // Clear keeps the keyboard in the field.
     open.h.get_by_label("Clear").click();
     open.h.run_steps(3);
     open.types_a_password("after Clear");
@@ -154,12 +140,8 @@ fn an_agent_neither_opens_nor_closes_over_unsaved_edits() {
     open.key(egui::Key::Num7, egui::Modifiers::NONE, Some("7777"));
     grant_annotate_for_test(open.h.state_mut(), "all-reads,cockpit,cockpit.layout");
     let directory = gateway_on(&mut open.h, "plugin-settings-agent");
-    let mut client = quantick_control_local::client::LocalClient::connect(
-        &directory,
-        None,
-        cockpit_test_options(),
-    )
-    .expect("the agent connects");
+    let client = LocalClient::connect(&directory, None, cockpit_test_options());
+    let mut client = client.expect("the agent connects");
     for (at, (call, input)) in [
         ("plugin.settings.form", json!({ "close": true })),
         ("plugin.settings.form", json!({ "plugin": "another" })),
@@ -169,13 +151,10 @@ fn an_agent_neither_opens_nor_closes_over_unsaved_edits() {
     .into_iter()
     .enumerate()
     {
-        // A key on each: some of these calls ask for one.
-        let name = format!("edits-{at}");
-        let key = quantick_control::id::IdempotencyKey::new(name.clone()).expect("key");
-        let id = quantick_control::id::RequestId::new(name).expect("id");
-        let sent = client
-            .send_with_request_id(id, call, 1, input.clone(), Some(key))
-            .expect("the request is sent");
+        let id = RequestId::new(format!("edits-{at}")).expect("id");
+        let key = IdempotencyKey::new(format!("edits-{at}")).ok();
+        let sent = client.send_with_request_id(id, call, 1, input.clone(), key);
+        let sent = sent.expect("the request is sent");
         for _ in 0..400 {
             open.h.step();
             if client.reply_pending(std::time::Duration::from_millis(5)) {
@@ -184,15 +163,10 @@ fn an_agent_neither_opens_nor_closes_over_unsaved_edits() {
         }
         let answer = client.read().expect("the gateway answered");
         assert_eq!(answer.request_id, sent);
-        let refused = format!("{:?}", answer.outcome);
-        assert!(
-            refused.contains("unsaved edits"),
-            "{call} {input}: {refused}"
-        );
+        let said = format!("{:?}", answer.outcome);
+        assert!(said.contains("unsaved edits"), "{call} {input}: {said}");
     }
     open.h.run_steps(3);
-    assert!(
-        open.h.state_mut().plugin_panel().form_edited(),
-        "the form stands"
-    );
+    let panel = open.h.state_mut().plugin_panel();
+    assert!(panel.form_edited(), "the form stands");
 }
