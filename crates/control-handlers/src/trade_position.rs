@@ -169,7 +169,8 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for ProtectPosition {
             pagination: None,
         },
         PROTECT_EVENT_KIND,
-    );
+    )
+    .untraced_by_hand();
 
     fn run<A: JournalAccess>(
         input: ProtectInput,
