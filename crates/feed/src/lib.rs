@@ -395,7 +395,7 @@ fn start_live(
     let installed = plugin::installed(provider)
         .filter(|(manifest, _)| manifest.capabilities.contains(&market_data));
     if let Some((manifest, install_dir)) = installed {
-        return plugin::spawn(provider, symbol, &manifest, &install_dir);
+        return plugin::spawn(symbol, &manifest, &install_dir);
     }
     match provider {
         "binance" => binance::spawn(symbol),

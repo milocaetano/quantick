@@ -512,37 +512,44 @@ impl AppConfig {
         self.feed(id).map(|f| f.provider.as_str())
     }
 
-    /// Append a [`FeedConfig`] for every enabled installed plugin declaring
-    /// [`quantick_sources::plugin::PluginCapabilityKind::MarketData`] that is
-    /// not already present in [`Self::feeds`]. Every feed of the plugin that
-    /// declares no `asset_families` takes the manifest's.
+    /// Give each enabled [`PluginCapabilityKind::MarketData`] plugin the
+    /// feeds it answers for ([`PluginManifest::answers`]; a plugin's own id
+    /// before another's feed id) and append those of its offered feeds not
+    /// already in [`Self::feeds`], each under its own id as provider. A feed
+    /// that declares no `asset_families` takes the manifest's.
+    ///
+    /// [`PluginCapabilityKind::MarketData`]: quantick_sources::plugin::PluginCapabilityKind
+    /// [`PluginManifest::answers`]: quantick_sources::plugin::PluginManifest::answers
     pub fn register_installed_plugins(&mut self, registry: &crate::plugins::PluginRegistry) {
         use quantick_sources::plugin::PluginCapabilityKind;
 
-        for plugin in registry.enabled_plugins() {
-            let manifest = &plugin.manifest;
-            if !manifest
-                .capabilities
-                .contains(&PluginCapabilityKind::MarketData)
-            {
-                continue;
-            }
+        let mut market = registry.enabled_manifests();
+        market.retain(|(one, _)| one.capabilities.contains(&PluginCapabilityKind::MarketData));
+        let answering = |id: &str| {
+            let own = market.iter().find(|(one, _)| one.id == id);
+            own.or_else(|| market.iter().find(|(one, _)| one.answers(id)))
+                .map(|(one, _)| one.id.as_str())
+        };
+        for (manifest, _) in &market {
+            let ours = Some(manifest.id.as_str());
+            let facts = Arc::new(manifest.clone());
             for feed in &mut self.feeds {
-                if feed.provider == manifest.id && feed.asset_families.is_empty() {
+                if answering(&feed.provider) != ours {
+                    continue;
+                }
+                if feed.asset_families.is_empty() {
                     feed.asset_families.clone_from(&manifest.asset_families);
                 }
+                feed.installed.get_or_insert_with(|| Arc::clone(&facts));
             }
-            let facts = Arc::new(manifest.clone());
             for offered in manifest.offered_feeds() {
-                if let Some(existing) = self.feeds.iter_mut().find(|feed| feed.id == offered.id) {
-                    if existing.provider == manifest.id {
-                        existing.installed.get_or_insert_with(|| Arc::clone(&facts));
-                    }
+                if self.feed(&offered.id).is_some() || answering(&offered.id) != ours {
                     continue;
                 }
                 let symbols: Vec<&str> = offered.symbols.iter().map(String::as_str).collect();
-                let mut feed = FeedConfig::new(&offered.id, &offered.name, &manifest.id, &symbols);
-                feed.short_name = Some(manifest.short_name.clone());
+                let mut feed = FeedConfig::new(&offered.id, &offered.name, &offered.id, &symbols);
+                let short_name = offered.short_name.as_ref();
+                feed.short_name = Some(short_name.unwrap_or(&manifest.short_name).clone());
                 feed.installed = Some(Arc::clone(&facts));
                 feed.asset_families.clone_from(&manifest.asset_families);
                 self.feeds.push(feed);

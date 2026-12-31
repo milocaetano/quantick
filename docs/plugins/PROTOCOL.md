@@ -99,6 +99,9 @@ asset_families = []
   - `may_count_deals`: `false` if no session ever counts deals (default `true`).
   - `[starting_capabilities]`: the `hello` capability flags to hold before `hello` (default all `false`).
   - `[[feeds]]`: `id`, `name`, `symbols`, one per feed offered (default: one feed with the plugin's `id` and `default_symbols`).
+    The plugin answers for each `id` as for its own: it takes the place of a built-in provider of that name, and one process serves them all.
+    Optional per feed: `short_name`, the chart tab's tag; `symbol_suffix` (`".p"`), the ending all its symbols carry after upper-case letters and digits, and that the plugin's other feeds refuse.
+    A command names only the symbol, so feeds of one plugin that differ in market need the suffix.
 - `asset_families`: Optional families of dated contracts that are one market,
   as `"PREFIX*"` (defaults to `[]`, each symbol its own market). Symbols of one
   family share drawings and one daily loss limit; an execution plugin may trade

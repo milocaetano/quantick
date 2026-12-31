@@ -170,18 +170,25 @@ pub struct PluginManifest {
     #[serde(default)]
     pub starting_capabilities: PluginCapabilitiesWire,
     /// The feeds it offers; none listed, one with the plugin's id and
-    /// `default_symbols`.
+    /// `default_symbols`. It answers for each id listed here as for its own.
     #[serde(default)]
     pub feeds: Vec<PluginFeed>,
 }
 
 /// One feed a plugin offers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginFeed {
     pub id: String,
     pub name: String,
     #[serde(default)]
     pub symbols: Vec<String>,
+    /// The tag of its chart tabs; none, the manifest's `short_name`.
+    #[serde(default)]
+    pub short_name: Option<String>,
+    /// The ending every symbol of this feed carries (`".p"`), and no symbol of
+    /// the plugin's other feeds may.
+    #[serde(default)]
+    pub symbol_suffix: Option<String>,
 }
 
 /// [`PluginManifest::recovery_hint`] of a manifest that gives none.
@@ -256,7 +263,34 @@ impl PluginManifest {
             id: self.id.clone(),
             name: self.name.clone(),
             symbols: self.default_symbols.clone(),
+            ..PluginFeed::default()
         }]
+    }
+
+    /// Whether it answers for the provider `id`: its own, or a listed feed's.
+    #[must_use]
+    pub fn answers(&self, id: &str) -> bool {
+        self.id == id || self.feeds.iter().any(|feed| feed.id == id)
+    }
+
+    /// What the feed `id` takes, when it would not take `symbol`.
+    #[must_use]
+    pub fn refused_symbol(&self, id: &str, symbol: &str) -> Option<String> {
+        let own = self.feeds.iter().find(|feed| feed.id == id);
+        if let Some(suffix) = own.and_then(|feed| feed.symbol_suffix.as_deref()) {
+            let plain = |byte: u8| byte.is_ascii_uppercase() || byte.is_ascii_digit();
+            let stem = symbol.strip_suffix(suffix);
+            let fits = stem.is_some_and(|stem| !stem.is_empty() && stem.bytes().all(plain));
+            let takes = || format!("symbols of upper-case letters and digits ending in '{suffix}'");
+            return (!fits).then(takes);
+        }
+        let lower = symbol.to_ascii_lowercase();
+        let mut siblings = self.feeds.iter().filter_map(|f| f.symbol_suffix.as_deref());
+        siblings
+            .find(|suffix| lower.ends_with(&suffix.to_ascii_lowercase()))
+            .map(|suffix| {
+                format!("symbols without '{suffix}', which another feed of the same venue takes")
+            })
     }
 
     /// Validate all manifest invariants before registering or launching a plugin.
@@ -329,6 +363,26 @@ impl PluginManifest {
                     "plugin '{}' lists a feed with an empty name",
                     self.id
                 )));
+            }
+            let padded = |text: &String| text.is_empty() || text.trim() != text;
+            if feed
+                .short_name
+                .iter()
+                .chain(&feed.symbol_suffix)
+                .any(padded)
+            {
+                return Err(ProtocolError::new(format!(
+                    "plugin '{}': feed '{}' has an empty or padded short_name or symbol_suffix",
+                    self.id, feed.id
+                )));
+            }
+            for symbol in &feed.symbols {
+                if let Some(takes) = self.refused_symbol(&feed.id, symbol) {
+                    return Err(ProtocolError::new(format!(
+                        "plugin '{}': feed '{}' takes {takes}, not '{symbol}'",
+                        self.id, feed.id
+                    )));
+                }
             }
         }
         let offered = self.feeds.iter().flat_map(|feed| &feed.symbols);
