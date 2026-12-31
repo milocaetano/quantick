@@ -3,14 +3,17 @@
 //! session. A symbol's ending (`.p`) names its market.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use quantick_plugin_protocol::{
-    HostToPluginMsg, PLUGIN_PROTOCOL_VERSION_V1, PluginDataMode, PluginToHostMsg,
+    HostToPluginMsg, PLUGIN_PROTOCOL_VERSION_V1, PluginDataMode, PluginSymbolInfoWire,
+    PluginToHostMsg,
 };
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::TcpStream;
 use tokio::net::tcp::OwnedWriteHalf;
+use tokio::sync::OnceCell;
 use tokio::sync::mpsc::{self, Sender, UnboundedSender};
 use tracing::warn;
 
@@ -24,7 +27,8 @@ use crate::outbound::{Outbound, Task};
 use crate::reference::{self, wall_clock_ms};
 use crate::stream::agg_trade_url;
 use crate::tape::{self, Older, TapeSource};
-use crate::{BinanceMarket, CAPABILITIES, PLUGIN_ID, PLUGIN_VERSION};
+use crate::{BinanceMarket, CAPABILITIES, PLUGIN_ID, PLUGIN_VERSION, symbols};
+use quantick_plugin_kit::list;
 
 const CHANNEL: usize = 1_024;
 
@@ -88,6 +92,8 @@ struct Bridge {
     tapes: BTreeMap<String, Tape>,
     books: BTreeMap<String, Book>,
     epochs: u64,
+    /// The venue's list, kept for the session once it was read.
+    listing: Arc<OnceCell<Vec<PluginSymbolInfoWire>>>,
 }
 
 impl Bridge {
@@ -186,6 +192,21 @@ impl Bridge {
         }
     }
 
+    /// Answer off the session loop: the first answer reads the venue's list.
+    fn list_symbols(&self, request_id: u64, query: Option<String>) {
+        let listing = Arc::clone(&self.listing);
+        let (spot, futures) = (&self.opts.spot.rest, &self.opts.futures.rest);
+        let (spot, futures) = (spot.clone(), futures.clone());
+        let out = self.candle_frames.clone();
+        tokio::spawn(async move {
+            let read = listing.get_or_try_init(|| symbols::listing(&spot, &futures));
+            let message = list::answer(request_id, query.as_deref(), read.await);
+            if out.send(message).await.is_err() {
+                warn!("the session ended before the symbols were listed");
+            }
+        });
+    }
+
     /// `false` once quantick asked the plugin to end.
     async fn on_host(&mut self, message: HostToPluginMsg) -> Result<bool, String> {
         match message {
@@ -243,13 +264,8 @@ impl Bridge {
                     .await?;
                 }
             }
-            HostToPluginMsg::ListSymbols { request_id, .. } => {
-                self.send(&PluginToHostMsg::SymbolsList {
-                    request_id,
-                    symbols: Vec::new(),
-                    error: None,
-                })
-                .await?;
+            HostToPluginMsg::ListSymbols { request_id, query } => {
+                self.list_symbols(request_id, query);
             }
             HostToPluginMsg::Shutdown => return Ok(false),
             _ => warn!("a message a market-data plugin does not take was ignored"),
@@ -288,6 +304,7 @@ pub async fn run(opts: Options) -> Result<(), String> {
         tapes: BTreeMap::new(),
         books: BTreeMap::new(),
         epochs: 0,
+        listing: Arc::default(),
     };
     bridge
         .send(&PluginToHostMsg::Hello {

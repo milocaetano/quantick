@@ -13,6 +13,8 @@ One program serves two feeds, `binance` and `binance-futures`; a symbol ending i
 - Candles from `klines`, with the venue's buy and sell split, two days a slice, newest
   first, one request at a time per symbol.
 - The day's open and the price tick.
+- Symbol search over `exchangeInfo`, spot and perpetual, read once a session, with each market's
+  price tick.
 - A host that answers 429 or 418 is left alone for as long as it asks.
 
 Not settable yet: the 30 s of trade silence that reconnects.

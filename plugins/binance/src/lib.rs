@@ -21,6 +21,7 @@ mod quiet;
 pub mod reconnect;
 pub mod reference;
 pub mod stream;
+pub mod symbols;
 pub mod tape;
 pub mod wire;
 

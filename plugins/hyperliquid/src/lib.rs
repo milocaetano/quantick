@@ -13,6 +13,7 @@ pub mod day;
 pub mod depth;
 pub mod history;
 pub mod stream;
+pub mod symbols;
 pub mod wire;
 
 pub use bridge::{Options, STARTUP_RECOVERY_TIMEOUT, run};
