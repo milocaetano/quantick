@@ -141,3 +141,7 @@ async fn a_refused_candle_request_neither_blocks_the_feed_nor_frees_the_slot() {
         assert!(feed.ohlcv_task.is_some());
     }
 }
+
+/// The built-in feeds beside `plugins/binance`. Goes when they do.
+#[path = "binance_parity_tests.rs"]
+mod parity;
