@@ -224,6 +224,7 @@ fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() 
             "not_asked": null,
             "counts": false,
             "waits_until_next_session": false,
+            "held": false,
         })
     );
     host.prints(8, 1);
