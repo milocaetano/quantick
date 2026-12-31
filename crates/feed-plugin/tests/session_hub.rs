@@ -318,6 +318,7 @@ async fn book_capture_snapshot_and_delta_translate_to_depth_events() {
             price: Decimal::new(131_500, 0),
             quantity: Decimal::new(30, 0),
         }],
+        coverage: None,
     })
     .await;
 
@@ -404,6 +405,7 @@ async fn book_capture_snapshot_and_delta_translate_to_depth_events() {
             price: Decimal::new(131_495, 0),
             quantity: Decimal::new(6, 0),
         }],
+        coverage: None,
     })
     .await;
     let resent = timeout(Duration::from_secs(2), sub.book_events.recv())
@@ -510,6 +512,7 @@ async fn book_burst_resyncs_without_stalling_other_symbols() {
         sequence: Some(1),
         bids: Vec::new(),
         asks: Vec::new(),
+        coverage: None,
     })
     .await;
     let _ = sub.book_events.recv().await;
@@ -743,6 +746,7 @@ async fn fetch_ohlcv_routes_only_to_requesting_subscriber_and_broadcasts_attenti
             trade_count: Some(42),
         }],
         is_last: true,
+        incomplete: false,
     })
     .await;
 
@@ -887,6 +891,7 @@ async fn second_book_subscriber_receives_replayed_snapshot_and_applies_subsequen
             price: Decimal::new(131_500, 0),
             quantity: Decimal::new(30, 0),
         }],
+        coverage: None,
     })
     .await;
 
@@ -1052,6 +1057,7 @@ async fn a_book_restart_reaches_only_the_tab_that_asked() {
         sequence: Some(10),
         bids: vec![level(100)],
         asks: vec![level(105)],
+        coverage: None,
     })
     .await;
     // Connecting, snapshot, synchronized.
@@ -1152,6 +1158,8 @@ async fn a_second_tab_on_a_streaming_symbol_gets_its_backfill_gaps_and_link() {
             symbol: "WINZ26".to_string(),
             from_ms: 1_000,
             to_ms: 9_000,
+            missing_messages: None,
+            non_monotonic: false,
         },
         PluginToHostMsg::Notice {
             level: PluginNoticeLevel::Connected,
@@ -1229,6 +1237,7 @@ async fn the_venues_last_price_reaches_each_tab_until_a_live_print() {
         last: Some(Decimal::new(last, 0)),
         tick_size: None,
         data_mode: Default::default(),
+        day_open: None,
     };
     let print = |ts: i64| PluginTradeWire {
         timestamp_ms: ts,
@@ -1382,6 +1391,7 @@ async fn an_older_page_never_adds_a_print_twice_or_out_of_place() {
                 symbol: "WING27".to_string(),
                 trades: trades.clone(),
                 exhausted: false,
+                by_trade_id: false,
             })
             .await;
         }
@@ -1457,6 +1467,8 @@ async fn what_an_earlier_subscription_left_on_the_wire_never_joins_a_new_one() {
             symbol: SYMBOL.to_string(),
             from_ms: 9_000,
             to_ms: 9_500,
+            missing_messages: None,
+            non_monotonic: false,
         },
         connected(SYMBOL),
         PluginToHostMsg::Trade {
@@ -1681,3 +1693,6 @@ async fn a_plugin_that_answers_no_ping_is_ended_and_one_that_does_is_not() {
     let why = ending(&mut sub.notices).await;
     assert!(why.contains("said nothing"), "{why}");
 }
+
+#[path = "session_hub/parity.rs"]
+mod parity;

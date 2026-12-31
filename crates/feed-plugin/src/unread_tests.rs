@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn a_line_is_placed_by_what_it_may_have_cost() {
-    let cases: [(&str, &[u8], Lost); 12] = [
+    let cases: [(&str, &[u8], Lost); 13] = [
         ("trade", br#"{"type":"trade","symbol":"W"}"#, Lost::Tape),
         (
             "batch",
@@ -11,6 +11,7 @@ fn a_line_is_placed_by_what_it_may_have_cost() {
         ),
         ("gap", br#"{"type":"tape_gap"}"#, Lost::Tape),
         ("book", br#"{"type":"book_delta"}"#, Lost::Book),
+        ("book down", br#"{"type":"book_down"}"#, Lost::Book),
         ("candles", br#"{"type":"ohlcv_history"}"#, Lost::Candles),
         ("older", br#"{"type":"history_prepended"}"#, Lost::OlderPage),
         (
