@@ -1577,7 +1577,7 @@ async fn a_type_this_version_does_not_know_marks_no_gap_and_is_told_once() {
         panic!("expected an attention notice");
     };
     assert!(
-        next_step.contains("'greeks' line of 51 bytes"),
+        next_step.contains("'greeks' line of 52 bytes"),
         "{next_step}"
     );
     assert!(!format!("{headline}{next_step}").contains("9981"));
