@@ -138,7 +138,20 @@ pub(super) fn parse(
         source: source.clone(),
         message: message.to_string(),
     })?;
+    warn_of_ignored_settings(&config);
     Ok(config)
+}
+
+/// One warning for each feed that still sets a line nothing reads.
+fn warn_of_ignored_settings(config: &AppConfig) {
+    let set = config.feeds.iter();
+    for feed in set.filter(|feed| feed.idle_timeout_secs.is_some()) {
+        tracing::warn!(target: "quantick::app", schema_version = 1_u8,
+            event_code = "FEED_SETTING_IGNORED", feed = %feed.id,
+            setting = "idle_timeout_secs", action = "remove_the_line",
+            "idle_timeout_secs is ignored: the plugin times its own streams, \
+             so the line can be removed");
+    }
 }
 
 /// Point every feed that declares a removed look at its venue's kept one, in

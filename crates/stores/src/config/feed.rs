@@ -103,10 +103,11 @@ pub struct FeedConfig {
     /// optional. Absent, those defaults.
     #[serde(default)]
     pub sync: quantick_sources::sync::SyncLimits,
-    /// Read by nothing: a plugin times its own streams. Accepted so that a
-    /// config written for the built-in venues still loads.
+    /// Ignored: a plugin times its own streams. Still accepted, so that a
+    /// config written for the built-in venues loads; setting it logs a warning
+    /// that the line can be removed.
     #[serde(default)]
-    pub idle_timeout_secs: u64,
+    pub idle_timeout_secs: Option<u64>,
     /// The symbols the config itself lists, kept apart before the sidecar's
     /// additions merge into [`symbols`](Self::symbols): what [`Self::ships`]
     /// answers. Never a key of the file: a declaration fills it.
@@ -209,7 +210,7 @@ impl FeedConfig {
             record_deals: false,
             short_name: None,
             sync: quantick_sources::sync::SyncLimits::default(),
-            idle_timeout_secs: 0,
+            idle_timeout_secs: None,
             shipped_symbols: symbols.iter().map(|symbol| (*symbol).to_owned()).collect(),
             installed: None,
         }

@@ -1158,3 +1158,20 @@ fn an_asset_saved_on_the_removed_colourful_look_opens_bluish_and_keeps_the_rest(
     assert_eq!(Some(entry), without.get("BTCUSDT"));
     assert_eq!(read.assets.len(), without.assets.len());
 }
+
+/// A config written for the built-in venues still loads, and says which of
+/// its feeds sets a line nothing reads any more.
+#[test]
+fn a_feed_setting_an_idle_timeout_loads_and_is_told_once() {
+    let text = EMBEDDED_DEFAULT.replacen(
+        "id = \"binance\"\n",
+        "id = \"binance\"\nidle_timeout_secs = 45\n",
+        1,
+    );
+    let (_, lines) = logged(|| config(&text));
+    let told: Vec<&str> = (lines.lines())
+        .filter(|line| line.contains("FEED_SETTING_IGNORED"))
+        .collect();
+    assert_eq!(told.len(), 1, "{lines}");
+    assert!(told[0].contains("feed=binance") && told[0].contains("can be removed"));
+}
