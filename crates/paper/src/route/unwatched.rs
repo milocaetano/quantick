@@ -68,16 +68,19 @@ struct Held {
     /// One state came without it: closed, unless the account goes next. A
     /// terminal that is logging out can list nothing first.
     missing: bool,
+    /// Which opening this is: kept until it is read closed, so that a later
+    /// one of the same size has other keys, with a ticket or without.
+    opening: u64,
 }
 
 impl Held {
     /// A logout has a key of its own beside the position's.
     fn keys(&self, why: Why) -> impl Iterator<Item = String> {
         let (login, symbol) = (self.account.login, &self.symbol);
-        let ticket = self.ticket.unwrap_or_default();
+        let (ticket, opening) = (self.ticket.unwrap_or_default(), self.opening);
         let size = fmt_decimal(self.quantity);
         let key = format!(
-            "{login}:{symbol}:{ticket}:{}:{size}",
+            "{login}:{symbol}:{ticket}:{opening}:{}:{size}",
             position_word(self.side)
         );
         let out = (why == Why::LoggedOut).then(|| format!("{key}:logout"));
@@ -94,6 +97,8 @@ pub(super) struct Unwatched {
     /// position" may only mean that nothing was read yet.
     reading: Option<(AccountKey, String, u64)>,
     told: Vec<(Held, Why)>,
+    /// The openings seen so far.
+    openings: u64,
     toast: Option<String>,
 }
 
@@ -145,7 +150,9 @@ impl Unwatched {
             quantity: open.quantity,
             locked: home.lock_closes(),
             missing: false,
+            opening: 0,
         });
+        let open = open.map(|held| self.numbered(held));
         // No position in a state that cannot be trusted is not a closed one.
         let unread = open.is_none() && !says_flat(broker);
         let since = (self.reading.as_ref())
@@ -171,6 +178,22 @@ impl Unwatched {
             self.watched = open;
         }
         self.reading = Some((account, symbol.to_owned(), since));
+    }
+
+    /// `held` under the number of the record of its account and symbol, if
+    /// one is still open here.
+    fn numbered(&mut self, mut held: Held) -> Held {
+        let known = (self.watched.iter())
+            .chain(self.lost.iter().map(|(lost, _)| lost))
+            .find(|known| known.account == held.account && known.symbol == held.symbol);
+        held.opening = known.map_or_else(
+            || {
+                self.openings += 1;
+                self.openings
+            },
+            |known| known.opening,
+        );
+        held
     }
 
     fn lose(&mut self, why: Why) {

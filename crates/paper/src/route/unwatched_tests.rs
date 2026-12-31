@@ -339,6 +339,25 @@ fn a_close_read_once_before_a_switch_says_nothing() {
     quiet(&mut desk, &mut tabs, LIVE, 300);
 }
 
+/// A dismissal must not outlive the position: one opened after it was read
+/// closed has other keys, though the venue's ticket and the size are the same.
+#[test]
+fn a_position_opened_after_a_close_has_keys_of_its_own() {
+    let (mut desk, mut tabs, script) = long_on_win(TradeMode::Real);
+    away(&mut tabs, &script);
+    let first = said(&mut desk, &mut tabs, LIVE, 200).expect("said");
+    script.borrow_mut().open_on.clear();
+    tabs.active = 1;
+    gone(said(&mut desk, &mut tabs, LIVE, 300));
+    script.borrow_mut().position_on = Some("nothing".to_owned());
+    quiet(&mut desk, &mut tabs, LIVE, 400);
+    script.borrow_mut().position_on = Some("WINZ26".to_owned());
+    quiet(&mut desk, &mut tabs, LIVE, 1_000);
+    away(&mut tabs, &script);
+    let next = said(&mut desk, &mut tabs, LIVE, 2_000).expect("said");
+    assert_ne!(next.positions, first.positions);
+}
+
 /// A dismissal covers what was on screen: a later logout is news.
 #[test]
 fn a_logout_has_a_key_the_tab_change_did_not_have() {
