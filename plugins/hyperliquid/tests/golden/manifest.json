@@ -1,0 +1,36 @@
+{
+ "schema": 1,
+ "id": "hyperliquid",
+ "name": "Hyperliquid",
+ "short_name": "Hyperliquid",
+ "chip": "H",
+ "version": "0.1.0",
+ "description": "Hyperliquid perpetuals: public trades, 20-level book and candles.",
+ "capabilities": [
+  "market_data"
+ ],
+ "command": [
+  "quantick-plugin-hyperliquid"
+ ],
+ "single_connection": true,
+ "bridged": false,
+ "default_symbols": [],
+ "asset_families": [],
+ "screen": [],
+ "icon": "",
+ "recovery_hint": "Check this machine's internet connection, then reconnect, or pick another feed.",
+ "opening_look": "Crypto default",
+ "history_page_size": null,
+ "may_count_deals": false,
+ "starting_capabilities": {
+  "book_capture": true,
+  "history_paging": false,
+  "traded_volume": true,
+  "deal_counter": false,
+  "ohlcv_history": true,
+  "ohlcv_aggressor_split": false,
+  "native_candle_intervals": true,
+  "order_routing": false
+ },
+ "feeds": []
+}

@@ -163,3 +163,8 @@ async fn a_refused_candle_request_neither_blocks_the_feed_nor_frees_the_slot() {
         assert!(feed.ohlcv_task.is_some());
     }
 }
+
+/// The built-in feed beside `plugins/hyperliquid`. Goes when the built-in one
+/// does.
+#[path = "hyperliquid_parity_tests.rs"]
+mod parity;
