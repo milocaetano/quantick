@@ -335,8 +335,7 @@ pub struct DrainObservation {
 }
 
 #[cfg(test)]
-mod tests;
+#[path = "lib_tests.rs"]
+mod scratch;
 #[cfg(test)]
-mod scratch {
-    quantick_test_support::scratch!();
-}
+mod tests;

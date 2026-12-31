@@ -544,6 +544,7 @@ fn a_grant_edit_while_on_restarts_access_under_the_new_grant() {
     seat.last_opener = Some(opener(directory.join("instances")));
     let alice = connection(7);
     connect(&mut seat, &alice);
+    let queued = request(&seat, &alice, 1);
     assert_eq!(
         seat.request_permission(chart(), true, true),
         Door::Open,
@@ -553,6 +554,10 @@ fn a_grant_edit_while_on_restarts_access_under_the_new_grant() {
     assert_eq!(seat.request_permission(chart(), false, true), Door::Closed);
     assert!(seat.scopes().is_empty());
     assert!(seat.is_revoked(&alice), "every client reconnects");
+    assert!(
+        seat.admit(&queued).is_err(),
+        "nothing queued under the old grant runs"
+    );
     assert!(matches!(
         gateway.commands.try_recv(),
         Ok(GatewayCommand::Shutdown)
@@ -567,6 +572,27 @@ fn a_grant_edit_while_on_restarts_access_under_the_new_grant() {
     );
     assert!(seat.reopen.is_none());
     assert_eq!(seat.shutdown_for_exit(), Door::Closed);
+}
+
+#[test]
+fn a_restart_that_fails_leaves_access_off() {
+    let directory = crate::scratch::ScratchDir::new("seat-reopen-fails");
+    let blocked = directory.join("instances");
+    std::fs::write(&blocked, b"a file where the descriptor directory goes").unwrap();
+    let (mut seat, _gateway) = enabled();
+    seat.last_opener = Some(opener(blocked));
+    assert_eq!(seat.request_permission(chart(), false, true), Door::Closed);
+    seat.lifecycle_tx
+        .send(LifecycleEvent::Stopped { generation: 1 })
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_millis(EXIT_SHUTDOWN_TIMEOUT_MS);
+    seat.poll_lifecycle();
+    while !seat.is_disabled() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+        seat.poll_lifecycle();
+    }
+    assert!(seat.is_disabled(), "a failed restart is off, never open");
+    assert!(seat.scopes().is_empty(), "and shows the narrowed grant");
 }
 
 #[test]
