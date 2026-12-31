@@ -10,8 +10,9 @@
 //! side of its edges may join one across, and no two of one side join. The
 //! drawn zoom level ([`Zoom`]) and the last [`KEPT_LEVELS`] keep their own,
 //! at most [`MAX_SEALED_CELLS`] cells each, the farthest from the window out
-//! first. A zoom in time or price, live or held, leaves the level: its cells
-//! are grouped again at the new one, and a kept level comes back as it was.
+//! first. A zoom in time, or a price range the trader set, live or held, leaves
+//! the level: its cells are grouped again at the new one, and a kept level
+//! comes back as it was.
 //! Levels are fixed steps of scale, so a view names the same level however the
 //! zoom reached it; cells are grouped at the pixels of the view that reads them.
 
@@ -40,7 +41,7 @@ pub(crate) const KEPT_LEVELS: usize = 8;
 /// wheel notches apart.
 const ZOOM_STEP: f32 = 1.5;
 
-/// The same for a price unit: wider, so an axis fit seldom leaves a level.
+/// The same for a price unit, counted only for a range the trader set.
 const PRICE_ZOOM_STEP: f32 = 2.0;
 
 /// What time is grouped once under: the native window, and the steps of the
@@ -99,6 +100,8 @@ pub(super) struct SealedGroups {
 #[derive(Debug, Clone)]
 pub(super) struct KeptLevel {
     zoom: Zoom,
+    /// It was drawn over a price range the trader set.
+    held: bool,
     sealed: SealedGroups,
     frontier: Vec<Group>,
     merged_through: Option<i64>,
@@ -301,11 +304,13 @@ impl TapeDotMemory {
         let merged_through = self.merged_through.take();
         let mut sealed = std::mem::take(&mut self.sealed);
         sealed.read.clear();
-        let kept = (self.levels.iter()).position(|level| level.zoom.shares(zoom, priced));
+        let kept = (self.levels.iter())
+            .position(|level| level.zoom.shares(zoom, priced) && (priced || !level.held));
         let kept = kept.map(|index| self.levels.remove(index));
         if let Some(old) = self.zoom.replace(zoom) {
             let level = KeptLevel {
                 zoom: old,
+                held: self.level_held,
                 sealed,
                 frontier,
                 merged_through,
