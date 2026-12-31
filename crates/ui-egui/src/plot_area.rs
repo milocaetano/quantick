@@ -29,7 +29,9 @@ pub fn plot_split_with_metrics(
     // The gutter fits the widest label (`AxisMetrics`) and ends at the pane's edge.
     let gutter_x = (plot.right() - metrics.gutter).max(plot.left() + 20.0);
     let split_x = (gutter_x - strip_width).max(plot.left() + 20.0);
-    let split_y = (plot.bottom() - metrics.strip).max(plot.top() + 20.0);
+    let split_y = (plot.bottom() - metrics.strip)
+        .max(plot.top() + 20.0)
+        .min(plot.bottom());
     // The time axis leaves the pane's corner free, however narrow the gutter.
     let time_x = split_x.min(plot.right() - CORNER_PX).max(plot.left());
     let body = egui::Rect::from_min_max(plot.min, egui::pos2(split_x, split_y));

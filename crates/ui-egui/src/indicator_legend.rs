@@ -45,8 +45,9 @@ const DOT_DIAMETER_PX: f32 = 8.0;
 /// the plot, faded enough to read as off.
 const HIDDEN_DOT_FADE: f32 = 0.4;
 
-/// Draw the legend over `chart_rect`. A no-op with no indicators — an empty
-/// legend frame would be chart chrome with nothing to say.
+/// Draw the legend at the top-left of `chart_rect`, never past its far corner:
+/// in a pane too short for every row it scrolls. A no-op with no indicators —
+/// an empty legend frame would be chart chrome with nothing to say.
 pub(crate) fn draw(
     ctx: &egui::Context,
     pane_id: u64,
@@ -60,66 +61,75 @@ pub(crate) fn draw(
     if views.is_empty() {
         return (actions, None);
     }
+    let at = chart_rect.left_top() + egui::vec2(LEGEND_MARGIN_PX, LEGEND_MARGIN_PX);
+    let room = egui::Rect::from_min_max(at, chart_rect.max.max(at));
+    // The scroll area bounds the layer's size, which is what takes the pointer.
+    let scroll = egui::ScrollArea::both()
+        .min_scrolled_width(0.0)
+        .min_scrolled_height(0.0);
     let drawn = egui::Area::new(egui::Id::unique(("indicator_legend", pane_id)))
-        .fixed_pos(chart_rect.left_top() + egui::vec2(LEGEND_MARGIN_PX, LEGEND_MARGIN_PX))
+        .fixed_pos(at)
+        .constrain_to(room)
         .order(egui::Order::Middle)
         .show(ctx, |ui| {
-            // The HUD's card grammar, quieter: sunken fill, hairline border,
-            // no rail — the rows' own colour dots carry the identity.
-            crate::panel_chrome::stroke_inside(
-                egui::Frame::NONE
-                    .fill(palette.inset())
-                    .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-                    .corner_radius(egui::CornerRadius::same(4))
-                    .inner_margin(egui::epaint::MarginF32::symmetric(8.0, FRAME_PADDING_Y_PX)),
-            )
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(6.0, ROW_SPACING_PX);
-                if collapsed {
-                    // The puck leads, then the rows the collapse has no
-                    // power over. Preview rides the puck rather than
-                    // unfolding a row: settings being previewed is a fact
-                    // about the dialog in front of the trader, not a fault
-                    // in the indicator — but it is still stated here,
-                    // because the dialog may be sitting behind the chart.
-                    // The chip belongs to the puck only when the
-                    // previewed indicator is one the puck actually hid.
-                    // An errored row that is also previewing keeps its
-                    // own line, and a puck announcing a preview beside a
-                    // row that says `error` describes a state the pane is
-                    // not in.
-                    let previewing_folded = views
-                        .iter()
-                        .any(|view| Some(view.slot) == preview_slot && !survives_collapse(view));
-                    draw_puck(ui, views, previewing_folded, &mut actions);
-                    for view in views.iter().filter(|view| survives_collapse(view)) {
-                        // Its own preview, not the puck's: a row that
-                        // kept its place through the fold states
-                        // everything about itself.
-                        draw_row(
-                            ui,
-                            view,
-                            preview_slot == Some(view.slot),
-                            false,
-                            &mut actions,
-                        );
+            // Not last frame's size, or an added row could never grow it.
+            ui.set_max_size(room.size());
+            scroll.show(ui, |ui| {
+                // The HUD's card grammar, quieter: sunken fill, hairline border,
+                // no rail — the rows' own colour dots carry the identity.
+                crate::panel_chrome::stroke_inside(
+                    egui::Frame::NONE
+                        .fill(palette.inset())
+                        .stroke(egui::Stroke::new(1.0_f32, palette.border()))
+                        .corner_radius(egui::CornerRadius::same(4))
+                        .inner_margin(egui::epaint::MarginF32::symmetric(8.0, FRAME_PADDING_Y_PX)),
+                )
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, ROW_SPACING_PX);
+                    if collapsed {
+                        // The puck leads, then the rows the collapse has no
+                        // power over. Preview rides the puck rather than
+                        // unfolding a row: settings being previewed is a fact
+                        // about the dialog in front of the trader, not a fault
+                        // in the indicator — but it is still stated here,
+                        // because the dialog may be sitting behind the chart.
+                        // The chip belongs to the puck only when the
+                        // previewed indicator is one the puck actually hid.
+                        // An errored row that is also previewing keeps its
+                        // own line, and a puck announcing a preview beside a
+                        // row that says `error` describes a state the pane is
+                        // not in.
+                        let previewing_folded = views.iter().any(|view| {
+                            Some(view.slot) == preview_slot && !survives_collapse(view)
+                        });
+                        draw_puck(ui, views, previewing_folded, &mut actions);
+                        for view in views.iter().filter(|view| survives_collapse(view)) {
+                            // Its own preview, not the puck's: a row that
+                            // kept its place through the fold states
+                            // everything about itself.
+                            draw_row(
+                                ui,
+                                view,
+                                preview_slot == Some(view.slot),
+                                false,
+                                &mut actions,
+                            );
+                        }
+                    } else {
+                        for (index, view) in views.iter().enumerate() {
+                            draw_row(
+                                ui,
+                                view,
+                                preview_slot == Some(view.slot),
+                                index == 0,
+                                &mut actions,
+                            );
+                        }
                     }
-                } else {
-                    for (index, view) in views.iter().enumerate() {
-                        draw_row(
-                            ui,
-                            view,
-                            preview_slot == Some(view.slot),
-                            index == 0,
-                            &mut actions,
-                        );
-                    }
-                }
-            })
-            .response
-            .rect
+                })
+            });
         });
-    (actions, Some(drawn.inner))
+    (actions, Some(drawn.response.rect))
 }
 
 /// The collapsed legend's one row: a disclosure that opens it, and the count
