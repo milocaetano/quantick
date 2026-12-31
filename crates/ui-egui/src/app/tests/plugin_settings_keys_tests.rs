@@ -34,18 +34,6 @@ struct Open {
 }
 
 impl Open {
-    fn new_without(wait: &str) -> Self {
-        let (mut app, _commands) = app_with_history(40);
-        app.surfaces.dock.open_tab(DockTab::Plugins);
-        let form = app.plugin_panel().hold_form(form());
-        let mut open = Self {
-            h: app_harness(app, TEST_WINDOW),
-            form,
-        };
-        open.until(wait);
-        open
-    }
-
     fn new() -> Self {
         let (mut app, _commands) = app_with_history(40);
         app.surfaces.dock.open_tab(DockTab::Plugins);
@@ -54,7 +42,7 @@ impl Open {
             h: app_harness(app, TEST_WINDOW),
             form,
         };
-        open.until("Replace");
+        open.until("password");
         open
     }
 
@@ -134,6 +122,18 @@ fn a_password_stays_in_the_field_it_was_typed_into() {
     open.click_field();
     open.types_a_password("clicked");
 
+    // A destination edited and put back: what was typed stays in sight.
+    for (host, asked) in [("x", true), ("", false)] {
+        for field in &mut open.form.borrow_mut().fields {
+            if let (true, Draft::Text { now, .. }) = (field.view.key == "host", &mut field.draft) {
+                host.clone_into(now);
+            }
+        }
+        open.h.run_steps(2);
+        assert_eq!(open.form.borrow().moved(), asked);
+        assert!(open.h.query_by_label_contains("password").is_some());
+    }
+
     // Clear empties the field and keeps the keyboard in it.
     open.h.get_by_label("Clear").click();
     open.h.run_steps(3);
@@ -160,14 +160,21 @@ fn an_agent_neither_opens_nor_closes_over_unsaved_edits() {
         cockpit_test_options(),
     )
     .expect("the agent connects");
-    for (call, input) in [
+    for (at, (call, input)) in [
         ("plugin.settings.form", json!({ "close": true })),
         ("plugin.settings.form", json!({ "plugin": "another" })),
         ("dock.toggle", json!({})),
         ("dock.tab.open", json!({ "panel": "session" })),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // A key on each: some of these calls ask for one.
+        let name = format!("edits-{at}");
+        let key = quantick_control::id::IdempotencyKey::new(name.clone()).expect("key");
+        let id = quantick_control::id::RequestId::new(name).expect("id");
         let sent = client
-            .send(call, input.clone())
+            .send_with_request_id(id, call, 1, input.clone(), Some(key))
             .expect("the request is sent");
         for _ in 0..400 {
             open.h.step();
@@ -184,21 +191,8 @@ fn an_agent_neither_opens_nor_closes_over_unsaved_edits() {
         );
     }
     open.h.run_steps(3);
-}
-
-#[test]
-fn repro_replace() {
-    let mut open = Open::new_without("Replace");
-    open.h.get_by_label("Replace").click();
-    open.h.run_steps(3);
-    open.types_a_password("replace");
-}
-
-#[test]
-fn repro_arrows() {
-    let mut open = Open::new();
-    open.h.get_by_label("Replace").click();
-    open.h.run_steps(3);
-    open.click_field();
-    open.types_a_password("arrows");
+    assert!(
+        open.h.state_mut().plugin_panel().form_edited(),
+        "the form stands"
+    );
 }
