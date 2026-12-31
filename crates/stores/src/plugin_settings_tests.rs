@@ -43,9 +43,9 @@ default = 10
 struct Vault(Result<Option<&'static str>, &'static str>);
 
 impl SecretVault for Vault {
-    fn read(&self, name: &str) -> Result<Option<Secret>, String> {
+    fn read(&self, name: &str) -> Result<Option<Secret>, StoreError> {
         assert!(name.ends_with("/some-plugin/password"), "{name}");
-        let held = self.0.map_err(str::to_owned)?;
+        let held = self.0.map_err(StoreError::invalid)?;
         Ok(held.map(|secret| Secret::new(secret.into())))
     }
 }

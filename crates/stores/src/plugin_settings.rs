@@ -31,7 +31,7 @@ pub trait SecretVault {
     ///
     /// # Errors
     /// The store is missing or did not read.
-    fn read(&self, name: &str) -> Result<Option<Secret>, String>;
+    fn read(&self, name: &str) -> Result<Option<Secret>, StoreError>;
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -186,23 +186,27 @@ pub fn child_settings(
     if !keys.is_empty() {
         match overlay(data_dir, config, keys) {
             Ok(path) => child.config = Some(path),
-            Err(why) => problems.push(why),
+            Err(why) => problems.push(why.to_string()),
         }
     }
     (child, problems)
 }
 
 /// [`CONFIG_FILE`]: the config the plugin would have read, with `keys` over it.
-fn overlay(data_dir: &Path, config: Option<&Path>, keys: toml::Table) -> Result<PathBuf, String> {
+fn overlay(
+    data_dir: &Path,
+    config: Option<&Path>,
+    keys: toml::Table,
+) -> Result<PathBuf, StoreError> {
     let own = Some(data_dir.join("config.toml")).filter(|path| path.is_file());
     let mut table = match config.map(Path::to_path_buf).or(own) {
         Some(base) => {
             let refused = |why: &dyn std::fmt::Display| {
-                format!(
+                StoreError::parse(format!(
                     "'{}' does not read, so the saved settings without an `env` are not \
                      sent: {why}",
                     base.display()
-                )
+                ))
             };
             let text = std::fs::read_to_string(&base).map_err(|error| refused(&error))?;
             toml::from_str::<toml::Table>(&text).map_err(|error| refused(&error.message()))?
@@ -211,9 +215,9 @@ fn overlay(data_dir: &Path, config: Option<&Path>, keys: toml::Table) -> Result<
     };
     table.extend(keys);
     let path = data_dir.join(CONFIG_FILE);
-    let text = toml::to_string_pretty(&table).map_err(|error| error.to_string())?;
+    let text = toml::to_string_pretty(&table).map_err(StoreError::parse)?;
     atomic_write(&path, text)
-        .map_err(|error| format!("could not write '{}': {error}", path.display()))?;
+        .map_err(|error| StoreError::io(format!("could not write '{}'", path.display()), error))?;
     Ok(path)
 }
 

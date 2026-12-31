@@ -3,16 +3,17 @@
 
 use quantick_platform::credentials;
 use quantick_sources::plugin::Secret;
+use quantick_stores::StoreError;
 use quantick_stores::plugin_settings::{SecretVault, child_settings};
 
 /// The system's credential store.
 struct SystemStore;
 
 impl SecretVault for SystemStore {
-    fn read(&self, name: &str) -> Result<Option<Secret>, String> {
+    fn read(&self, name: &str) -> Result<Option<Secret>, StoreError> {
         match credentials::read(name) {
             Ok(held) => Ok(held.map(Secret::new)),
-            Err(error) => Err(error.to_string()),
+            Err(error) => Err(StoreError::invalid(error.to_string())),
         }
     }
 }
