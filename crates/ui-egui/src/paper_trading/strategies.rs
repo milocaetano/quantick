@@ -30,7 +30,6 @@ pub(super) fn draw_exit_row(
     editor: &mut StrategyEditor,
 ) -> bool {
     let palette = theme::get(ui.ctx());
-    let tick = account.points_tick();
     let current = account.exit_choice();
     let mut choice = current;
     let mut edit = false;
@@ -63,7 +62,7 @@ pub(super) fn draw_exit_row(
         );
     }
     match account.exit_choice() {
-        ExitChoice::Manual => manual_offsets(ui, ticket, tick),
+        ExitChoice::Manual => manual_offsets(ui, ticket),
         ExitChoice::None => {}
         ExitChoice::Plan(_) => plan_card(ui, account, ticket.quantity_preview()),
     }
@@ -72,10 +71,9 @@ pub(super) fn draw_exit_row(
     choice != current
 }
 
-/// The typed stop and target, kept on the tick grid once the box is left.
-fn manual_offsets(ui: &mut egui::Ui, ticket: &mut Ticket, tick: Option<Decimal>) {
+/// The typed stop and target, left as typed.
+fn manual_offsets(ui: &mut egui::Ui, ticket: &mut Ticket) {
     let palette = theme::get(ui.ctx());
-    let mut left = false;
     ui.horizontal_wrapped(|ui| {
         for (label, hover, text) in [
             (
@@ -91,9 +89,7 @@ fn manual_offsets(ui: &mut egui::Ui, ticket: &mut Ticket, tick: Option<Decimal>)
         ] {
             ui.label(egui::RichText::new(label).color(palette.text_muted()))
                 .on_hover_text(hover);
-            left |= ui
-                .add(egui::TextEdit::singleline(text).desired_width(52.0))
-                .lost_focus();
+            ui.add(egui::TextEdit::singleline(text).desired_width(52.0));
         }
         ui.label(
             egui::RichText::new("pts")
@@ -101,9 +97,6 @@ fn manual_offsets(ui: &mut egui::Ui, ticket: &mut Ticket, tick: Option<Decimal>)
                 .small(),
         );
     });
-    if left && let Some(tick) = tick {
-        ticket.snap_offsets(tick);
-    }
 }
 
 fn card(palette: &theme::Palette, stroke: egui::Color32) -> egui::Frame {

@@ -478,15 +478,6 @@ pub fn points_text(ticks: u32, tick: Decimal) -> String {
         .to_string()
 }
 
-/// The whole ticks nearest `points`, never less than one.
-#[must_use]
-pub fn ticks_of(points: Decimal, tick: Decimal) -> u32 {
-    let ticks = points.checked_div(tick).map_or(Decimal::ONE, |steps| {
-        steps.round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero)
-    });
-    u32::try_from(ticks).map_or(MAX_RUNG_TICKS, |t| t.clamp(1, MAX_RUNG_TICKS))
-}
-
 /// One exit of a resolved order: what it closes, and how far its stop and
 /// target sit from the entry, in points.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

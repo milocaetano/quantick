@@ -1111,16 +1111,12 @@ fn an_unusable_exit_plan_holds_a_reversal_unless_it_only_closes() {
         let dir = ScratchDir::new("lock-question-reversal-plan");
         let mut rules = LockRules::default();
         rules.max_size.enabled = true;
-        // Room for the whole reversal, so it opens unless an order rests beside it.
-        rules.max_size.contracts = Decimal::TWO;
+        // At a largest size of 1 the lock trims the reversal of a 1 lot to a
+        // plain close; 2 gives it room to open.
+        rules.max_size.contracts = if closes { Decimal::ONE } else { Decimal::TWO };
         let (mut account, _lock) = account_under(&dir, rules);
         assert!(account.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
         account.on_trade(&print(1, 100));
-        if closes {
-            // Resting beside it, this leaves the reversal nothing to open.
-            let (kind, at) = (EntryKind::Limit, Decimal::from(110));
-            assert!(account.place_resting(Side::Sell, kind, at, Bracket::none(), &env(1)));
-        }
         account.add_order_strategy(crate::order_strategies::OrderStrategy {
             name: "Partial".to_owned(),
             rows: vec![crate::order_strategies::StrategyRow {

@@ -13,7 +13,6 @@ use rust_decimal::Decimal;
 
 use crate::account::{TicketForm, side_word};
 use crate::format::{Prices, kind_word, side_word_upper};
-use crate::order_strategies::{points_text, ticks_of};
 
 /// The three boxes an instrument's money is typed in. While nothing declares
 /// the symbol they are the only place what was typed so far is held.
@@ -170,16 +169,6 @@ impl Ticket {
     pub fn offsets(&self) -> (Option<Decimal>, Option<Decimal>) {
         let read = |text: &str| parse_offset(text).ok().flatten();
         (read(&self.stop_offset_text), read(&self.profit_offset_text))
-    }
-
-    /// Show both offsets on the instrument's tick grid; a box that is empty
-    /// or does not parse is left as typed.
-    pub fn snap_offsets(&mut self, tick: Decimal) {
-        for text in [&mut self.stop_offset_text, &mut self.profit_offset_text] {
-            if let Ok(Some(points)) = parse_offset(text) {
-                *text = points_text(ticks_of(points, tick), tick);
-            }
-        }
     }
 
     /// The risk per trade decided the size: write it into the quantity box the
