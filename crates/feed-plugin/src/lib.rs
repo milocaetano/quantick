@@ -21,10 +21,11 @@ mod session_end_tests;
 pub mod supervisor;
 mod tape_cache;
 mod tape_out;
+mod unread;
 
 pub use child_console::hide_console;
 pub use error::PluginError;
-pub use exec_session::{ExecSession, SendRefused, SessionEvent, exec_session};
+pub use exec_session::{ExecSession, SILENCE_LIMIT_MS, SendRefused, SessionEvent, exec_session};
 pub use hub::{
     BOOK_EVENT_CHANNEL_CAPACITY, PluginNotice, PluginSessionHub, PluginSubscription,
     SubscriberCommand,

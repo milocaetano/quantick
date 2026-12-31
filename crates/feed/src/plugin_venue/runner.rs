@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use quantick_broker_plugin::ExecEvent;
 use quantick_feed_plugin::{
-    ExecSession, HostToPluginMsg, LaunchOptions, PluginManifest, PluginToHostMsg, SessionEvent,
-    exec_session, may_still_run,
+    ExecSession, HostToPluginMsg, LaunchOptions, PluginManifest, PluginToHostMsg, SILENCE_LIMIT_MS,
+    SessionEvent, exec_session, may_still_run,
 };
 use quantick_sources::plugin::AccountName;
 use tokio::runtime::Builder;
@@ -20,8 +20,6 @@ use super::numbers::Numbers;
 /// The time, in Unix milliseconds. A test moves its own.
 pub(super) type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
-/// Silence that ends a session.
-const SILENT_MS: i64 = 30_000;
 /// The most that one gap between two polls adds to a silence: a window that stood
 /// still, or a computer that slept, did not hear a plugin that spoke.
 const LONGEST_GAP_MS: i64 = 1_000;
@@ -295,7 +293,7 @@ impl Runner {
             };
             out.push(event);
         }
-        if live.connected && live.quiet_ms >= SILENT_MS {
+        if live.connected && live.quiet_ms >= SILENCE_LIMIT_MS {
             live.ending.get_or_insert(Ending::Silent);
         }
         if !live.lost.is_empty() && !self.renewed {

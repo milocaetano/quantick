@@ -52,6 +52,26 @@ impl FakePluginPeer {
         self.writer.flush().await.expect("flush plugin msg");
     }
 
+    async fn send_raw(&mut self, line: &[u8]) {
+        self.writer.write_all(line).await.expect("write raw line");
+        self.writer.write_all(b"\n").await.expect("end raw line");
+    }
+
+    async fn trade(&mut self, timestamp_ms: i64) {
+        self.send(&PluginToHostMsg::Trade {
+            symbol: "WINZ26".to_string(),
+            trade: PluginTradeWire {
+                timestamp_ms,
+                price: Decimal::ONE,
+                quantity: Decimal::ONE,
+                side: PluginTradeSide::Buy,
+                trade_id: None,
+                deal_count: None,
+            },
+        })
+        .await;
+    }
+
     async fn recv(&mut self) -> HostToPluginMsg {
         let mut line = String::new();
         let n = timeout(Duration::from_secs(3), self.reader.read_line(&mut line))
@@ -1474,4 +1494,190 @@ async fn what_an_earlier_subscription_left_on_the_wire_never_joins_a_new_one() {
         [1_000, 9_000, 9_700],
         "the morning survives, once"
     );
+}
+
+async fn next_notice(notices: &mut tokio::sync::mpsc::Receiver<PluginNotice>) -> PluginNotice {
+    timeout(Duration::from_secs(3), notices.recv())
+        .await
+        .expect("notice in time")
+        .expect("notices open")
+}
+
+async fn expect_print(events: &mut tokio::sync::mpsc::Receiver<FeedEvent>, at_ms: i64) {
+    let event = next_event(events).await;
+    assert!(
+        matches!(&event, FeedEvent::Live(trade) if trade.timestamp_ms == at_ms),
+        "expected the print at {at_ms}"
+    );
+}
+
+#[tokio::test]
+async fn a_line_that_cannot_be_read_is_dropped_and_its_gap_marked_before_the_next_print() {
+    let oversized = vec![b'a'; MAX_LINE_BYTES + 10];
+    let cases: [(&str, &[u8]); 4] = [
+        (
+            "bad content",
+            br#"{"type":"trade","symbol":"WINZ26","trade":{}}"#,
+        ),
+        ("not json", b"Traceback (most recent call last):"),
+        ("not utf-8", b"\xff\xfe"),
+        ("oversized", &oversized),
+    ];
+    for (name, line) in cases {
+        let (hub, mut peer) =
+            start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+        let mut sub = hub.subscribe("WINZ26", None).expect("subscribe");
+        let _ = peer.recv().await;
+        peer.trade(1).await;
+        expect_print(&mut sub.events, 1).await;
+
+        peer.send_raw(line).await;
+        peer.send_raw(line).await;
+        peer.trade(5).await;
+
+        let event = next_event(&mut sub.events).await;
+        let FeedEvent::Continuity(continuity) = event else {
+            panic!("{name}: expected the gap");
+        };
+        let gap = continuity.gap.expect(name);
+        assert_eq!((gap.from_ms, gap.to_ms), (1, 5), "{name}");
+        expect_print(&mut sub.events, 5).await;
+        assert!(
+            matches!(
+                next_notice(&mut sub.notices).await,
+                PluginNotice::Attention { .. }
+            ),
+            "{name}"
+        );
+        assert!(sub.notices.try_recv().is_err(), "{name}: told once");
+    }
+}
+
+#[tokio::test]
+async fn a_type_this_version_does_not_know_marks_no_gap_and_is_told_once() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut sub = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    peer.trade(1).await;
+    expect_print(&mut sub.events, 1).await;
+    for _ in 0..200 {
+        peer.send_raw(br#"{"type":"greeks","symbol":"WINZ26","account":"9981"}"#)
+            .await;
+    }
+    peer.trade(2).await;
+    expect_print(&mut sub.events, 2).await;
+
+    let PluginNotice::Attention {
+        headline,
+        next_step,
+        ..
+    } = next_notice(&mut sub.notices).await
+    else {
+        panic!("expected an attention notice");
+    };
+    assert!(
+        next_step.contains("'greeks' line of 52 bytes"),
+        "{next_step}"
+    );
+    assert!(!format!("{headline}{next_step}").contains("9981"));
+    assert!(sub.notices.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_lost_book_line_and_a_lost_candle_answer_are_said_and_asked_again() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut sub = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    for command in [
+        SubscriberCommand::SetBookCapture {
+            enabled: true,
+            initial_generation: 1,
+        },
+        SubscriberCommand::FetchOhlcv {
+            interval_ms: 60_000,
+            span_ms: 60_000,
+            before_ms: None,
+        },
+    ] {
+        sub.commands.send(command).await.expect("command");
+        let _ = peer.recv().await;
+    }
+    let _ = next_book_event(&mut sub.book_events).await;
+
+    peer.send_raw(br#"{"type":"ohlcv_history","candles":0}"#)
+        .await;
+    assert!(matches!(
+        next_event(&mut sub.events).await,
+        FeedEvent::OhlcvHistory {
+            slice: OhlcvSlice::Last { complete: false },
+            ..
+        }
+    ));
+
+    peer.send_raw(br#"{"type":"book_delta","symbol":"WINZ26"}"#)
+        .await;
+    assert!(matches!(
+        next_book_event(&mut sub.book_events).await,
+        DepthEvent::Status {
+            status: DepthStatus::Resyncing { .. },
+            ..
+        }
+    ));
+    assert!(matches!(
+        peer.recv().await,
+        HostToPluginMsg::UnsubscribeBook { .. }
+    ));
+    assert!(matches!(
+        peer.recv().await,
+        HostToPluginMsg::SubscribeBook { .. }
+    ));
+}
+
+/// The session's last word to a tab: why it ended.
+async fn ending(notices: &mut tokio::sync::mpsc::Receiver<PluginNotice>) -> String {
+    loop {
+        let notice = notices.recv().await.expect("notices open");
+        if let PluginNotice::Reconnecting { headline } = notice {
+            return headline;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_plugin_that_sends_only_broken_lines_is_ended_with_the_reason() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut sub = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    for _ in 0..100 {
+        peer.send_raw(b"nonsense").await;
+    }
+    let why = timeout(Duration::from_secs(3), ending(&mut sub.notices))
+        .await
+        .expect("ended");
+    assert!(why.contains("100 lines in a row"), "{why}");
+}
+
+#[tokio::test]
+async fn a_plugin_that_answers_no_ping_is_ended_and_one_that_does_is_not() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut sub = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    tokio::time::pause();
+    // A quiet market: two minutes of nothing but answers.
+    for _ in 0..60 {
+        tokio::time::advance(Duration::from_secs(2)).await;
+        let HostToPluginMsg::Ping { seq } = peer.recv().await else {
+            panic!("expected a ping");
+        };
+        peer.send(&PluginToHostMsg::Pong { seq }).await;
+    }
+    assert!(sub.notices.try_recv().is_err(), "the session lives");
+
+    // Hung: the pings go unanswered, and the paused clock runs on by itself.
+    let why = ending(&mut sub.notices).await;
+    assert!(why.contains("said nothing"), "{why}");
 }
