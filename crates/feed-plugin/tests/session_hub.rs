@@ -1507,7 +1507,7 @@ async fn expect_print(events: &mut tokio::sync::mpsc::Receiver<FeedEvent>, at_ms
     let event = next_event(events).await;
     assert!(
         matches!(&event, FeedEvent::Live(trade) if trade.timestamp_ms == at_ms),
-        "expected the print at {at_ms}, got {event:?}"
+        "expected the print at {at_ms}"
     );
 }
 
@@ -1537,7 +1537,7 @@ async fn a_line_that_cannot_be_read_is_dropped_and_its_gap_marked_before_the_nex
 
         let event = next_event(&mut sub.events).await;
         let FeedEvent::Continuity(continuity) = event else {
-            panic!("{name}: expected the gap, got {event:?}");
+            panic!("{name}: expected the gap");
         };
         let gap = continuity.gap.expect(name);
         assert_eq!((gap.from_ms, gap.to_ms), (1, 5), "{name}");
