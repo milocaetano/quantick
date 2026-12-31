@@ -52,6 +52,21 @@ impl PaperAccount {
         self.exit = exit;
     }
 
+    /// Every entry of the "Exit plan" list: what it chooses, its name, its hint.
+    #[must_use]
+    pub fn exit_choices(&self) -> Vec<(ExitChoice, String, String)> {
+        let tick = self.points_tick();
+        let fixed = [
+            (ExitChoice::None, "None", ""),
+            (ExitChoice::Manual, "Manual", "type stop and target"),
+        ];
+        let plans = self.order_strategies().iter().enumerate();
+        (fixed.into_iter())
+            .map(|(exit, name, hint)| (exit, name.to_owned(), hint.to_owned()))
+            .chain(plans.map(|(i, plan)| (ExitChoice::Plan(i), plan.name.clone(), plan.hint(tick))))
+            .collect()
+    }
+
     /// The selected plan's index, if a plan is selected.
     #[must_use]
     pub fn selected_strategy(&self) -> Option<usize> {

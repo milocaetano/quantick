@@ -10,7 +10,6 @@ use quantick_paper::desk::StrategyEditor;
 use quantick_paper::desk::ticket::Ticket;
 use quantick_paper::order_strategies::{
     ExitLeg, MAX_ROWS, OrderStrategy, StrategyEdit, contracts, outcome_lines, points_text,
-    ticks_typed,
 };
 use quantick_shell_runtime::paper_account::PaperAccount as Account;
 use rust_decimal::Decimal;
@@ -42,22 +41,11 @@ pub(super) fn draw_exit_row(
             .width((ui.available_width() - 8.0).max(120.0))
             .selected_text(account.exit_name())
             .show_ui(ui, |ui| {
-                let hinted = |ui: &mut egui::Ui, on: bool, name: &str, hint: &str| {
+                for (exit, name, hint) in account.exit_choices() {
                     let weak = egui::RichText::new(hint).small().weak();
-                    ui.add(egui::Button::selectable(on, name).right_text(weak))
-                        .clicked()
-                };
-                if hinted(ui, current == ExitChoice::None, "None", "") {
-                    choice = ExitChoice::None;
-                }
-                let manual = current == ExitChoice::Manual;
-                if hinted(ui, manual, "Manual", "type stop and target") {
-                    choice = ExitChoice::Manual;
-                }
-                for (index, plan) in account.order_strategies().iter().enumerate() {
-                    let on = current == ExitChoice::Plan(index);
-                    if hinted(ui, on, &plan.name, &plan.hint(tick)) {
-                        choice = ExitChoice::Plan(index);
+                    let entry = egui::Button::selectable(current == exit, name).right_text(weak);
+                    if ui.add(entry).clicked() {
+                        choice = exit;
                     }
                 }
                 ui.separator();
@@ -79,9 +67,8 @@ pub(super) fn draw_exit_row(
         ExitChoice::None => {}
         ExitChoice::Plan(_) => plan_card(ui, account, ticket.quantity_preview()),
     }
-    // The editor itself is drawn from the app's own frame, not from
-    // here: it is a window, and a window that lives inside a dock tab
-    // disappears the moment the trader looks at another panel.
+    // The editor is a window, drawn from the app's frame: inside a dock tab it
+    // would vanish when the trader looks at another panel.
     choice != current
 }
 
@@ -157,10 +144,7 @@ fn plan_card(ui: &mut egui::Ui, account: &Account, quantity: Option<Decimal>) {
             .min_col_width(column)
             .show(ui, |ui| {
                 for leg in &legs {
-                    let who = match legs.len() {
-                        1 => "All".to_owned(),
-                        _ => contracts(leg.quantity),
-                    };
+                    let who = leg.who(legs.len());
                     ui.label(egui::RichText::new(who).color(palette.text_muted()));
                     distance(ui, "Stop", "No stop", leg.stop);
                     distance(ui, "Target", "No target", leg.target);
@@ -184,6 +168,41 @@ fn distance(ui: &mut egui::Ui, word: &str, none: &str, points: Option<Decimal>) 
 
 /// One height for every boxed field of the editor.
 const FIELD_HEIGHT: f32 = 24.0;
+
+/// An editor row: a box and its border.
+const ROW_HEIGHT: f32 = FIELD_HEIGHT + 6.0;
+
+/// One editor line of a fixed height, everything in it centred on that line.
+fn line(ui: &mut egui::Ui, height: f32, inside: impl FnOnce(&mut egui::Ui)) {
+    let size = egui::vec2(ui.available_width(), height);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(size, layout, |ui| {
+        ui.set_min_height(height);
+        inside(ui);
+    });
+}
+
+/// One column of a [`line`]: a rectangle of the line's own height, so what
+/// one column holds never moves the next.
+fn cell<R>(
+    ui: &mut egui::Ui,
+    width: f32,
+    layout: egui::Layout,
+    inside: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let size = egui::vec2(width, ui.max_rect().height());
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    inside(&mut ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout)))
+}
+
+// A cell of words is centred on the line; a box starts at its top and fills it.
+const WORDS: egui::Layout = egui::Layout::left_to_right(egui::Align::Center);
+const BOX: egui::Layout = egui::Layout::top_down(egui::Align::Min);
+
+/// The columns' widths: "Exit n", the share, a distance.
+const LABEL: f32 = 44.0;
+const SHARE: f32 = 92.0;
+const WIDE: f32 = 98.0;
 
 /// The editor's box: one height and padding, its content centred.
 fn field<R>(ui: &mut egui::Ui, inside: impl FnOnce(&mut egui::Ui) -> R) -> R {
@@ -254,8 +273,7 @@ pub(super) fn draw_strategy_editor(
             ui.separator();
             done = editor_footer(ui, account, editor);
         });
-    // Closing is the save point: whatever was typed is what the trader
-    // meant, and it reaches disk once.
+    // Closing is the save point: what was typed reaches disk once.
     (!open || done) && editor.close()
 }
 
@@ -289,7 +307,7 @@ fn editor_footer(ui: &mut egui::Ui, account: &mut Account, editor: &mut Strategy
     let palette = theme::get(ui.ctx());
     let mut done = false;
     let mut asking = None;
-    ui.horizontal(|ui| {
+    line(ui, ROW_HEIGHT, |ui| {
         if let Some(index) = editor.editing {
             let name = account.order_strategies()[index].name.clone();
             let id = egui::Id::unique(("strategy_delete", index));
@@ -368,63 +386,64 @@ fn draw_strategy_rows(
         return false;
     };
     let mut edits = Vec::new();
-    ui.horizontal(|ui| {
-        // The box's own height, so the word beside it is centred on it.
-        ui.set_height(FIELD_HEIGHT + 6.0);
-        ui.label(egui::RichText::new("Name").color(palette.text_muted()));
+    line(ui, ROW_HEIGHT, |ui| {
+        cell(ui, LABEL, WORDS, |ui| {
+            ui.label(egui::RichText::new("Name").color(palette.text_muted()));
+        });
         let mut name = plan.name.clone();
-        let typed = field(ui, |ui| {
-            ui.add(boxed(&mut name).desired_width(f32::INFINITY))
+        let typed = cell(ui, ui.available_width(), BOX, |ui| {
+            field(ui, |ui| {
+                ui.add(boxed(&mut name).desired_width(f32::INFINITY))
+            })
         });
         if typed.changed() {
             edits.push(StrategyEdit::Rename(name));
         }
     });
     ui.add_space(6.0);
-    egui::Grid::new("strategy_rungs")
-        .spacing([8.0, 6.0])
-        .min_row_height(FIELD_HEIGHT + 6.0)
-        .show(ui, |ui| {
-            for label in ["", "Close", "Stop", "Target", ""] {
+    line(ui, 14.0, |ui| {
+        for (label, width) in [
+            ("", LABEL),
+            ("Close", SHARE),
+            ("Stop", WIDE),
+            ("Target", WIDE),
+        ] {
+            cell(ui, width, WORDS, |ui| {
                 ui.label(egui::RichText::new(label).small().weak());
+            });
+        }
+    });
+    for (row, rung) in plan.rows.iter().enumerate() {
+        let id = |column: &str| egui::Id::unique(("exit_box", index, row, column));
+        line(ui, ROW_HEIGHT, |ui| {
+            cell(ui, LABEL, WORDS, |ui| ui.label(format!("Exit {}", row + 1)));
+            let share = rung.share_percent.normalize().to_string();
+            let typed = cell(ui, SHARE, BOX, |ui| {
+                number_box(ui, id("close"), share, "%", "")
+            });
+            if let Some(text) = typed {
+                edits.extend(StrategyEdit::share_typed(row, &text));
             }
-            ui.end_row();
-            for (row, rung) in plan.rows.iter().enumerate() {
-                let id = |column: &str| egui::Id::unique(("exit_box", index, row, column));
-                ui.label(format!("Exit {}", row + 1));
-                let share = rung.share_percent.normalize().to_string();
-                if let Some(text) = number_box(ui, id("close"), share, "%", "") {
-                    edits.extend(StrategyEdit::share_typed(row, &text));
-                }
-                let (mut gain, mut loss) = (rung.gain_ticks, rung.loss_ticks);
-                let mut moved = false;
-                for (column, empty, ticks) in [
-                    ("stop", "No stop", &mut loss),
-                    ("target", "No target", &mut gain),
-                ] {
-                    let shown = tick.zip(*ticks).map(|(tick, t)| points_text(t, tick));
-                    ui.add_enabled_ui(tick.is_some(), |ui| {
-                        let shown = shown.unwrap_or_default();
-                        let typed = number_box(ui, id(column), shown, "pts", empty)
-                            .zip(tick)
-                            .and_then(|(text, tick)| ticks_typed(&text, tick));
-                        if let Some(typed) = typed {
-                            *ticks = typed;
-                            moved = true;
-                        }
-                    })
-                    .response
-                    .on_disabled_hover_text(NO_TICK);
-                }
-                if moved {
-                    edits.push(StrategyEdit::SetTicks { row, gain, loss });
-                }
-                if link(ui, "×", palette.text_muted()) {
-                    edits.push(StrategyEdit::RemoveRow(row));
-                }
-                ui.end_row();
+            let [stop, target] = [
+                ("stop", "No stop", rung.loss_ticks),
+                ("target", "No target", rung.gain_ticks),
+            ]
+            .map(|(column, empty, ticks)| {
+                let shown = tick.zip(ticks).map(|(tick, t)| points_text(t, tick));
+                cell(ui, WIDE, BOX, |ui| {
+                    if tick.is_none() {
+                        ui.disable();
+                    }
+                    number_box(ui, id(column), shown.unwrap_or_default(), "pts", empty)
+                })
+            });
+            let typed = |tick| StrategyEdit::levels_typed(row, rung, stop, target, tick);
+            edits.extend(tick.and_then(typed));
+            if link(ui, "×", palette.text_muted()) {
+                edits.push(StrategyEdit::RemoveRow(row));
             }
         });
+    }
     if plan.rows.len() < MAX_ROWS && link(ui, "+ Add exit", palette.accent()) {
         edits.push(StrategyEdit::AddRow);
     }

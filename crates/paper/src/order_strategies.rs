@@ -291,6 +291,24 @@ pub enum StrategyEdit {
 }
 
 impl StrategyEdit {
+    /// The edit a row's typed stop and target make; `None` when neither was
+    /// typed. An empty box clears its leg.
+    pub fn levels_typed(
+        row: usize,
+        rung: &StrategyRow,
+        stop: Option<String>,
+        target: Option<String>,
+        tick: Decimal,
+    ) -> Option<Self> {
+        let typed = |text: Option<String>| text.and_then(|text| ticks_typed(&text, tick));
+        let (loss, gain) = (typed(stop), typed(target));
+        (loss.is_some() || gain.is_some()).then(|| Self::SetTicks {
+            row,
+            gain: gain.unwrap_or(rung.gain_ticks),
+            loss: loss.unwrap_or(rung.loss_ticks),
+        })
+    }
+
     /// A share as typed: empty is none of the position; `None` for what is no number.
     #[must_use]
     pub fn share_typed(row: usize, text: &str) -> Option<Self> {
@@ -413,6 +431,17 @@ pub struct ExitLeg {
     pub quantity: Decimal,
     pub stop: Option<Decimal>,
     pub target: Option<Decimal>,
+}
+
+impl ExitLeg {
+    /// Who this exit closes, among `legs` exits.
+    #[must_use]
+    pub fn who(&self, legs: usize) -> String {
+        match legs {
+            1 => "All".to_owned(),
+            _ => contracts(self.quantity),
+        }
+    }
 }
 
 /// The exits `bracket` rests around `entry`, for an order of `quantity`.
