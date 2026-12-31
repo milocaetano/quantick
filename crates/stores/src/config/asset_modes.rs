@@ -2,9 +2,10 @@
 //! the bubble presets: no symbol, feed id or provider in code decides them.
 
 use crate::StoreError;
+use quantick_sources::plugin::PluginManifest;
 use serde::Deserialize;
 
-use super::{AppConfig, BubbleAsset, FeedConfig, ProviderKind, declared};
+use super::{AppConfig, BubbleAsset, FeedConfig, declared};
 
 /// What an asset gets only because the config switches it on, for it or for
 /// every symbol its feed declares: tick-chart spheres sized in its own
@@ -109,7 +110,7 @@ impl AppConfig {
             .or(tab_feed)?;
         let alike = || feed.like_the_declared(symbol);
         feed.mode_asset(symbol).or_else(alike).or_else(|| {
-            if feed.provider != ProviderKind::Plugin
+            if feed.plugin_id.is_none()
                 || feed.declared_asset(symbol).is_some()
                 || feed.bubble_preset.is_some()
             {
@@ -143,10 +144,10 @@ impl AppConfig {
         })
     }
 
-    /// The venue of the asset whose saved look lives under `key`: the feed that
+    /// The provider of the asset whose saved look lives under `key`: the feed that
     /// offers a symbol filed there, else the one the key names, else the one
     /// declaring the key's symbol.
-    pub(crate) fn provider_saved_under(&self, key: &str) -> Option<ProviderKind> {
+    pub(crate) fn manifest_saved_under(&self, key: &str) -> Option<&PluginManifest> {
         let files = |feed: &&FeedConfig| {
             let mut offered = feed.symbols.iter();
             offered.any(|symbol| self.bubble_asset(&feed.id, symbol).key == key)
@@ -160,7 +161,7 @@ impl AppConfig {
                 let mut feeds = self.feeds.iter();
                 feeds.find(|feed| feed.declared_asset(symbol).is_some())
             })
-            .map(|feed| feed.provider)
+            .map(FeedConfig::manifest)
     }
 
     /// Every saved-look key a mode moved: `(mode key, key without the mode)` for each

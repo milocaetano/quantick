@@ -769,9 +769,6 @@ fn provider_kind_deserializes_case_insensitively_lowercase() {
         "#;
     let config = parse(text, ConfigSource::Embedded, &AddedSymbols::default()).unwrap();
     assert_eq!(config.provider_of("mt"), Some(ProviderKind::MetaTrader));
-    assert!(ProviderKind::MetaTrader.is_implemented());
-    assert!(ProviderKind::Binance.is_implemented());
-    assert!(ProviderKind::Hyperliquid.is_implemented());
     // No [metatrader] section: defaults apply.
     assert_eq!(config.metatrader, MetaTraderSettings::default());
 }

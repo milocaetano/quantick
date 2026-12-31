@@ -10,6 +10,7 @@ use quantick_sources::recovery::RollOffer;
 use super::*;
 use crate::session_tests::trade;
 use crate::tab::test_support::FakePort;
+use quantick_sources::config::ProviderKind;
 
 fn reading(capabilities: FeedCapabilities) -> FeedReading {
     FeedReading {
@@ -355,7 +356,7 @@ fn alternating_supervisor_lines_cannot_reset_the_reconnect_budget() {
     }
     assert_eq!(link.connection_since_ms, 0, "no line re-stamped it");
     let stall = link.stall_at(
-        ProviderKind::MetaTrader,
+        &ProviderKind::MetaTrader.manifest().recovery_hint,
         "MT5",
         true,
         None,
@@ -699,7 +700,13 @@ fn a_feed_that_never_connects_stalls_and_a_forced_stall_wins() {
     use quantick_sources::stall::FIRST_CONNECT_BUDGET_MS;
     let (link, _port) = link();
     let at = |link: &FeedState, transport, now| {
-        link.stall_at(ProviderKind::MetaTrader, "MT5", transport, None, now)
+        link.stall_at(
+            &ProviderKind::MetaTrader.manifest().recovery_hint,
+            "MT5",
+            transport,
+            None,
+            now,
+        )
     };
     assert!(at(&link, true, 1).is_none(), "just attached");
     assert!(at(&link, true, FIRST_CONNECT_BUDGET_MS).is_some());

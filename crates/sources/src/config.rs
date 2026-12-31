@@ -11,14 +11,17 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::error::SourceError;
+use crate::plugin::PluginManifest;
 
 mod broker;
 mod broker_symbols;
+mod built_in;
 
 pub use broker::{
     BrokerSettings, MAX_DEVIATION_POINTS, MetaTraderBrokerSettings, PluginVenueSettings, VenueGrant,
 };
 pub use broker_symbols::{MapRefusal, Mapped, SymbolMap};
+pub use built_in::CRYPTO_LOOK;
 
 /// Which backend streams a feed. This is the one place a config string is mapped
 /// to a code path; adding a provider means adding a variant here and a matching
@@ -41,34 +44,11 @@ pub enum ProviderKind {
 }
 
 impl ProviderKind {
-    /// Bound each campaign request by the transport's live-service behavior.
-    /// The local bridge serves one capped block per loop; Binance awaits
-    /// REST pages on its receive loop, so a campaign must not enlarge them.
+    /// What quantick knows of this provider. An installed plugin's feed
+    /// answers with its own manifest instead.
     #[must_use]
-    pub fn campaign_page_size(self, configured: usize) -> usize {
-        let ceiling = crate::history_reach::CAMPAIGN_PAGE_PRINTS;
-        match self {
-            Self::MetaTrader => ceiling,
-            Self::Binance | Self::BinanceFutures | Self::Hyperliquid | Self::Plugin => {
-                configured.clamp(1, ceiling)
-            }
-        }
-    }
-
-    /// Whether a session of this provider *may* carry the venue's deal
-    /// counter — the static half, narrowed at hello the way
-    /// [`capabilities`](Self::capabilities) is: a MetaTrader session on a
-    /// quoted CFD declares none. What a config validator asks before a
-    /// chart opens on `trades:N` or records; the interface still asks the
-    /// session.
-    #[must_use]
-    pub fn may_count_deals(self) -> bool {
-        match self {
-            ProviderKind::Binance | ProviderKind::BinanceFutures | ProviderKind::Hyperliquid => {
-                false
-            }
-            ProviderKind::MetaTrader | ProviderKind::Plugin => true,
-        }
+    pub fn manifest(self) -> &'static PluginManifest {
+        &built_in::MANIFESTS[self as usize]
     }
 
     /// Whether `symbol` follows this provider's symbol grammar. USD-M
@@ -93,20 +73,6 @@ impl ProviderKind {
         }
     }
 
-    /// Whether this provider actually streams data today. Future providers
-    /// land as config-visible placeholders first, labelled "(soon)" in the UI.
-    #[must_use]
-    pub fn is_implemented(self) -> bool {
-        matches!(
-            self,
-            ProviderKind::Binance
-                | ProviderKind::BinanceFutures
-                | ProviderKind::Hyperliquid
-                | ProviderKind::MetaTrader
-                | ProviderKind::Plugin
-        )
-    }
-
     /// What this provider's backend can do before a session says otherwise.
     ///
     /// The UI asks the capability, never the provider name: a feature gate
@@ -118,110 +84,17 @@ impl ProviderKind {
     /// `FeedHandle::capabilities` in the feed host).
     #[must_use]
     pub fn capabilities(self) -> FeedCapabilities {
-        match self {
-            ProviderKind::Binance | ProviderKind::BinanceFutures => FeedCapabilities {
-                transport: true,
-                book_capture: true,
-                history_paging: true,
-                history_boundary: None,
-                traded_volume: true,
-                deal_counter: false,
-                ohlcv_history: true,
-                ohlcv_generation: 0,
-                ohlcv_daily_generation: 0,
-                ohlcv_aggressor_split: true,
-                native_candle_intervals: true,
-                order_routing: false,
-            },
-            // `recentTrades` is a short recovery window, not a pageable
-            // historical API. Trades and the visible 20-level book are factual;
-            // older history is withheld rather than synthesized from candles.
-            //
-            // Candles are a different matter: served as candles they are the
-            // venue's own record, and `candleSnapshot` reaches back months.
-            // What stays forbidden is the inverse — inventing trades out of
-            // them to fill the tape.
-            ProviderKind::Hyperliquid => FeedCapabilities {
-                transport: true,
-                book_capture: true,
-                history_paging: false,
-                history_boundary: None,
-                traded_volume: true,
-                deal_counter: false,
-                ohlcv_history: true,
-                ohlcv_generation: 0,
-                ohlcv_daily_generation: 0,
-                ohlcv_aggressor_split: false,
-                native_candle_intervals: true,
-                order_routing: false,
-            },
-            // The bridge streams the terminal's Depth of Market. Whether a
-            // given session really has one (symbol, account, EA version) is
-            // runtime information the feed reports honestly; it is not
-            // something to assume either way from here.
-            //
-            // Candle history starts **false**, unlike the other two, because on
-            // MetaTrader it does not mean "this provider can serve candles" — it
-            // means "a block is in hand". Nothing can be fetched here: the
-            // bridge pushes when it pushes, and a consumer that asked while the
-            // optimistic answer stood would get an honest empty reply, cache it,
-            // and — seeing no rising edge afterwards — never ask again. The flag
-            // rises once, when the block actually arrives.
-            ProviderKind::MetaTrader => FeedCapabilities {
-                transport: true,
-                book_capture: true,
-                history_paging: false,
-                history_boundary: None,
-                traded_volume: true,
-                deal_counter: false,
-                ohlcv_history: false,
-                ohlcv_generation: 0,
-                ohlcv_daily_generation: 0,
-                ohlcv_aggressor_split: false,
-                native_candle_intervals: false,
-                order_routing: true,
-            },
-            // A plugin declares its true capabilities in `hello` and narrows
-            // them per symbol in `symbol_capabilities`; start conservatively
-            // with only transport enabled so no affordance is offered before
-            // the plugin says so.
-            ProviderKind::Plugin => FeedCapabilities {
-                transport: true,
-                ..FeedCapabilities::none()
-            },
-        }
+        self.manifest().starting_capabilities.into()
     }
+}
 
-    /// The one line to try when this provider has stopped delivering and the
-    /// feed itself has no more specific reason to give.
-    ///
-    /// Sibling of [`capabilities`](Self::capabilities) and answered the same
-    /// way: the interface asks the provider, never branches on its name. A
-    /// venue added later writes its own sentence here and every stall readout
-    /// in the application gets it, rather than a generic instruction that fits
-    /// none of them — the chains genuinely differ, and "check that the
-    /// terminal is running" is nonsense for a public WebSocket.
-    ///
-    /// One sentence, capitalized, ending in a full stop: it is shown on its own
-    /// under a headline, and also embedded after a clause (see
-    /// the feed host's `stall`).
-    #[must_use]
-    pub fn recovery_hint(self) -> &'static str {
-        match self {
-            ProviderKind::Binance | ProviderKind::BinanceFutures | ProviderKind::Hyperliquid => {
-                "Check this machine's internet connection, then reconnect, or pick another feed."
-            }
-            // The one provider whose data path runs through another
-            // application the trader can see and restart, which is why its
-            // hint names that application rather than the network.
-            ProviderKind::MetaTrader => {
-                "Check that MetaTrader 5 is running and the QuantickBridge chart is still attached."
-            }
-            ProviderKind::Plugin => {
-                "Check that the provider plugin is installed and configured, then reconnect."
-            }
-        }
-    }
+/// The prints one request of a history campaign asks for: the provider's own
+/// page ([`PluginManifest::history_page_size`]), else the configured one,
+/// within the campaign's ceiling.
+#[must_use]
+pub fn campaign_page_size(own: Option<usize>, configured: usize) -> usize {
+    own.unwrap_or(configured)
+        .clamp(1, crate::history_reach::CAMPAIGN_PAGE_PRINTS)
 }
 
 /// What a feed's backend can actually do, so UI affordances follow capability

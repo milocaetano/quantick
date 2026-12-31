@@ -12,7 +12,7 @@ const NO_MARKET_LEFT: &str = "Every market is switched off, so the feeds stay as
 fn is_off(registry: &PluginRegistry, feed: &FeedConfig) -> bool {
     let built_in = registry
         .built_in()
-        .any(|(one, on)| !on && one.provider == feed.provider);
+        .any(|(one, on)| !on && one == feed.provider);
     built_in || (feed.plugin_id.as_deref()).is_some_and(|id| !registry.is_on(id))
 }
 
@@ -25,11 +25,7 @@ impl AppConfig {
         registry: &PluginRegistry,
         declared: usize,
     ) -> (usize, Option<&'static str>) {
-        let off = |provider| {
-            registry
-                .built_in()
-                .any(|(one, on)| !on && one.provider == provider)
-        };
+        let off = |provider| registry.built_in().any(|(one, on)| !on && one == provider);
         let metatrader_off = off(ProviderKind::MetaTrader);
         self.broker.metatrader.enabled &= !metatrader_off;
         for (id, grant) in &mut self.broker.plugins {

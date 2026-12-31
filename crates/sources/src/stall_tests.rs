@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::ProviderKind;
 
 /// A healthy connected feed whose tape is current: the baseline every test
 /// below perturbs one field of.
@@ -9,7 +10,7 @@ fn healthy(notice: &FeedNotice) -> StallInput<'_> {
         connection: FeedConnectionState::Connected,
         tape_age_ms: Some(50),
         attached_ms: 0,
-        provider: ProviderKind::MetaTrader,
+        recovery_hint: &ProviderKind::MetaTrader.manifest().recovery_hint,
         provider_name: "MetaTrader 5 — B3",
         replaying: false,
     }
@@ -250,7 +251,10 @@ fn the_hook_shows_the_words_a_real_stall_writes() {
     };
     assert_eq!(
         assess(&connecting, FIRST_CONNECT_BUDGET_MS),
-        Some(ForcedStall::FirstConnect.stall(ProviderKind::MetaTrader, name))
+        Some(
+            ForcedStall::FirstConnect
+                .stall(&ProviderKind::MetaTrader.manifest().recovery_hint, name)
+        )
     );
 
     let reconnecting = StallInput {
@@ -259,7 +263,9 @@ fn the_hook_shows_the_words_a_real_stall_writes() {
     };
     assert_eq!(
         assess(&reconnecting, RECONNECT_BUDGET_MS),
-        Some(ForcedStall::Reconnect.stall(ProviderKind::MetaTrader, name))
+        Some(
+            ForcedStall::Reconnect.stall(&ProviderKind::MetaTrader.manifest().recovery_hint, name)
+        )
     );
 
     let silent = StallInput {
@@ -268,7 +274,7 @@ fn the_hook_shows_the_words_a_real_stall_writes() {
     };
     assert_eq!(
         assess(&silent, 0),
-        Some(ForcedStall::Silent.stall(ProviderKind::MetaTrader, name))
+        Some(ForcedStall::Silent.stall(&ProviderKind::MetaTrader.manifest().recovery_hint, name))
     );
 }
 

@@ -11,7 +11,7 @@
 
 use std::time::Instant;
 
-use quantick_sources::config::{FeedCapabilities, ProviderKind};
+use quantick_sources::config::FeedCapabilities;
 use quantick_sources::history_reach::ReachBounds;
 use quantick_sources::seams::TimelineSeams;
 use quantick_stores::config::AppConfig;
@@ -37,7 +37,7 @@ pub struct SessionRun {
 #[derive(Debug, Clone, Copy)]
 pub struct Judged {
     capabilities: FeedCapabilities,
-    provider: Option<ProviderKind>,
+    history_page: Option<usize>,
     reach_bounds: ReachBounds,
     now: Instant,
 }
@@ -55,7 +55,9 @@ impl Judged {
     ) -> Self {
         Self {
             capabilities,
-            provider: config.and_then(|config| config.provider_of(feed_id)),
+            history_page: config
+                .and_then(|config| config.feed(feed_id))
+                .and_then(|feed| feed.manifest().history_page_size),
             reach_bounds: config
                 .map(|config| config.history.reach_bounds())
                 .unwrap_or_default(),
@@ -184,7 +186,7 @@ fn dispatch<O: BusOwners>(
         tape: stack.flow.core().series.state.trades(),
         history_wait,
         outages: &|| seams.outages(),
-        provider: judged.provider,
+        history_page: judged.history_page,
         page_step: *history_step,
         reach_bounds: judged.reach_bounds,
     };

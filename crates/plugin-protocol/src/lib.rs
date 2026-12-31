@@ -148,6 +148,48 @@ pub struct PluginManifest {
     /// The screen's button on the drawer's strip, by name; else `chip` is.
     #[serde(default)]
     pub icon: String,
+    /// The one line to try when the feed stops delivering: one sentence,
+    /// capitalized, ending in a full stop.
+    #[serde(default = "plugin_recovery_hint")]
+    pub recovery_hint: String,
+    /// The shipped bubble look its markets open on; none, the presets file's.
+    #[serde(default)]
+    pub opening_look: Option<String>,
+    /// Prints one page of a long history reach asks for; none, the
+    /// configured page.
+    #[serde(default)]
+    pub history_page_size: Option<usize>,
+    /// Whether a session may carry the venue's deal counter.
+    #[serde(default = "yes")]
+    pub may_count_deals: bool,
+    /// What the feed can do before `hello` says otherwise; transport is implied.
+    #[serde(default)]
+    pub starting_capabilities: PluginCapabilitiesWire,
+    /// The feeds it offers; none listed, one with the plugin's id and
+    /// `default_symbols`.
+    #[serde(default)]
+    pub feeds: Vec<PluginFeed>,
+}
+
+/// One feed a plugin offers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginFeed {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub symbols: Vec<String>,
+}
+
+/// [`PluginManifest::recovery_hint`] of a manifest that gives none.
+pub const PLUGIN_RECOVERY_HINT: &str =
+    "Check that the provider plugin is installed and configured, then reconnect.";
+
+fn plugin_recovery_hint() -> String {
+    PLUGIN_RECOVERY_HINT.to_owned()
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Validate a plugin identifier: non-empty lowercase kebab-case (`a-z`, `0-9`,
@@ -198,6 +240,19 @@ impl PluginManifest {
     #[must_use]
     pub fn is_scripts(&self) -> bool {
         self.capabilities.contains(&PluginCapabilityKind::Scripts)
+    }
+
+    /// The feeds it offers: [`Self::feeds`], else the one it is itself.
+    #[must_use]
+    pub fn offered_feeds(&self) -> Vec<PluginFeed> {
+        if !self.feeds.is_empty() {
+            return self.feeds.clone();
+        }
+        vec![PluginFeed {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            symbols: self.default_symbols.clone(),
+        }]
     }
 
     /// Validate all manifest invariants before registering or launching a plugin.
@@ -263,9 +318,20 @@ impl PluginManifest {
                 self.id
             )));
         }
+        for feed in &self.feeds {
+            validate_plugin_id(&feed.id)?;
+            if feed.name.trim().is_empty() {
+                return Err(ProtocolError::new(format!(
+                    "plugin '{}' lists a feed with an empty name",
+                    self.id
+                )));
+            }
+        }
+        let offered = self.feeds.iter().flat_map(|feed| &feed.symbols);
         for (what, names) in [
-            ("default symbol", &self.default_symbols),
-            ("asset family", &self.asset_families),
+            ("default symbol", self.default_symbols.iter().collect()),
+            ("feed symbol", offered.collect::<Vec<_>>()),
+            ("asset family", self.asset_families.iter().collect()),
         ] {
             for name in names {
                 if name.trim().is_empty() {

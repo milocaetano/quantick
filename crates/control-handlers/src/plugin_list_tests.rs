@@ -22,7 +22,9 @@ fn each_built_in_plugin_and_provider_is_listed_with_its_doors_and_calls() {
         .iter()
         .filter_map(|one| one["id"].as_str())
         .collect();
-    let providers = BUILT_IN_PROVIDERS.iter().map(|one| one.id);
+    let providers = BUILT_IN_PROVIDERS
+        .iter()
+        .map(|one| one.manifest().id.as_str());
     let built_in: Vec<&str> = (PLUGINS.iter().map(|plugin| plugin.id))
         .chain(providers)
         .collect();

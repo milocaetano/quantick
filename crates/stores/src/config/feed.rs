@@ -1,7 +1,9 @@
 //! One feed as the config declares it: idle timeout and per-symbol bubble assets.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
+use quantick_sources::plugin::PluginManifest;
 use serde::Deserialize;
 
 use super::{AssetIcon, AssetMode, CostSetup, DeclaredLayout, ProviderKind, WidgetSetup, declared};
@@ -107,12 +109,10 @@ pub struct FeedConfig {
     /// answers. Never a key of the file: a declaration fills it.
     #[serde(skip)]
     pub shipped_symbols: Vec<String>,
-    /// Venue chip from an installed plugin's manifest, overriding the `'P'` fallback.
+    /// The manifest of the installed plugin that offers this feed. Never a key
+    /// of the file.
     #[serde(skip)]
-    pub plugin_chip: Option<char>,
-    /// Whether an installed plugin declares itself bridged, overriding the default `true`.
-    #[serde(skip)]
-    pub plugin_bridged: Option<bool>,
+    pub installed: Option<Arc<PluginManifest>>,
 }
 
 impl<'de> Deserialize<'de> for FeedConfig {
@@ -191,9 +191,15 @@ impl FeedConfig {
             sync: quantick_sources::sync::SyncLimits::default(),
             idle_timeout_secs: default_idle_timeout_secs(),
             shipped_symbols: symbols.iter().map(|symbol| (*symbol).to_owned()).collect(),
-            plugin_chip: None,
-            plugin_bridged: None,
+            installed: None,
         }
+    }
+
+    /// What quantick knows of this feed's provider: the installed plugin's
+    /// manifest, else what [`ProviderKind::manifest`] says of the kind.
+    #[must_use]
+    pub fn manifest(&self) -> &PluginManifest {
+        (self.installed.as_deref()).unwrap_or_else(|| self.provider.manifest())
     }
 
     /// Whether the config itself lists `symbol`: it stays, whatever the

@@ -185,18 +185,10 @@ impl AppConfig {
             .map(|(other, feed)| split(&other, &feed.id))
     }
 
-    /// The letter a venue's markets wear (B, H, 5, or a plugin's manifest chip / P).
+    /// The letter a venue's markets wear: its manifest's chip.
     #[must_use]
     pub fn venue_chip(&self, feed_id: &str) -> char {
-        match self.feed(feed_id) {
-            Some(feed) => match feed.provider {
-                ProviderKind::Binance | ProviderKind::BinanceFutures => 'B',
-                ProviderKind::Hyperliquid => 'H',
-                ProviderKind::MetaTrader => '5',
-                ProviderKind::Plugin => feed.plugin_chip.unwrap_or('P'),
-            },
-            None => '?',
-        }
+        self.feed(feed_id).map_or('?', |feed| feed.manifest().chip)
     }
 
     /// The venues and markets "Open a market" lists, in config order.
@@ -209,19 +201,11 @@ impl AppConfig {
                 feed_id: feed.id.clone(),
                 name: feed.name.clone(),
                 chip: self.venue_chip(&feed.id),
-                kind: if feed.provider.is_implemented() {
-                    VenueKind::Live
-                } else {
-                    VenueKind::ComingSoon
-                },
+                kind: VenueKind::Live,
                 // Only what the feed declares: a market with no bar of its own
                 // takes the active tab's, as `adopt_tab` decides.
                 bar: (self.startup_spec_for(&feed.id)).map(|spec| spec.to_config_string()),
-                bridged: match feed.provider {
-                    ProviderKind::MetaTrader => true,
-                    ProviderKind::Plugin => feed.plugin_bridged.unwrap_or(true),
-                    _ => false,
-                },
+                bridged: feed.manifest().bridged,
             })
             .collect();
         let markets = self

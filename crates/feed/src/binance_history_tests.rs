@@ -306,7 +306,7 @@ impl Host {
             connection: FeedConnectionState::Connected,
             tape_age_ms: Some(SILENT_BUDGET_MS),
             attached_ms: 0,
-            provider: self.provider,
+            recovery_hint: &self.provider.manifest().recovery_hint,
             provider_name: "Binance",
             replaying: false,
         };

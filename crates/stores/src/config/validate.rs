@@ -93,7 +93,7 @@ impl AppConfig {
             }
             // Only an installed plugin's feed may wait for its first symbol: a
             // manifest must not fail the checks of every other feed.
-            if feed.symbols.is_empty() && feed.plugin_chip.is_none() {
+            if feed.symbols.is_empty() && feed.installed.is_none() {
                 return Err(StoreError::invalid(format!(
                     "feed '{}' lists no symbols",
                     feed.id
@@ -186,7 +186,7 @@ impl AppConfig {
                         ))
                     })?;
                 // A deal bar needs a deal counter only some providers carry.
-                if spec.kind().needs_deal_counter() && !feed.provider.may_count_deals() {
+                if spec.kind().needs_deal_counter() && !feed.manifest().may_count_deals {
                     return Err(StoreError::invalid(format!(
                         "feed '{}' opens on '{bars}', but trades bars need a deal counter and \
                          only MetaTrader feeds carry one",
@@ -194,7 +194,7 @@ impl AppConfig {
                     )));
                 }
             }
-            if feed.record_deals && !feed.provider.may_count_deals() {
+            if feed.record_deals && !feed.manifest().may_count_deals {
                 return Err(StoreError::invalid(format!(
                     "feed '{}' sets record_deals, but only MetaTrader feeds carry a deal \
                      counter to record",

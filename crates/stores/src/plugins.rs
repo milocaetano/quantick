@@ -15,6 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use quantick_sources::config::ProviderKind;
 use quantick_sources::plugin::{PluginManifest, validate_plugin_id};
 use serde::{Deserialize, Serialize};
 
@@ -255,7 +256,7 @@ impl PluginRegistry {
     ) -> Result<(), StoreError> {
         validate_plugin_id(plugin_id)?;
         let manifest_path = plugins_root.join(plugin_id).join(PLUGIN_MANIFEST_FILE);
-        let built_in = BUILT_IN_PROVIDERS.iter().any(|one| one.id == plugin_id);
+        let built_in = (BUILT_IN_PROVIDERS.iter()).any(|one| one.manifest().id == plugin_id);
         if !built_in && !manifest_path.is_file() {
             return Err(StoreError::invalid(format!(
                 "plugin '{plugin_id}' is not installed"
@@ -322,10 +323,10 @@ impl PluginRegistry {
 
     /// The built-in providers, each with whether it is on. An installed plugin
     /// of the same id is listed in its place.
-    pub fn built_in(&self) -> impl Iterator<Item = (&'static BuiltInProvider, bool)> {
+    pub fn built_in(&self) -> impl Iterator<Item = (ProviderKind, bool)> {
         let all = BUILT_IN_PROVIDERS.iter();
-        let shown = all.filter(|one| self.get(one.id).is_none());
-        shown.map(|one| (one, self.is_on(one.id)))
+        let shown = all.filter(|one| self.get(&one.manifest().id).is_none());
+        shown.map(|&one| (one, self.is_on(&one.manifest().id)))
     }
 
     /// Log every problem of [`Self::diagnostics`] and keep it, with `also`,
@@ -418,9 +419,16 @@ impl PluginRegistry {
     }
 }
 
-mod built_in;
 mod swap;
-pub use built_in::{BUILT_IN_PROVIDERS, BuiltInProvider};
+
+/// The providers built into quantick. Each is listed and switched off like an
+/// installed plugin, under its manifest's id.
+pub static BUILT_IN_PROVIDERS: [ProviderKind; 4] = [
+    ProviderKind::Binance,
+    ProviderKind::BinanceFutures,
+    ProviderKind::Hyperliquid,
+    ProviderKind::MetaTrader,
+];
 
 /// The plugin folder a problem at `path` is about.
 fn folder_of(path: &Path) -> &Path {

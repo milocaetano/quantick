@@ -80,6 +80,13 @@ asset_families = []
 - `default_symbols`: Default symbols offered when adding a feed for this plugin
   (each entry non-empty, no leading or trailing whitespace). With none, the
   feed starts empty until the trader adds a symbol.
+- Optional facts (a Quantick that predates them ignores them):
+  - `recovery_hint`: one sentence shown when the feed stops delivering.
+  - `opening_look`: shipped bubble look its markets open on.
+  - `history_page_size`: prints per page of a long history reach (default: the configured page).
+  - `may_count_deals`: `false` if no session ever counts deals (default `true`).
+  - `[starting_capabilities]`: the `hello` capability flags to hold before `hello` (default all `false`).
+  - `[[feeds]]`: `id`, `name`, `symbols`, one per feed offered (default: one feed with the plugin's `id` and `default_symbols`).
 - `asset_families`: Optional families of dated contracts that are one market,
   as `"PREFIX*"` (defaults to `[]`, each symbol its own market). Symbols of one
   family share drawings and one daily loss limit; an execution plugin may trade

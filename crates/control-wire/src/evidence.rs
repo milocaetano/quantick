@@ -47,7 +47,7 @@ use quantick_control_host::journal::{EventJournal, EventPage};
 use quantick_control_host::projection::{SerializedSnapshotCapture, SnapshotCapture};
 use quantick_control_host::system::SystemSnapshot;
 use quantick_stores::config::{
-    AppConfig, DeclaredLayout, FeedConfig, Mt5SideSource, ProviderKind, split_host_port,
+    AppConfig, DeclaredLayout, FeedConfig, Mt5SideSource, split_host_port,
 };
 
 use std::collections::BTreeSet;
@@ -991,7 +991,7 @@ pub fn redact_feed(feed: &FeedConfig, gaps: &mut Vec<EvidenceGap>) -> EvidenceFe
     EvidenceFeedConfiguration {
         id: feed.id.clone(),
         name: feed.name.clone(),
-        provider: provider_id(feed.provider).to_owned(),
+        provider: feed.provider.manifest().id.clone(),
         symbol_count: feed.symbols.len(),
         symbols,
         default_layout: feed.default_layout.and_then(layout_id),
@@ -1022,23 +1022,8 @@ pub fn split_listen_addr(addr: &str) -> (Option<u16>, bool) {
     (Some(port), loopback)
 }
 
-/// The configuration file's own name for a provider.
-///
-/// An exhaustive match rather than a lookup table: adding a provider becomes a
-/// compile error here, which is the only way a second list stays in step with
-/// the first one. The names are the ones the TOML uses.
-pub const fn provider_id(provider: ProviderKind) -> &'static str {
-    match provider {
-        ProviderKind::Binance => "binance",
-        ProviderKind::BinanceFutures => "binance-futures",
-        ProviderKind::Hyperliquid => "hyperliquid",
-        ProviderKind::MetaTrader => "metatrader",
-        ProviderKind::Plugin => "plugin",
-    }
-}
-
-/// The configuration file's own name for a side-source policy, exhaustively
-/// matched for the same reason as [`provider_id`].
+/// The configuration file's own name for a side-source policy,
+/// matched exhaustively: a new policy must be named here.
 pub const fn side_source_id(source: Mt5SideSource) -> &'static str {
     match source {
         Mt5SideSource::TickRule => "tick_rule",

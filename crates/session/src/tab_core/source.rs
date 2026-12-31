@@ -198,7 +198,7 @@ fn switch<O: SourceOwners>(
     };
     // The recorder follows the feed, not the toggle; logged here, started by
     // the window's one book-capture decision below.
-    let resume_book_capture = feed.provider.capabilities().book_capture;
+    let resume_book_capture = feed.manifest().starting_capabilities.book_capture;
     tracing::info!(
         target: "quantick::app",
         schema_version = 1_u8,

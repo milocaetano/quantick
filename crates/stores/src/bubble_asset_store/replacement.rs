@@ -20,7 +20,7 @@ pub(super) fn replacement(
     let asset = config.asset_saved_under(key);
     let declared = asset.preset.as_deref().and_then(|name| shipped().get(name));
     let look = declared
-        .or_else(|| shipped().get(venue_look(config.provider_saved_under(key))))
+        .or_else(|| shipped().get(venue_look(config.manifest_saved_under(key))))
         .cloned()
         .unwrap_or_else(opening_look);
     let spheres = look.tick_bubbles;

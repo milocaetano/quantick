@@ -11,6 +11,7 @@ use quantick_engine::bar_registry::definitions::TICK;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::Deserialize;
 
@@ -327,7 +328,7 @@ impl AppConfig {
         let asset = match tab_feed {
             Some(feed)
                 if offers(feed)
-                    && (feed.provider != ProviderKind::Plugin
+                    && (feed.plugin_id.is_none()
                         || feed.declared_asset(symbol).is_some()
                         || feed.bubble_preset.is_some()) =>
             {
@@ -531,26 +532,23 @@ impl AppConfig {
                     feed.asset_families.clone_from(&manifest.asset_families);
                 }
             }
-            if let Some(existing) = self.feeds.iter_mut().find(|feed| feed.id == manifest.id) {
-                if existing.provider == ProviderKind::Plugin {
-                    existing.plugin_chip.get_or_insert(manifest.chip);
-                    existing.plugin_bridged.get_or_insert(manifest.bridged);
+            let facts = Arc::new(manifest.clone());
+            for offered in manifest.offered_feeds() {
+                if let Some(existing) = self.feeds.iter_mut().find(|feed| feed.id == offered.id) {
+                    if existing.plugin_id.is_some() {
+                        existing.installed.get_or_insert_with(|| Arc::clone(&facts));
+                    }
+                    continue;
                 }
-                continue;
+                let symbols: Vec<&str> = offered.symbols.iter().map(String::as_str).collect();
+                let mut feed =
+                    FeedConfig::new(&offered.id, &offered.name, ProviderKind::Plugin, &symbols);
+                feed.short_name = Some(manifest.short_name.clone());
+                feed.plugin_id = Some(manifest.id.clone());
+                feed.installed = Some(Arc::clone(&facts));
+                feed.asset_families.clone_from(&manifest.asset_families);
+                self.feeds.push(feed);
             }
-            let symbols: Vec<&str> = manifest
-                .default_symbols
-                .iter()
-                .map(String::as_str)
-                .collect();
-            let mut feed =
-                FeedConfig::new(&manifest.id, &manifest.name, ProviderKind::Plugin, &symbols);
-            feed.short_name = Some(manifest.short_name.clone());
-            feed.plugin_id = Some(manifest.id.clone());
-            feed.plugin_chip = Some(manifest.chip);
-            feed.plugin_bridged = Some(manifest.bridged);
-            feed.asset_families.clone_from(&manifest.asset_families);
-            self.feeds.push(feed);
         }
     }
 
@@ -663,16 +661,12 @@ impl AppConfig {
     /// when the venue reports true sides. Shown verbatim on the status bar.
     #[must_use]
     pub fn side_note(&self, id: &str) -> Option<&'static str> {
-        match self.provider_of(id)? {
-            ProviderKind::Binance
-            | ProviderKind::BinanceFutures
-            | ProviderKind::Hyperliquid
-            | ProviderKind::Plugin => None,
-            ProviderKind::MetaTrader => Some(match self.metatrader.side_source {
+        (self.provider_of(id)? == ProviderKind::MetaTrader).then(|| {
+            match self.metatrader.side_source {
                 Mt5SideSource::TickRule => "side: inferred (tick rule)",
                 Mt5SideSource::Flags => "side: broker flags",
-            }),
-        }
+            }
+        })
     }
 }
 
@@ -687,3 +681,7 @@ mod sync_limits_tests;
 #[cfg(test)]
 #[path = "config_tests.rs"]
 mod config_tests;
+
+#[cfg(test)]
+#[path = "config/provider_facts_tests.rs"]
+mod provider_facts_tests;

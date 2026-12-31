@@ -22,7 +22,7 @@ use crate::{
     DEFAULT_BACKFILL_TARGET, FeedCommand, FeedHandle, fixed_capabilities, initial_backfill_target,
     unsplit_latency,
 };
-use quantick_sources::config::ProviderKind;
+use quantick_sources::config::{FeedCapabilities, ProviderKind};
 use quantick_sources::feed_event::FeedNotice;
 use quantick_sources::seams::ResumeSeam;
 
@@ -107,7 +107,8 @@ pub fn spawn(
     let (events_tx, events) = mpsc::channel(2048);
     let (book_tx, book_events) = mpsc::channel(quantick_feed_plugin::BOOK_EVENT_CHANNEL_CAPACITY);
     let (notices_tx, notices) = mpsc::channel(32);
-    let (caps_tx, capabilities) = watch::channel(ProviderKind::Plugin.capabilities());
+    let (caps_tx, capabilities) =
+        watch::channel(FeedCapabilities::from(manifest.starting_capabilities));
     let (commands, commands_rx) = mpsc::channel(64);
 
     let _ = notices_tx.try_send(FeedNotice::working(format!(
@@ -275,7 +276,7 @@ async fn bridge_subscription(
     events_tx: mpsc::Sender<FeedEvent>,
     book_tx: mpsc::Sender<quantick_orderbook::DepthEvent>,
     notices_tx: mpsc::Sender<FeedNotice>,
-    caps_tx: watch::Sender<quantick_sources::config::FeedCapabilities>,
+    caps_tx: watch::Sender<FeedCapabilities>,
     mut commands_rx: mpsc::Receiver<FeedCommand>,
 ) {
     caps_tx.send_replace(*sub.capabilities.borrow());

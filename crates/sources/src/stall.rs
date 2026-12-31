@@ -24,7 +24,6 @@
 //! is waiting, and in the status bar, which is where a full chart's trouble has
 //! always been reported.
 
-use crate::config::ProviderKind;
 use crate::feed_event::{FeedConnectionState, FeedNotice};
 use crate::recovery::{Recovery, Stall};
 
@@ -72,8 +71,10 @@ pub struct StallInput<'a> {
     pub tape_age_ms: Option<i64>,
     /// Wall clock when this feed session was attached.
     pub attached_ms: i64,
-    /// Which provider is behind it — for the one line that differs per venue.
-    pub provider: ProviderKind,
+    /// The provider's line to try ([`PluginManifest::recovery_hint`]).
+    ///
+    /// [`PluginManifest::recovery_hint`]: crate::plugin::PluginManifest::recovery_hint
+    pub recovery_hint: &'a str,
     /// What the status bar calls this feed, e.g. `MetaTrader 5 — B3`.
     pub provider_name: &'a str,
     /// A recorded session is playing. There is no transport to recover.
@@ -99,16 +100,16 @@ pub fn assess(input: &StallInput<'_>, now_ms: i64) -> Option<Stall> {
     if matches!(input.notice, FeedNotice::Attention { .. }) {
         return None;
     }
-    let provider = input.provider;
+    let hint = input.recovery_hint;
     let name = input.provider_name;
     match input.connection {
         FeedConnectionState::Connecting => {
             let waited = now_ms.saturating_sub(input.attached_ms);
-            (waited >= FIRST_CONNECT_BUDGET_MS).then(|| never_connected(provider, name, waited))
+            (waited >= FIRST_CONNECT_BUDGET_MS).then(|| never_connected(hint, name, waited))
         }
         FeedConnectionState::Reconnecting => {
             let waited = now_ms.saturating_sub(input.connection_since_ms);
-            (waited >= RECONNECT_BUDGET_MS).then(|| never_came_back(provider, name, waited))
+            (waited >= RECONNECT_BUDGET_MS).then(|| never_came_back(hint, name, waited))
         }
         // Connected and quiet. Reload spawns the feed the same way and also
         // erases the recorded L2, so Reconnect goes first.
@@ -128,17 +129,17 @@ pub fn assess(input: &StallInput<'_>, now_ms: i64) -> Option<Stall> {
             let silent = input
                 .tape_age_ms
                 .unwrap_or_else(|| now_ms.saturating_sub(input.connection_since_ms));
-            (silent >= SILENT_BUDGET_MS).then(|| gone_quiet(provider, name, silent))
+            (silent >= SILENT_BUDGET_MS).then(|| gone_quiet(hint, name, silent))
         }
     }
 }
 
 /// A first connection that never landed.
 #[must_use]
-fn never_connected(provider: ProviderKind, name: &str, waited_ms: i64) -> Stall {
+fn never_connected(hint: &str, name: &str, waited_ms: i64) -> Stall {
     Stall {
         headline: format!("{name} has not connected in {}", spoken_ms(waited_ms)),
-        next_step: provider.recovery_hint().to_owned(),
+        next_step: hint.to_owned(),
         primary: Recovery::Reconnect,
         needs_attention: true,
     }
@@ -146,13 +147,13 @@ fn never_connected(provider: ProviderKind, name: &str, waited_ms: i64) -> Stall 
 
 /// A transport that worked, dropped, and has not come back.
 #[must_use]
-fn never_came_back(provider: ProviderKind, name: &str, waited_ms: i64) -> Stall {
+fn never_came_back(hint: &str, name: &str, waited_ms: i64) -> Stall {
     Stall {
         headline: format!(
             "{name} dropped and has not come back in {}",
             spoken_ms(waited_ms)
         ),
-        next_step: provider.recovery_hint().to_owned(),
+        next_step: hint.to_owned(),
         primary: Recovery::Reconnect,
         needs_attention: true,
     }
@@ -160,13 +161,10 @@ fn never_came_back(provider: ProviderKind, name: &str, waited_ms: i64) -> Stall 
 
 /// A socket that stayed open while whatever is behind it stopped sending.
 #[must_use]
-fn gone_quiet(provider: ProviderKind, name: &str, silent_ms: i64) -> Stall {
+fn gone_quiet(hint: &str, name: &str, silent_ms: i64) -> Stall {
     Stall {
         headline: format!("{name} has sent nothing for {}", spoken_ms(silent_ms)),
-        next_step: format!(
-            "If the market is open, {}",
-            lower_first(provider.recovery_hint())
-        ),
+        next_step: format!("If the market is open, {}", lower_first(hint)),
         primary: Recovery::Reconnect,
         // Silence alone is not a verdict: the exchange closes every night and
         // this branch fires two minutes later. The controls appear; the alarm
@@ -200,11 +198,13 @@ impl ForcedStall {
     /// The stall this shape stands for, with each budget's own duration so the
     /// wording is the one the trader would really be reading.
     #[must_use]
-    pub fn stall(self, provider: ProviderKind, provider_name: &str) -> Stall {
+    pub fn stall(self, recovery_hint: &str, provider_name: &str) -> Stall {
         match self {
-            Self::FirstConnect => never_connected(provider, provider_name, FIRST_CONNECT_BUDGET_MS),
-            Self::Reconnect => never_came_back(provider, provider_name, RECONNECT_BUDGET_MS),
-            Self::Silent => gone_quiet(provider, provider_name, SILENT_BUDGET_MS),
+            Self::FirstConnect => {
+                never_connected(recovery_hint, provider_name, FIRST_CONNECT_BUDGET_MS)
+            }
+            Self::Reconnect => never_came_back(recovery_hint, provider_name, RECONNECT_BUDGET_MS),
+            Self::Silent => gone_quiet(recovery_hint, provider_name, SILENT_BUDGET_MS),
         }
     }
 }

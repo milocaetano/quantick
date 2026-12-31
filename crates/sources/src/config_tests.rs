@@ -1,11 +1,23 @@
 #[test]
 fn campaign_sizes_respect_the_transports_live_receive_loop() {
-    use super::ProviderKind;
-    assert_eq!(ProviderKind::MetaTrader.campaign_page_size(2000), 100_000);
-    assert_eq!(ProviderKind::Binance.campaign_page_size(2000), 2000);
-    assert_eq!(ProviderKind::Binance.campaign_page_size(0), 1);
+    use super::{ProviderKind, campaign_page_size};
     assert_eq!(
-        ProviderKind::Binance.campaign_page_size(usize::MAX),
+        campaign_page_size(ProviderKind::MetaTrader.manifest().history_page_size, 2000),
+        100_000
+    );
+    assert_eq!(
+        campaign_page_size(ProviderKind::Binance.manifest().history_page_size, 2000),
+        2000
+    );
+    assert_eq!(
+        campaign_page_size(ProviderKind::Binance.manifest().history_page_size, 0),
+        1
+    );
+    assert_eq!(
+        campaign_page_size(
+            ProviderKind::Binance.manifest().history_page_size,
+            usize::MAX
+        ),
         100_000
     );
 }
