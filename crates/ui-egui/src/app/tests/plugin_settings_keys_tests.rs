@@ -139,8 +139,8 @@ fn an_agent_neither_opens_nor_closes_over_unsaved_edits() {
     open.key(egui::Key::Num7, egui::Modifiers::NONE, Some("7777"));
     grant_annotate_for_test(open.h.state_mut(), "all-reads,cockpit,cockpit.layout");
     let directory = gateway_on(&mut open.h, "plugin-settings-agent");
-    let client = discover_in(&directory, &cockpit_test_options());
-    let mut client = client.expect("the agent connects");
+    let found = discover_in(&directory, &cockpit_test_options()).expect("discovery");
+    let mut client = found.select(None).expect("the agent connects");
     for (at, (call, input)) in [
         ("plugin.settings.form", json!({ "close": true })),
         ("plugin.settings.form", json!({ "plugin": "another" })),
