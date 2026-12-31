@@ -11,8 +11,9 @@ fn the_secret_field_counts_as_a_text_field() {
     let id = egui::Id::unique("secret");
     let mut text = SecretText::default();
     ctx.memory_mut(|memory| memory.request_focus(id));
-    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+    let mut pass = ctx.run_ui(egui::RawInput::default(), |ui| {
         secret_field(ui, id, &mut text, "Password");
     });
+    pass.textures_delta.clear();
     assert!(egui::TextEdit::load_state(&ctx, id).is_some());
 }
