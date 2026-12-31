@@ -228,6 +228,63 @@ fn a_flatten_goes_out_once_by_the_ticket_for_all_of_it() {
     assert_eq!(venue.entry_block(), None);
 }
 
+#[test]
+fn a_refused_flatten_of_an_unread_position_is_said_and_can_be_pressed_again() {
+    let (mut venue, bridge, _) = read(&long());
+    push(&mut venue, &bridge, &unknown());
+    venue.flatten();
+    let close = only(&bridge.take_sent(), "close");
+    let id = close["id"].as_str().unwrap();
+    bridge.push(&reply(id, 10018, "Market closed", 0));
+    let events = venue.poll();
+    let said = events
+        .iter()
+        .any(|event| matches!(event, VenueEvent::Rejected(_)));
+    assert!(said, "{events:?}");
+    push(&mut venue, &bridge, &unknown());
+    assert!(venue.position_unknown());
+    venue.flatten();
+    assert_eq!(closes(&bridge).len(), 1, "the second press goes");
+}
+
+/// The flatten asks for more than is open: filling in part, it is still the
+/// one close, and nothing is sized beside it.
+#[test]
+fn a_flatten_that_fills_in_part_is_still_one_close() {
+    let (mut venue, bridge, _) = read(&long());
+    push(&mut venue, &bridge, &unknown());
+    venue.flatten();
+    accept(&bridge, &only(&bridge.take_sent(), "close"), 900);
+    let part = deal(50, 900, 77, "sell", "out", "expert", 1, 125_100);
+    push(&mut venue, &bridge, &unknown().deal(part.clone()));
+    assert!(closes(&bridge).is_empty());
+    let gone = Snapshot::new()
+        .deal(part)
+        .deal(deal(51, 900, 77, "sell", "out", "expert", 1, 125_100))
+        .closed(900, "filled");
+    push(&mut venue, &bridge, &gone);
+    for _ in 0..3 {
+        push(&mut venue, &bridge, &Snapshot::new());
+    }
+    assert!(closes(&bridge).is_empty());
+    assert!(venue.is_idle());
+    assert_eq!(venue.entry_block(), None);
+}
+
+/// Changed by hand while the line did not read: what reads is what is sized.
+#[test]
+fn a_position_changed_while_unread_is_sized_by_the_line_that_reads() {
+    let (mut venue, bridge, _) = read(&long());
+    push(&mut venue, &bridge, &unknown());
+    let changed = Snapshot::new()
+        .position(position(77, "buy", 1, 125_000, MAGIC))
+        .deal(deal(60, 600, 77, "sell", "out", "client", 1, 125_100));
+    push(&mut venue, &bridge, &changed);
+    assert_eq!(venue.position().expect("reads").quantity, dec(1));
+    venue.flatten();
+    assert_eq!(only(&bridge.take_sent(), "close")["volume"], "1");
+}
+
 /// The bridge names how an order ended only on the connection it was sent on.
 #[test]
 fn a_filled_flatten_is_done_without_the_word_on_its_order() {

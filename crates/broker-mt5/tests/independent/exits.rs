@@ -595,3 +595,62 @@ fn a_flatten_after_two_fills_that_cancel_out_in_one_read_is_not_silent() {
     desk.settle();
     assert!(said || desk.flat().is_ok(), "{:?}", desk.flat());
 }
+
+/// The kill switch beside an order on its way, listed or in doubt, with the
+/// link dropping: it ends flat, and cleared, the account trades again.
+#[test]
+fn a_kill_switch_ends_flat_beside_an_order_on_its_way_across_a_dropped_link() {
+    let mut wrong = Vec::new();
+    for beside in ["limit", "listed", "lost", "late"] {
+        for (flatten_first, same_bridge) in
+            [(false, true), (false, false), (true, true), (true, false)]
+        {
+            let mut desk = Desk::commented(2);
+            match beside {
+                "limit" => desk.limit(1),
+                "listed" => desk.order(-4),
+                _ => {
+                    let late = (beside == "late").then_some(20_000);
+                    desk.exchange.answers.push_back(Answer::Timeout(late));
+                    desk.order(-4);
+                }
+            }
+            desk.pump(100);
+            if flatten_first {
+                desk.exit(Exit::Flatten);
+            }
+            let events = desk.venue.halt();
+            desk.said.extend(events);
+            desk.drop_link(true, false, same_bridge);
+            for _ in 0..3 {
+                desk.settle();
+            }
+            let case = format!("{beside}, flatten {flatten_first}, same {same_bridge}");
+            let (net, shown) = (desk.exchange.net, desk.shown());
+            if (net, shown) != (0, 0) || desk.forgotten_orders() > 0 {
+                wrong.push(format!(
+                    "{case}: holds {net}, shown {shown}: {}",
+                    desk.log()
+                ));
+                continue;
+            }
+            let events = desk.venue.resume();
+            desk.said.extend(events);
+            desk.settle();
+            if desk.doubts() > 0 && desk.ack().is_err() {
+                wrong.push(format!("{case}: no acknowledgement"));
+                continue;
+            }
+            desk.order(1);
+            desk.settle();
+            if (desk.exchange.net, desk.shown()) != (1, 1) {
+                let why = desk.venue.entry_block();
+                wrong.push(format!(
+                    "{case}: cleared, no entry: {why:?}, {}",
+                    desk.log()
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}

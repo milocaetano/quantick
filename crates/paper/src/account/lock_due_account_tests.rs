@@ -57,6 +57,59 @@ fn a_close_due_on_one_account_is_not_sent_on_another_and_waits_for_its_own() {
     }
 }
 
+/// The account is back and its terminal lists nothing for a while, no order
+/// either: the close waits for the position, after a visit elsewhere too.
+#[test]
+fn a_close_due_is_not_lost_while_the_account_back_lists_nothing() {
+    for (hidden, visit) in [(1, false), (9, false), (3, true)] {
+        let case = format!("{hidden} s, visit {visit}");
+        let dir = ScratchDir::new("account-lock-due-nothing-listed");
+        let (mut account, _lock, script) = fired_in_an_outage(&dir);
+        {
+            let mut script = script.borrow_mut();
+            (script.link, script.silent) = (None, false);
+            if visit {
+                script.login = Some(7);
+            }
+        }
+        if visit {
+            for at in 1..5 {
+                let _ = second(&mut account, at);
+            }
+        }
+        script.borrow_mut().hide_position(true);
+        script.borrow_mut().login = Some(51_234_567);
+        for at in 10..10 + hidden {
+            let said = second(&mut account, at);
+            let closed = said.iter().any(|said| said.title.contains("is closed"));
+            assert!(!closed, "{case}: {said:?}");
+        }
+        assert_eq!(script.borrow().flattens, 0, "{case}");
+        script.borrow_mut().hide_position(false);
+        for at in 30..50 {
+            let _ = second(&mut account, at);
+        }
+        assert_eq!(script.borrow().flattens, 1, "{case}");
+    }
+}
+
+/// The due close belongs to the other account: his own Flatten is not held.
+#[test]
+fn a_flatten_goes_out_on_the_account_shown_while_a_close_is_due_elsewhere() {
+    let dir = ScratchDir::new("account-lock-due-flatten-elsewhere");
+    let (mut account, _lock, script) = fired_in_an_outage(&dir);
+    {
+        let mut script = script.borrow_mut();
+        (script.link, script.silent, script.login) = (None, false, Some(7));
+    }
+    for at in 1..5 {
+        let _ = second(&mut account, at);
+    }
+    assert_eq!(script.borrow().flattens, 0);
+    let _ = account.flatten();
+    assert_eq!(script.borrow().flattens, 1);
+}
+
 /// The link is back before the first state in all of these: what is shown is
 /// from before the outage, and the broker takes no close yet.
 #[test]
