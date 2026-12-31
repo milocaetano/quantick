@@ -28,6 +28,7 @@ pub mod canvas_model;
 pub mod close_queue;
 pub mod colour_popover;
 pub mod error;
+pub mod exit_plan_store;
 pub mod feed_state;
 mod history_chrome;
 pub mod live_sync;

@@ -117,11 +117,15 @@ fn halves() -> OrderStrategy {
                 share_percent: Decimal::from(50),
                 gain_ticks: Some(8),
                 loss_ticks: Some(4),
+                gain_points: None,
+                loss_points: None,
             },
             StrategyRow {
                 share_percent: Decimal::from(50),
                 gain_ticks: Some(2),
                 loss_ticks: Some(5),
+                gain_points: None,
+                loss_points: None,
             },
         ],
     }
@@ -403,7 +407,7 @@ fn a_ladder_is_projected_and_placed_as_one_bracket() {
     assert_eq!(account.working_orders()[0].bracket, projected);
 }
 
-/// Selecting a ladder puts it on the aim and `<None>` takes it away; the
+/// Selecting a plan puts it on the aim and Manual with empty boxes takes it away; the
 /// wheel takes over the aim while it is wound and hands it back at zero.
 #[test]
 fn the_ruler_and_the_ladder_take_turns_on_the_aim() {
@@ -415,7 +419,7 @@ fn the_ruler_and_the_ladder_take_turns_on_the_aim() {
 
     account.set_order_strategies(vec![halves()], None);
     drive(&mut desk, &mut account, &frame(aim, true, false));
-    assert!(aimed_bracket(&desk).is_empty(), "no strategy, a bare aim");
+    assert!(aimed_bracket(&desk).is_empty(), "no plan, a bare aim");
     account.set_order_strategies(vec![halves()], Some("halves"));
     drive(&mut desk, &mut account, &frame(aim, true, false));
     assert_eq!(aimed_bracket(&desk).parts().count(), 2);
@@ -438,10 +442,7 @@ fn the_ruler_and_the_ladder_take_turns_on_the_aim() {
 
     account.set_order_strategies(vec![halves()], None);
     drive(&mut desk, &mut account, &frame(aim, true, false));
-    assert!(
-        aimed_bracket(&desk).is_empty(),
-        "and `<None>` takes it away"
-    );
+    assert!(aimed_bracket(&desk).is_empty(), "and Manual takes it away");
 }
 
 /// A ladder that cannot resolve projects nothing, so the ticket must name
@@ -453,6 +454,8 @@ fn an_unusable_ladder_projects_nothing_and_has_a_reason() {
         share_percent: Decimal::ZERO,
         gain_ticks: Some(20),
         loss_ticks: Some(20),
+        gain_points: None,
+        loss_points: None,
     });
     let error = broken.validate().expect_err("a zero share is not a share");
     assert!(!error.advice().is_empty());
@@ -1011,6 +1014,8 @@ fn the_wheel_and_a_saved_ladder_size_one_entry_alike() {
                 share_percent: Decimal::ONE_HUNDRED,
                 gain_ticks: Some(10),
                 loss_ticks: Some(10),
+                gain_points: None,
+                loss_points: None,
             }],
         }],
         Some("one rung"),

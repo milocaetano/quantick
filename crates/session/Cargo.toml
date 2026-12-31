@@ -44,6 +44,7 @@ schemars = { workspace = true }
 serde = { workspace = true }
 # The empty account a script check runs with (`script_draft`).
 serde_json = { workspace = true }
+toml = { workspace = true }
 # The pane stack's per-pane lists, bounded by the canvas (`pane_stack`).
 smallvec = { workspace = true }
 thiserror = { workspace = true }
@@ -78,7 +79,6 @@ serde_json = { workspace = true }
 # The order-flow pane tests' worker flush, and the shipped feeds file an
 # asset binds against.
 quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
-toml = { workspace = true }
 # The broker double the entry-pause tests route a real account through.
 quantick-paper = { path = "../paper", features = ["test-support"] }
 # The layer tests point the chart-layers file at a scratch path.

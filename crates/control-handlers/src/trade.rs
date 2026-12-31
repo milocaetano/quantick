@@ -51,6 +51,7 @@ use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{Posture, Spec, TRADE_EFFECT_ID, TRANSIENT};
 use quantick_engine::civil::TzOffset;
 use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_paper::account::ExitChoice;
 use quantick_paper::desk::MarkTarget;
 use quantick_paper::plugin_api::notices::Reply;
 /// The ledger pick a [`PaperOwner`] takes, named where its hosts import it.
@@ -208,11 +209,13 @@ const TICKET: Posture = Posture {
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SelectStrategyInput {
-    /// The strategy's name, exactly as `observe.session.paper` reports it.
-    /// Omitted or null selects none, which is the bare order the trader
-    /// brackets by hand.
+    /// The exit plan's name, exactly as `observe.session.paper` reports it.
+    /// Omitted or null selects Manual: the typed stop and target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// True selects None: neither stop nor target. Takes no name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_exits: Option<bool>,
 }
 
 /// How far the ruler walks the projected bracket from an aimed entry.
@@ -808,11 +811,11 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for SelectStrategyInput {
         spec: Spec {
             id: SELECT_STRATEGY_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
-            title: "Choose the ticket's exit ladder",
-            description: "Sets which named exit strategy the next order rests with, or none for a bare order. Changes no order that already exists and never touches an open position; the same call the ticket's own selector makes.",
+            title: "Choose the ticket's exit plan",
+            description: "Sets which exit plan the next order rests with: a saved one by name, Manual, or None with no_exits. Changes no order that already exists and never touches an open position; the same call the ticket's own selector makes.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
-                "The call names the strategy it selected and answers with the one that is now set, so a caller working from a stale read can see that it chose something else. It changes nothing that is already working.",
+                "The call names the exit plan it selected and answers with the one that is now set, so a caller working from a stale read can see that it chose something else. It changes nothing that is already working.",
             ),
             posture: TICKET,
             pagination: None,
@@ -828,15 +831,24 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for SelectStrategyInput {
     ) -> Result<TradeResult, ControlError> {
         ticket(host, Some(SharedChange::OrderStrategies), |desk| {
             let strategies = desk.account().order_strategies().to_vec();
+            let no_exits = input.no_exits == Some(true);
+            if no_exits && input.name.is_some() {
+                return Err(ControlError::invalid_request(
+                    "name an exit plan or set no_exits, not both",
+                ));
+            }
             if let Some(name) = input.name.as_deref()
                 && !strategies.iter().any(|strategy| strategy.name == name)
             {
                 return Err(ControlError::invalid_request(format!(
-                    "no exit strategy is named `{name}`"
+                    "no exit plan is named `{name}`"
                 )));
             }
-            desk.account_mut()
-                .set_order_strategies(strategies, input.name.as_deref());
+            let account = desk.account_mut();
+            account.set_order_strategies(strategies, input.name.as_deref());
+            if no_exits {
+                account.choose_exit(ExitChoice::None);
+            }
             Ok(())
         })
     }

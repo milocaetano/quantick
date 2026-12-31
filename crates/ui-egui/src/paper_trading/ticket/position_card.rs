@@ -170,7 +170,7 @@ impl BracketLeg {
                 }
                 (None, None) => {
                     ui.label(
-                        egui::RichText::new("drag from the entry line, or type an offset below")
+                        egui::RichText::new("drag from the entry line")
                             .color(palette.text_support()),
                     );
                 }

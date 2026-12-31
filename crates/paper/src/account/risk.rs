@@ -55,8 +55,8 @@ impl RiskRefusal {
 }
 
 impl PaperAccount {
-    /// The bracket an entry would carry at this size: the ruler first (the most
-    /// recent gesture), then the armed strategy, then the ticket's own offsets.
+    /// [`Self::exits_for`] for a reader: a plan that cannot be used rests
+    /// nothing, and the entry itself is refused by [`Self::exit_refusal`].
     pub fn aim_bracket(
         &self,
         side: Side,
@@ -65,17 +65,8 @@ impl PaperAccount {
         ticket: Bracket,
         env: &AccountEnv,
     ) -> Bracket {
-        if let Some((stop, target)) = env.ruler_levels {
-            return Bracket::whole(Some(stop), Some(target));
-        }
-        if let Some(strategy) = self.selected_order_strategy() {
-            // An invalid strategy falls through rather than blocking the trade;
-            // the ticket names the reason beside the selector.
-            if let Ok(bracket) = strategy.resolve(side, price, quantity, self.tick()) {
-                return bracket;
-            }
-        }
-        ticket
+        self.exits_for(side, price, quantity, ticket, env)
+            .unwrap_or_default()
     }
 
     /// What the risk per trade makes of an entry, and the bracket it would rest with.
@@ -131,21 +122,39 @@ impl PaperAccount {
     }
 
     /// The size and bracket an entry takes, or nothing with the reason posted.
+    /// A `resting` one may outlive the position, so reducing does not excuse
+    /// its plan.
     pub fn entry_size(
         &mut self,
         side: Side,
         reference: Decimal,
         ticket: Bracket,
         env: &AccountEnv,
+        resting: bool,
     ) -> Option<(Decimal, Bracket)> {
-        let (state, resting) = self.risk_sized(side, reference, ticket, env);
+        let (state, sized) = self.risk_sized(side, reference, ticket, env);
+        let typed = env.form.quantity.as_ref().ok().copied();
+        let size = state.derived_quantity().or(typed);
+        if env.ruler_levels.is_none()
+            && let Some(quantity) = size
+            && self.plan_error(side, reference, quantity).is_some()
+        {
+            // A market order that only reduces: neither the plan nor a stop to size holds it.
+            let Some(reason) = self.exit_refusal(side, reference, Some(quantity), resting, env)
+            else {
+                return Some((quantity, Bracket::none()));
+            };
+            let word = self.route_kind().word();
+            self.set_toast(format!("{word}: {reason}"));
+            return None;
+        }
         if state.blocks_entry(self.lock_mode()) {
             let word = self.route_kind().word();
             self.set_toast(format!("{word}: {}", state.sentence()));
             return None;
         }
         if let Some(quantity) = state.derived_quantity() {
-            return Some((quantity, resting));
+            return Some((quantity, sized));
         }
         // Off, or nothing to size against: the typed quantity rules, and an
         // unparsable one complains in the ticket's own words, after the route's.

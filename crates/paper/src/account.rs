@@ -26,6 +26,7 @@ use quantick_engine::civil::civil_utc;
 mod auto_flatten;
 mod broker_log;
 mod capture_orders;
+mod exit_plan;
 mod journal;
 mod lock;
 mod lock_question;
@@ -44,6 +45,7 @@ mod venues;
 
 pub use auto_flatten::LockCloseNotice;
 pub use capture_orders::{CaptureOrders, MAX_CAPTURE_RUNGS};
+pub use exit_plan::ExitChoice;
 pub use journal::{JournalExport, elide_path, export_csv, journal_export};
 pub use lock::{EntryRefusal, REVERSE_WAITS, STRATEGY_ENTRY_LOCKED, STRATEGY_STOP_LOCKED};
 pub use lock_question::{HeldPosition, LockQuestion, MAX_LOCK_QUESTIONS, QuestionKind, Unknown};
@@ -257,7 +259,9 @@ pub struct PaperAccount {
     strategies: Vec<OrderStrategy>,
     /// Which strategy the ticket is set to; `None` is the bare order the
     /// trader brackets by hand.
-    selected_strategy: Option<usize>,
+    exit: ExitChoice,
+    /// The saved plans' own file could not be read this session.
+    plans_unread: bool,
     /// The finest precision this instrument's prints have actually shown,
     /// as a number of decimal places.
     /// Taken from the tape, not one print: `78112.57000000` has raw scale eight and
@@ -347,7 +351,7 @@ impl PaperAccount {
     ) -> Result<Vec<VenueEvent>, Option<Reason>> {
         // The same sources the aim reads, in the same order, so an armed ladder and the
         // risk per trade govern a toolbar press as much as the aim.
-        let Some((quantity, bracket)) = self.entry_size(side, reference, ticket, env) else {
+        let Some((quantity, bracket)) = self.entry_size(side, reference, ticket, env, false) else {
             return Err(None);
         };
         let admit = match self.lock_entry(side, quantity, reference, &bracket, false) {
@@ -443,7 +447,8 @@ impl PaperAccount {
             journal_warned: false,
             session_source: history::SessionSource::Live,
             strategies: Vec::new(),
-            selected_strategy: None,
+            exit: ExitChoice::Manual,
+            plans_unread: false,
             tick_scale: 0,
             price_tick: None,
             prices: crate::format::Prices::default(),

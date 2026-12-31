@@ -10,6 +10,7 @@ use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_engine::Side;
 use quantick_paper::EntryKind;
+use quantick_paper::account::ExitChoice;
 use quantick_session::paper::{SharedChange, TradeCommand};
 use rust_decimal::Decimal;
 
@@ -120,7 +121,13 @@ impl PaperTrading {
     fn draw_position_card(&mut self, ui: &mut egui::Ui) {
         let venue = self.paper.account().venue();
         let position = venue.position().cloned();
-        let (stop_offset, profit_offset) = self.paper.desk.ticket.offsets();
+        // Hidden boxes suggest nothing.
+        let manual = self.paper.account().exit_choice() == ExitChoice::Manual;
+        let (stop_offset, profit_offset) = if manual {
+            self.paper.desk.ticket.offsets()
+        } else {
+            (None, None)
+        };
         let card = PositionCard {
             chip: self.paper.account().position_chip().unwrap_or_default(),
             position: position.as_ref(),
@@ -176,7 +183,7 @@ impl PaperTrading {
         self.draw_order_fields(ui);
         let (desk, account) = self.paper.desk_and_account();
         let strategies_changed =
-            strategies::draw_strategy_row(ui, account, &mut desk.strategy_editor);
+            strategies::draw_exit_row(ui, account, &mut desk.ticket, &mut desk.strategy_editor);
         // The whole risk surface, in its own module: this file already
         // carries the order form, and a second feature inside it is how the
         // trunk grew the first time.
@@ -201,8 +208,8 @@ impl PaperTrading {
         ui.add_space(4.0);
 
         // Held as the toolbar's are; under a lock the armed side still disarms.
-        let bar = self.paper.trade_bar("");
-        let armed = self.paper.desk.armed.filter(|_| bar.rule_locked);
+        let bar = self.paper.ticket_bar();
+        let armed = self.paper.desk.armed.filter(|_| bar.blocked.is_some());
         let blocks = [Side::Buy, Side::Sell]
             .map(|side| (bar.entry_block(side)).filter(|_| armed.is_none_or(|a| a.side != side)));
         match entry_pair(ui, self, blocks) {
@@ -289,7 +296,7 @@ impl PaperTrading {
         });
     }
 
-    /// The order's shape: the type pills and the protective offsets.
+    /// The order's shape: the type pills.
     fn draw_order_fields(&mut self, ui: &mut egui::Ui) {
         let palette = theme::get(ui.ctx());
         // Type: three pills. Picking Limit or Stop is a promise of an
@@ -305,31 +312,6 @@ impl PaperTrading {
                     self.paper.desk.armed = None;
                 }
             }
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new("Stop").color(palette.text_muted()))
-                .on_hover_text(
-                    "optional protective stop, this many points on the losing side of the \
-                     entry; empty places no stop",
-                );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.paper.desk.ticket.stop_offset_text)
-                    .desired_width(52.0),
-            );
-            ui.label(egui::RichText::new("Target").color(palette.text_muted()))
-                .on_hover_text(
-                    "optional profit target, this many points on the winning side of the \
-                 entry; empty places no target",
-                );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.paper.desk.ticket.profit_offset_text)
-                    .desired_width(52.0),
-            );
-            ui.label(
-                egui::RichText::new("pts")
-                    .color(palette.text_faint())
-                    .small(),
-            );
         });
     }
 
@@ -499,12 +481,13 @@ impl PaperTrading {
     // already knows must not move because the code behind it did.
     // ------------------------------------------------------------------
 
-    /// The strategy editor window, drawn from the app's own frame - a
+    /// The exit plan editor window, drawn from the app's own frame - a
     /// window that lives inside a dock tab disappears the moment the trader
     /// looks at another panel. A change is queued as a shared setting.
     pub(crate) fn draw_strategy_editor(&mut self, ctx: &egui::Context) {
         let (desk, account) = self.paper.desk_and_account();
-        if strategies::draw_strategy_editor(ctx, account, &mut desk.strategy_editor) {
+        let quantity = desk.ticket.quantity_preview();
+        if strategies::draw_strategy_editor(ctx, account, &mut desk.strategy_editor, quantity) {
             self.paper.share_later(SharedChange::OrderStrategies);
         }
     }

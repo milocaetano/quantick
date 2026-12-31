@@ -335,13 +335,13 @@ fn the_strategy_editor_follows_the_list_and_saves_on_close() {
 /// halves the last rather than arriving broken.
 #[test]
 fn a_new_row_takes_what_is_left_or_halves_the_last() {
-    let mut strategy = OrderStrategy::starter(2);
-    assert_eq!(strategy.name, "Strategy 3");
+    let mut strategy = OrderStrategy::starter(2, None);
+    assert_eq!(strategy.name, "Plan 3");
     assert_eq!(
-        strategy.summary(),
-        format!("100% +{NEW_RUNG_TICKS}/-{NEW_RUNG_TICKS}")
+        strategy.hint(Some(Decimal::from(5))),
+        format!("{0} / {0}", NEW_RUNG_TICKS * 5)
     );
-    strategy.push_row();
+    strategy.push_row(None);
     assert_eq!(strategy.rows[0].share_percent, Decimal::from(50));
     assert_eq!(strategy.rows[1].share_percent, Decimal::from(50));
     assert!(strategy.validate().is_ok(), "still a whole position");
@@ -350,14 +350,16 @@ fn a_new_row_takes_what_is_left_or_halves_the_last() {
         share_percent: Decimal::from(60),
         gain_ticks: None,
         loss_ticks: Some(5),
+        gain_points: None,
+        loss_points: None,
     }];
-    strategy.push_row();
+    strategy.push_row(None);
     assert_eq!(
         strategy.rows[1].share_percent,
         Decimal::from(40),
         "what is left"
     );
-    assert_eq!(strategy.summary(), "60% runs/-5 · 40% +20/-20");
+    assert_eq!(strategy.hint(None), "2 exits");
 }
 
 /// The main bracket's tag and the ticket word a leg in one figure: with

@@ -12,15 +12,19 @@ use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::geometry::PriceScale;
 use quantick_chart::price_view::PriceView;
 use quantick_engine::{Side, Trade};
+use quantick_paper::account::ExitChoice;
 use quantick_paper::desk::geometry::{TAG_GAP_PX, bracket_handle_rect};
 use quantick_paper::desk::{OpenTag, PaperDrag, TagKey};
+use quantick_paper::order_strategies::{OrderStrategy, StrategyRow};
 use quantick_paper::route::UNREAD_BLOCK;
 use quantick_paper::{PaperAccount, fake_broker};
 use quantick_strategy::runner::StrategyPort;
-use quantick_trading::{Command, OrderId, POSITION_UNKNOWN, RejectReason, TradeMode, VenueEvent};
+use quantick_trading::{
+    Command, OrderId, OrderIntent, POSITION_UNKNOWN, RejectReason, TradeMode, VenueEvent,
+};
 use rust_decimal::Decimal;
 
-use crate::paper::{CaptureHooks, TabPaper, TradeCommand, order_tag_band};
+use crate::paper::{CaptureHooks, TabPaper, TradeCommand, TradeRefusal, order_tag_band};
 
 fn flat() -> TabPaper {
     TabPaper::new(PaperAccount::with_trades_dir(PathBuf::new()))
@@ -503,4 +507,35 @@ fn a_position_that_does_not_read_is_refused_by_name_and_flattened() {
     }
     let _ = paper.execute(TradeCommand::Flatten);
     assert_eq!(script.borrow().flattens, 1);
+}
+
+/// A call naming no levels takes the plan; resting, it outlives a position,
+/// so one that would only reduce is refused too.
+#[test]
+fn a_resting_call_without_levels_is_refused_under_an_unusable_plan() {
+    let mut paper = flat();
+    paper.seed(&print(0, 100));
+    paper.market(Side::Buy);
+    paper.on_trade(&print(1, 100));
+    paper.account.add_order_strategy(OrderStrategy {
+        name: "Partial".to_owned(),
+        rows: vec![StrategyRow {
+            share_percent: Decimal::from(80),
+            gain_ticks: Some(2),
+            loss_ticks: Some(2),
+            gain_points: None,
+            loss_points: None,
+        }],
+    });
+    paper.account.choose_exit(ExitChoice::Plan(0));
+    let intent = OrderIntent::limit(Side::Sell, Decimal::ONE, Decimal::from(110));
+    let outcome = paper.execute(TradeCommand::Place {
+        intent: Box::new(intent),
+    });
+    assert!(
+        matches!(&outcome.refusal, Some(TradeRefusal::Ticket(said)) if said.contains("close 80%")),
+        "{:?}",
+        outcome.refusal
+    );
+    assert!(paper.working_orders().is_empty());
 }

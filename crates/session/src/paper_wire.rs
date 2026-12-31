@@ -7,6 +7,7 @@
 
 use crate::error::SessionError;
 use quantick_paper::PaperAccount;
+use quantick_paper::account::ExitChoice;
 use quantick_paper::desk::PositionActions;
 use quantick_paper::format::PositionSummary;
 use quantick_trading::{
@@ -391,6 +392,9 @@ pub struct TradeResult {
     /// just armed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selected_strategy: Option<String>,
+    /// True while the ticket's exit plan is None: no stop and no target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_exits: Option<bool>,
     /// How far the aim's ruler stands from an entry, in ticks; zero when it
     /// is not in use.
     pub ruler_ticks: u32,
@@ -511,6 +515,7 @@ impl TradeResult {
             selected_strategy: account
                 .selected_order_strategy()
                 .map(|strategy| strategy.name.clone()),
+            no_exits: (account.exit_choice() == ExitChoice::None).then_some(true),
             ruler_ticks,
             position: account.position_summary().map(PositionView::from),
             position_unknown: account.venue().position_unknown(),

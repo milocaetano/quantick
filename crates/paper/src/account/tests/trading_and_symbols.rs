@@ -103,7 +103,7 @@ fn removing_a_strategy_keeps_the_selection_on_its_name() {
     for name in ["first", "second", "third"] {
         account.add_order_strategy(named(name));
     }
-    account.select_strategy(Some(2));
+    account.choose_exit(ExitChoice::Plan(2));
 
     assert_eq!(
         account.remove_order_strategy(0).map(|s| s.name),
@@ -118,7 +118,11 @@ fn removing_a_strategy_keeps_the_selection_on_its_name() {
         account.remove_order_strategy(1).map(|s| s.name),
         Some("third".to_owned())
     );
-    assert_eq!(account.selected_strategy(), None, "no neighbour is armed");
+    assert_eq!(
+        account.exit_choice(),
+        ExitChoice::Manual,
+        "no neighbour is armed"
+    );
     assert!(
         account.remove_order_strategy(5).is_none(),
         "an index past the end is nothing"
@@ -225,7 +229,7 @@ fn a_selection_naming_a_missing_strategy_selects_nothing() {
     let dir = ScratchDir::new("account-missing-strategy");
     let mut account = account(&dir, "STRATX");
     account.set_order_strategies(
-        vec![OrderStrategy::starter(0)],
+        vec![OrderStrategy::starter(0, None)],
         Some("a strategy that was deleted"),
     );
     assert!(account.selected_order_strategy().is_none());

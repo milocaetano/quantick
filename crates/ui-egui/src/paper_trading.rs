@@ -43,9 +43,6 @@ pub(crate) mod paint_ctx;
 mod strategies;
 mod ticket;
 
-/// What the strategy selector calls "no strategy" - the bare order.
-const STRATEGY_NONE: &str = "<None>";
-
 /// What the Trading tab asked of its host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TradingTabAction {
@@ -266,13 +263,10 @@ quantick_feed::hooks::declare_hooks![
     /// `=<notches>`: how many notches the paper ruler stands from the aim, at most 200: the stop
     /// distance `QUANTICK_PAPER_RISK` sizes from. Unset or unreadable leaves it at 0
     "QUANTICK_PAPER_RULER_TICKS",
-    /// `=1`: the **exit-strategy editor** open on the first frame: the list of named ladders on the
-    /// left, the open one's rungs (share %, gain, loss in ticks) on the right, and the line that
-    /// says why an unfinished ladder cannot be used. It is a window, drawn from the app's own frame
-    /// rather than from the Trading tab that opens it, so this hook reaches it whatever the dock is
-    /// showing and whether it is showing at all — which is also why it is a window in the first
-    /// place. Reaching it by hand needs a click on `Edit…` in the ticket, which a scripted run has
-    /// no hand for (the ParkedHand rule). Pair with `QUANTICK_PAPER_STATE` at a scratch path: the
-    /// editor saves on close, and a capture must not rewrite the trader's own ladders.
+    /// `=1`: the **Exit plans** window open on the first frame: the plan list at the left, the open
+    /// plan's exits (close %, stop, target in points) at the right and what it does, or why it cannot
+    /// be used, below. It is drawn from the app's own frame, so the hook reaches it whatever the dock
+    /// shows; by hand it opens from `Edit plans…` in the ticket. Pair with `QUANTICK_DATA_DIR` at a
+    /// scratch folder: closing saves, and a capture must not rewrite the trader's own plans.
     "QUANTICK_PAPER_STRATEGY_EDITOR"
 ];
