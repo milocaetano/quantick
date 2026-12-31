@@ -878,6 +878,59 @@ fn a_set_of_an_earlier_run_is_taken_over_with_its_levels() {
     assert_eq!(last_set(&rig).stop_price, Some(dec(STOP)));
 }
 
+/// The set at the broker when the next run starts: that of `first`, and what a hand
+/// then added to make it a stop and a target.
+fn left_behind(first: Bracket) -> ProtectPlace {
+    let (mut rig, set) = protected(2, first);
+    if first == both() {
+        return set;
+    }
+    set_levels(&mut rig, both());
+    let added = last_set(&rig);
+    ProtectPlace {
+        stop_id: set.stop_id.clone().or(added.stop_id),
+        stop_price: set.stop_price.or(added.stop_price),
+        stop_limit: set.stop_limit.or(added.stop_limit),
+        target_id: set.target_id.clone().or(added.target_id),
+        target_price: set.target_price.or(added.target_price),
+        ..set
+    }
+}
+
+#[test]
+fn after_a_restart_a_pair_that_is_not_linked_is_still_said_so_and_still_moves() {
+    let renamed = ProtectPlace {
+        target_id: Some("renamed-9".to_owned()),
+        ..earlier(2)
+    };
+    let both_renamed = ProtectPlace {
+        stop_id: Some("renamed-7".to_owned()),
+        target_id: Some("renamed-8".to_owned()),
+        ..earlier(2)
+    };
+    let cases = [
+        ("sent as one", left_behind(both()), false),
+        ("of an earlier run, sent as one", earlier(2), false),
+        ("a target added", left_behind(stop_only()), true),
+        ("a stop added", left_behind(target_only()), true),
+        ("an id that tells nothing", renamed, true),
+        ("two such ids in a row", both_renamed, true),
+    ];
+    for (case, set, apart) in cases {
+        let mut rig = Rig::unconnected(config());
+        rig.connect(LOGIN);
+        rig.say(step());
+        let mut events = rig.answer(&rows(&set, OrderStatus::Working), position(2), true);
+        events.extend(rig.after(0));
+        assert_eq!(held(&rig), (Some(STOP), Some(TARGET)), "{case}");
+        assert_eq!(rig.core.pair_is_apart(), apart, "{case}");
+        assert_eq!(says(&events, PAIR_APART), apart, "{case}");
+        let moved = Bracket::whole(Some(dec(STOP - TICK)), Some(dec(TARGET)));
+        assert!(set_levels(&mut rig, moved).is_empty(), "{case}");
+        assert_eq!(rig.amends().len(), 1, "{case}");
+    }
+}
+
 #[test]
 fn a_position_found_without_a_set_is_said_to_have_none() {
     let mut rig = Rig::unconnected(config());
