@@ -20,7 +20,7 @@ pub use execution::{
     PLUGIN_EXECUTION_VERSION_V1, PluginExecution, PositionReport, ProtectPlace, RefusalReason,
     StopStyle, TradeMode,
 };
-pub use settings::{
+pub use settings::{is_time, 
     ChildSettings, MIN_SECRET_BYTES, Secret, SettingKind, SettingSpec, SettingValue,
 };
 

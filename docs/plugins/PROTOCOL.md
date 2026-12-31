@@ -89,7 +89,8 @@ store keeps no secret. Quantick has no action that removes a plugin: delete its
 `quantick/...` entries in the Credential Manager.
 
 `plugin.settings.read` answers each setting with its source (saved, inherited,
-default or unset) and value, and of a secret only whether a start gets one. An
+default or unset) and value, and of a secret only whether a start gets one and
+whether it is saved or inherited. An
 inherited variable's value is never answered, and of a plugin that declares a
 secret or sends orders only the trader's own hand is told values and sets
 anything. Both calls go by the manifest the plugin was on with at launch.
@@ -117,6 +118,12 @@ same call changes it.
 A program plugin first seen on a computer is not started until the user turns it
 on in the Plugins panel; one [shipped with quantick](README.md#shipped-with-quantick)
 is on until turned off.
+
+The puzzle panel shows a gear beside a plugin that declares settings; it opens
+the form in the drawer, where the trader types them. `plugin.settings.form` opens
+or closes that form and says whose is open; nothing is typed or saved through it.
+A typed secret is held in one buffer, wiped when saved, cancelled or closed, and
+between Save and the credential store it is copied in memory only.
 
 ## Manifest Schema (`plugin.toml`, v1)
 

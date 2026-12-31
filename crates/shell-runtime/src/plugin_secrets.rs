@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use quantick_control_handlers::plugin_list::settings::{PluginSettingsPort, sends_orders};
+use quantick_control_handlers::plugin_list::settings::{
+    FormSlot, PluginSettingsPort, sends_orders,
+};
 use quantick_control_handlers::tab_doors::TabHooks;
 use quantick_platform::credentials::{self, CredentialError};
 use quantick_session::tab::Tab;
@@ -54,6 +56,7 @@ fn inherited(name: &str) -> Option<String> {
 struct Processes<'a, S: TabShell> {
     tabs: &'a mut Arrangement<Tab<S>>,
     config: &'a AppConfig,
+    form: &'a mut FormSlot,
 }
 
 impl<S: TabShell> PluginSettingsPort for Processes<'_, S> {
@@ -71,6 +74,10 @@ impl<S: TabShell> PluginSettingsPort for Processes<'_, S> {
 
     fn launched(&self, plugin: &str) -> Option<(PluginManifest, PathBuf)> {
         quantick_feed::plugin::installed(plugin).filter(|(manifest, _)| manifest.id == plugin)
+    }
+
+    fn form(&mut self) -> &mut FormSlot {
+        self.form
     }
 
     fn restart(&mut self, plugin: &str) -> usize {
@@ -97,6 +104,7 @@ impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>>
         Box::new(Processes {
             tabs: &mut owners.runtime.tabs,
             config: owners.config,
+            form: &mut owners.runtime.plugin_panel.slot,
         })
     }
 }

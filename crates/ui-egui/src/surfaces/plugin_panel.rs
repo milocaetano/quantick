@@ -40,6 +40,9 @@ pub(crate) fn show(ui: &mut egui::Ui, shown: &Shown) {
     if let Some(said) = &shown.said {
         ui.colored_label(palette.warn(), said);
     }
+    if let Some(form) = &shown.form {
+        return super::plugin_settings::show(ui, &mut form.borrow_mut());
+    }
     let scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
     scroll.show(ui, |ui| {
         let width = ui.available_width();

@@ -413,6 +413,9 @@ impl QuantickApp {
         let open = self.surfaces.dock.tab() == Some(DockTab::Plugins);
         let dark = crate::theme::get(ui.ctx()).resolved.dark;
         let plugins = quantick_shell_runtime::plugin_panel::shown(self.as_window(), open, dark);
+        if plugins.as_ref().is_some_and(|shown| shown.raise) {
+            self.surfaces.dock.open_tab(DockTab::Plugins);
+        }
         let tabs = (rail.as_ref(), plugins.as_ref());
         let dock = panels::draw_dock(ui, &mut self.surfaces, &mut self.runtime, tabs);
         frame_calls::settle_dock(self, ui, dock)
