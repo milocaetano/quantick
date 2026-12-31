@@ -49,6 +49,8 @@ const OLD: &str = "no answer yet; this is what it drew before";
 const NO_ANSWER: &str = "no answer yet";
 /// What is said of a press its screen never got.
 const CHANGED: &str = "the screen changed before the press ran; press again";
+/// The longest a press's calls wait for a frame of its own tab.
+const ELSEWHERE: Duration = Duration::from_secs(1);
 const MOVED: &str = "the chart changed before the press was sent; press again";
 /// The most plugin folders whose marks and lamps are shown.
 const MAX_SCREENS: usize = 8;
@@ -87,6 +89,14 @@ pub trait PanelHand: Hand + TabDirectory {
     fn read(&mut self, call: &str) -> HandResult;
 }
 
+/// The calls a press answered with, until a frame of its tab sends them.
+struct Waiting {
+    plugin: String,
+    steps: Vec<Value>,
+    chart: Chart,
+    since: Instant,
+}
+
 /// The panel between frames.
 #[derive(Default)]
 pub struct PluginPanel {
@@ -113,6 +123,7 @@ pub struct PluginPanel {
     /// The market of the chart in view.
     market: Market,
     chart: Chart,
+    waiting: Vec<Waiting>,
     /// The panel's width and line height, in points.
     size: (f32, f32),
     refused: Option<String>,
@@ -222,10 +233,11 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
         (acted, painted.size, painted.choose.take())
     };
     let tab = host.tab_id_at(host.active_tab_index());
-    let symbol = Lend::<Paper>::lend(host)
-        .active_desk_mut()
-        .map(|desk| desk.account().symbol().to_owned());
-    host.plugin_panel().chart = (tab, symbol.unwrap_or_default());
+    let on = Lend::<Paper>::lend(host).active_desk_mut().map(|desk| {
+        let account = desk.account();
+        format!("{} {:?}", account.symbol(), account.lock_at().route)
+    });
+    host.plugin_panel().chart = (tab, on.unwrap_or_default());
     let clicked = Lend::<Paper>::lend(host).active_desk_mut().map(|desk| {
         let asset = desk.account().lock_at().asset.to_owned();
         let market = (desk.account().symbol().to_owned(), asset);
@@ -320,19 +332,33 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
     host.plugin_panel().panel(painted, now)
 }
 
-/// Keep every answer that is in, and send what a press's answer asks.
+/// Keep every answer that is in, and send the calls presses asked for.
 fn heard<H: PanelHand + ?Sized>(host: &mut H) {
+    let now = crate::metrics::instant_now();
     let state = host.plugin_panel();
     let mut pressed = Vec::new();
     for screen in &mut state.screens {
         match screen.hear() {
             Heard::Nothing => {}
             Heard::Loaded => state.round += 1,
-            Heard::Pressed { answer, chart } => pressed.push((screen.id.clone(), answer, chart)),
+            Heard::Pressed { answer, chart } => {
+                pressed.push((screen.id.clone(), answer, chart));
+            }
         }
     }
     for (plugin, answer, chart) in pressed {
-        sent(host, plugin, answer, &chart);
+        state.answered(plugin, answer, chart, now);
+    }
+    // Each window shows one chart: a press waits for a frame of its own tab.
+    let tab = state.chart.0;
+    let (due, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut state.waiting)
+        .into_iter()
+        .partition(|press| {
+            press.chart.0 == tab || now.saturating_duration_since(press.since) >= ELSEWHERE
+        });
+    state.waiting = waiting;
+    for press in due {
+        send_calls(host, press);
     }
 }
 
@@ -457,6 +483,29 @@ impl PluginPanel {
         if !screen.press(press) && screen.fault.is_none() {
             self.refused = Some("too many presses wait for this screen".to_owned());
         }
+    }
+
+    /// Keep the memo of a press's answer, and its calls to be sent.
+    fn answered(&mut self, plugin: String, mut answer: Value, chart: Chart, since: Instant) {
+        let screen = self.screens.iter_mut().find(|s| s.id == plugin);
+        if let Some(screen) = screen
+            && !answer["memo"].is_null()
+        {
+            screen.memo = answer["memo"].take();
+        }
+        self.round += 1;
+        // Read by key only: a press may answer anything.
+        let steps = match answer.get_mut("do").map(Value::take).unwrap_or_default() {
+            Value::Array(steps) => steps,
+            Value::Null => return,
+            step => vec![step],
+        };
+        self.waiting.push(Waiting {
+            plugin,
+            steps,
+            chart,
+            since,
+        });
     }
 
     /// Hand each screen that owes no answer its next question.
@@ -666,26 +715,14 @@ pub fn press<H: PanelHand + ?Sized>(host: &mut H, id: &str, value: Option<&str>)
     state.send(now);
 }
 
-/// Send what the press of the screen `plugin` on `chart` answered. Another chart in view since, and nothing is sent: a
-/// call reads the chart it is made on.
-fn sent<H: PanelHand + ?Sized>(host: &mut H, plugin: String, mut answer: Value, chart: &Chart) {
-    let state = host.plugin_panel();
-    let screen = state.screens.iter_mut().find(|s| s.id == plugin);
-    if let Some(screen) = screen
-        && !answer["memo"].is_null()
-    {
-        screen.memo = answer["memo"].take();
-    }
-    // Read by key only: a press may answer anything.
-    let steps = match answer.get_mut("do").map(Value::take).unwrap_or_default() {
-        Value::Array(steps) => steps,
-        Value::Null => Vec::new(),
-        step => vec![step],
-    };
+/// Send the calls of one press. Another chart in view since, and nothing is
+/// sent: a call reads the chart it is made on.
+fn send_calls<H: PanelHand + ?Sized>(host: &mut H, press: Waiting) {
+    let moved = host.plugin_panel().chart != press.chart;
+    let plugin = press.plugin;
     // Each once the one before it was taken, over the rows as they are then,
     // not as the screen was told them.
-    let moved = !steps.is_empty() && host.plugin_panel().chart != *chart;
-    let sent = steps.iter().try_for_each(|step| {
+    let sent = press.steps.iter().try_for_each(|step| {
         if moved {
             return Err(ModelError::host(MOVED));
         }

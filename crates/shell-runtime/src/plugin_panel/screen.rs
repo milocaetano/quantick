@@ -40,7 +40,7 @@ const PRELUDE: &str = "var __screen; function screen(s) { __screen = s; } \
 pub(super) type Files = Vec<(String, String)>;
 /// The market a view is of: its symbol, and its asset as the locks name it.
 pub(super) type Market = (String, String);
-/// The chart a press is made on: its tab and symbol.
+/// The chart a press is made on: its tab, and its symbol and order route.
 pub(super) type Chart = (u64, String);
 
 /// What the screen's thread is asked: first to load, then to make `calls`.

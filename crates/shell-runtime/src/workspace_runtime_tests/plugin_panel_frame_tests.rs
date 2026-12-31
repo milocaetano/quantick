@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::*;
 use crate::plugin_panel::Shown;
+use crate::plugin_panel::load_tests::hear;
 use crate::scripts::{PANEL_LIMITS, panel_script_runtime};
 
 /// The panel's engine, holding the named hook of the screens marked `// held`
@@ -239,6 +240,41 @@ screen({ drawer() { return { height: 7, shapes: [] }; }, press() {
     settle(&mut host);
     let said = host.desk.runtime.plugin_panel.said().expect("said");
     assert!(said.contains("chart changed"), "{said}");
+}
+
+#[test]
+fn a_press_waits_for_a_frame_of_its_own_tab() {
+    let home = ScratchDir::new("plugin-frame-windows");
+    let gate: &'static Gate = Box::leak(Box::default());
+    let asks = "// held
+screen({ drawer() { return { height: 7, shapes: [] }; }, press() {
+    return { do: { call: 'no.such.call', input: {} } }; } });";
+    let mut host = host(&home, &[("range", asks)], Some(gate));
+    let seen = until(&mut host, |host, shown| {
+        height(shown) == 7.0 && host.desk.runtime.plugin_panel.idle()
+    });
+    gate.shut(Some("__press"));
+    seen.act("go", None);
+    frame(&mut host);
+    let own = host.desk.runtime.plugin_panel.chart();
+    // Another window's frame hears the answer first.
+    let other = (own.0 + 1, "OTHER".to_owned());
+    host.desk.runtime.plugin_panel.on_chart(other);
+    gate.shut(None);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while host.desk.runtime.plugin_panel.waiting() == 0 {
+        assert!(Instant::now() < deadline, "never answered");
+        hear(&mut host);
+    }
+    assert_eq!(
+        host.desk.runtime.plugin_panel.said(),
+        None,
+        "held, not sent"
+    );
+    host.desk.runtime.plugin_panel.on_chart(own);
+    hear(&mut host);
+    let said = host.desk.runtime.plugin_panel.said().expect("sent");
+    assert!(said.contains("cannot call"), "{said}");
 }
 
 /// What running `source`'s `hook` in the frame itself takes, as frames did.

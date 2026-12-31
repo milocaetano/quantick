@@ -44,7 +44,17 @@ impl PluginPanel {
 
     /// No screen owes an answer or waits to be asked.
     pub(crate) fn idle(&self) -> bool {
-        self.screens.iter().all(Screen::idle)
+        self.waiting.is_empty() && self.screens.iter().all(Screen::idle)
+    }
+
+    /// The chart in view, as the last frame found it.
+    pub(crate) fn chart(&self) -> Chart {
+        self.chart.clone()
+    }
+
+    /// How many presses' calls wait for a frame of their tab.
+    pub(crate) fn waiting(&self) -> usize {
+        self.waiting.len()
     }
 
     /// The question each screen owes was asked `ago` earlier.
@@ -56,6 +66,11 @@ impl PluginPanel {
     pub(crate) fn marks_shown(&self) -> usize {
         self.marks.len()
     }
+}
+
+/// Hear what is in, as a frame does, on the chart set.
+pub(crate) fn hear<H: PanelHand + ?Sized>(host: &mut H) {
+    heard(host);
 }
 
 /// Hear and ask, as frames do, until no screen owes anything.

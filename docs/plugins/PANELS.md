@@ -53,9 +53,9 @@ screen, so a slow one holds up no frame and no other screen. quantick paints
 the last answer meanwhile. After 1 s with no answer the panel says so, the
 marks go and the lamp says "waiting"; an answer older than 3 s is not shown
 at all. A press is told the view of the drawing it was made on and runs once,
-when the screen is free; 16 may wait. If another chart is in view by then, its
-calls are not sent and the panel says so. Before the first answer the panel says
-"Loading...".
+when the screen is free; 16 may wait. Its calls are sent by a frame
+of the tab it was made on; if that tab shows another market by then, or none
+of its frames come within 1 s, they are not sent and the panel says so.
 
 ## Shapes
 
