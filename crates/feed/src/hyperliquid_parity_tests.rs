@@ -30,6 +30,8 @@ use super::super::*;
 
 /// Longer than the first reconnect delay, so silence means the script is over.
 const QUIET: Duration = Duration::from_secs(2);
+/// How long a scripted connection stays up before the venue closes it.
+const HELD: Duration = Duration::from_millis(200);
 
 fn golden(file: &str) -> String {
     let path = format!(
@@ -78,6 +80,9 @@ async fn venue(connections: Vec<Vec<Value>>, rows: Vec<Value>) -> String {
                             let _ = socket.send(Message::Text(frame.to_string())).await;
                         }
                         if at + 1 < connections.len() {
+                            // The built-in feed keeps only the latest link
+                            // state: a venue gone at once is never seen up.
+                            tokio::time::sleep(HELD).await;
                             let _ = socket.close(None).await;
                         }
                     }
@@ -336,8 +341,8 @@ async fn the_book_differs_only_in_how_a_dropped_connection_is_named() {
 #[tokio::test]
 async fn candles_the_day_open_and_an_older_page_reach_the_chart_the_same() {
     let venue_script: Value = serde_json::from_str(&golden("candles.venue.json")).unwrap();
-    let rows = venue_script["candles"].as_array().unwrap().clone();
-    let url = venue(Vec::new(), rows).await;
+    let candle_rows = venue_script["candles"].as_array().unwrap().clone();
+    let url = venue(Vec::new(), candle_rows).await;
     let (from_ms, to_ms) = (1_681_923_599_999, 1_681_923_719_999);
     let history = fetch_candle_history(
         &url,
