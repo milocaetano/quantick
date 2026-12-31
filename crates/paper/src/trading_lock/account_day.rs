@@ -18,9 +18,22 @@ use crate::route::Route;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountDay {
     pub currency: String,
-    pub closed: Result<Decimal, String>,
+    pub closed: Result<Decimal, SumUnknown>,
     /// The other currencies with a close today.
     pub others: Vec<String>,
+}
+
+/// Why the sum is not known.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SumUnknown {
+    #[error("{0}")]
+    Day(DayUnknown),
+    #[error("{}: {}", .0, DayUnknown::ClosesMissing)]
+    Partial(String),
+    #[error("{0}: a close does not name its symbol - known again on the next date")]
+    Unnamed(String),
+    #[error("{0} has no point value: set it in the ticket's risk settings")]
+    NoPointValue(String),
 }
 
 /// One asset's share of the sum.
@@ -28,11 +41,7 @@ pub struct AccountDay {
 struct Share {
     currencies: BTreeSet<String>,
     closed: Decimal,
-    unknown: Option<String>,
-}
-
-fn no_point_value(name: &str) -> String {
-    format!("{name} has no point value: set it in the ticket's risk settings")
+    unknown: Option<SumUnknown>,
 }
 
 impl LockHandle {
@@ -73,14 +82,12 @@ impl LockHandle {
             };
             let share = shares.entry(asset.to_owned()).or_default();
             if partial {
-                let why = format!("{asset}: {}", DayUnknown::ClosesMissing);
-                share.unknown = Some(why);
+                share.unknown = Some(SumUnknown::Partial(asset.to_owned()));
             }
             for close in closes {
                 let Some(symbol) = &close.symbol else {
-                    share.unknown.get_or_insert_with(|| {
-                        format!("{asset}: a close does not name its symbol - known again on the next date")
-                    });
+                    let why = || SumUnknown::Unnamed(asset.to_owned());
+                    share.unknown.get_or_insert_with(why);
                     continue;
                 };
                 let money = close.money.clone().or_else(|| book(symbol));
@@ -95,7 +102,7 @@ impl LockHandle {
                         share.currencies.insert(currency);
                     }
                     None => {
-                        let why = || no_point_value(symbol);
+                        let why = || SumUnknown::NoPointValue(symbol.clone());
                         share.unknown.get_or_insert_with(why);
                     }
                 }
@@ -103,7 +110,7 @@ impl LockHandle {
         }
         let lost = lock.files.may_miss_closes() || day.kept.may_miss_closes();
         let mut closed = match lost {
-            true => Err(DayUnknown::ClosesMissing.to_string()),
+            true => Err(SumUnknown::Day(DayUnknown::ClosesMissing)),
             false => Ok(Decimal::ZERO),
         };
         let mut others = BTreeSet::new();

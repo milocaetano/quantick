@@ -95,8 +95,8 @@ fn real_never_adds_with_demo_or_the_simulator() {
 fn a_close_without_a_value_is_unknown_until_the_value_is_set() {
     let lock = lock();
     close(&lock, at(Route::Real, "WIN"), "WINV26", -5, None);
-    let why = day(&lock, Route::Real).closed.expect_err("no value");
-    assert!(why.contains("WINV26 has no point value"), "{why}");
+    let why = SumUnknown::NoPointValue("WINV26".to_owned());
+    assert_eq!(day(&lock, Route::Real).closed, Err(why));
     let brl = Currency::new("BRL").expect("a code");
     let book = |_: &str| money(100, "BRL");
     let priced = lock.account_day(Route::Real, &brl, book, &CurrencyRules::default());
