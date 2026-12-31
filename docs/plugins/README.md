@@ -15,6 +15,8 @@ A new broker, data source or feature is a plugin: one folder that says what it o
 | Read | [PANELS.md](PANELS.md) for a screen, [quantick.d.ts](../../crates/indicators/src/quantick.d.ts) for a chart | [PROTOCOL.md](PROTOCOL.md); orders also [EXECUTION.md](EXECUTION.md) and [CORE.md](CORE.md) |
 | Copy | no example yet | [`plugins/cedro`](../../plugins/cedro) |
 
+quantick finds a folder at `plugins/<id>/` in its data folder (`QUANTICK_DATA_DIR` moves it).
+
 Do not copy what is compiled into quantick: the `feed-*` and `broker-*` crates, `plugins/trade-notes` and `plugins/trading-lock`.
 
 ## Rules
@@ -37,7 +39,7 @@ Scripts
 
 Programs
 
-11. A Rust program links `quantick-plugin-protocol` and no other quantick crate, and never copies its types.
+11. A Rust program links `quantick-plugin-protocol` and no other quantick crate (`plugin-conformance` in its tests aside), and never copies its types.
 12. Send trades that are waiting together as one `trades_batch`, and book changes at most once every 16 ms. Never hold a trade back to fill a batch.
 13. Answer `ping` always, and exit when the connection closes.
 14. An unsupported ability is reported as `false`.
