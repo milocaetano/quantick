@@ -134,9 +134,10 @@ fn run_unpainted_stage(
         FrameStage::ExpireHistoryNotes => frame_calls::expire_history_notes(app, now),
         #[cfg(any(feature = "harness", test))]
         FrameStage::HistoryNoteHook => {
-            app.chrome
-                .harness
-                .apply_history_note_hook(&mut app.runtime.tabs);
+            quantick_shell_runtime::tab_hooks::apply_history_note_hook(
+                &mut app.chrome.harness,
+                &mut app.runtime.tabs,
+            );
         }
         FrameStage::ReplayTrace => {
             super::control_host::lend_gateway(app, |access, app| {

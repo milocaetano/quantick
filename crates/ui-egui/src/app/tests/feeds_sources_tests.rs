@@ -184,9 +184,11 @@ fn the_load_older_hook_waits_for_bars_then_presses_once_per_frame() {
     // Whatever startup queued is not what this test is about.
     while cmd_rx.try_recv().is_ok() {}
     app.chrome.harness.arm_load_older(2, 3);
-    app.chrome
-        .harness
-        .apply_load_older(&mut app.runtime.tabs, &app.config);
+    quantick_shell_runtime::tab_hooks::apply_load_older(
+        &mut app.chrome.harness,
+        &mut app.runtime.tabs,
+        &app.config,
+    );
     assert!(
         cmd_rx.try_recv().is_err(),
         "nothing is charted yet, so nothing may be asked for"
@@ -200,9 +202,11 @@ fn the_load_older_hook_waits_for_bars_then_presses_once_per_frame() {
     // Give up rather than hang a capture run on a bridge that never came:
     // the budget counts down one frame at a time and then the hook is done.
     for _ in 0..3 {
-        app.chrome
-            .harness
-            .apply_load_older(&mut app.runtime.tabs, &app.config);
+        quantick_shell_runtime::tab_hooks::apply_load_older(
+            &mut app.chrome.harness,
+            &mut app.runtime.tabs,
+            &app.config,
+        );
     }
     assert_eq!(
         app.chrome.harness.load_older_remaining(),
@@ -223,9 +227,11 @@ fn the_load_older_hook_waits_for_bars_then_presses_once_per_frame() {
     app.runtime.history.history_reach = history_reach::HistoryReach::Hours(1);
     app.drain_tabs();
     app.chrome.harness.arm_load_older(2, 10);
-    app.chrome
-        .harness
-        .apply_load_older(&mut app.runtime.tabs, &app.config);
+    quantick_shell_runtime::tab_hooks::apply_load_older(
+        &mut app.chrome.harness,
+        &mut app.runtime.tabs,
+        &app.config,
+    );
     assert!(
         matches!(cmd_rx.try_recv(), Ok(FeedCommand::LoadOlder { .. })),
         "the first press asks"
@@ -238,9 +244,11 @@ fn the_load_older_hook_waits_for_bars_then_presses_once_per_frame() {
 
     // One run at a time: the feed serves one request per session, and a
     // press while a run pages starts nothing.
-    app.chrome
-        .harness
-        .apply_load_older(&mut app.runtime.tabs, &app.config);
+    quantick_shell_runtime::tab_hooks::apply_load_older(
+        &mut app.chrome.harness,
+        &mut app.runtime.tabs,
+        &app.config,
+    );
     assert!(
         cmd_rx.try_recv().is_err(),
         "a run is in flight; the hook waits for it"
@@ -265,9 +273,11 @@ fn the_load_older_hook_waits_for_bars_then_presses_once_per_frame() {
         assert!(std::time::Instant::now() < deadline, "the run settles");
         std::thread::yield_now();
     }
-    app.chrome
-        .harness
-        .apply_load_older(&mut app.runtime.tabs, &app.config);
+    quantick_shell_runtime::tab_hooks::apply_load_older(
+        &mut app.chrome.harness,
+        &mut app.runtime.tabs,
+        &app.config,
+    );
     assert!(matches!(
         cmd_rx.try_recv(),
         Ok(FeedCommand::LoadOlder { .. })

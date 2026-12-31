@@ -27,9 +27,11 @@ fn the_load_older_hook_keeps_its_action_while_opening_history_is_publishing() {
     );
     assert!(!app.active_tab().loading.is_active(LoadingTask::History));
     app.chrome.harness.arm_load_older(1, 10);
-    app.chrome
-        .harness
-        .apply_load_older(&mut app.runtime.tabs, &app.config);
+    quantick_shell_runtime::tab_hooks::apply_load_older(
+        &mut app.chrome.harness,
+        &mut app.runtime.tabs,
+        &app.config,
+    );
     assert!(commands.try_recv().is_err());
     assert_eq!(
         app.chrome.harness.load_older_remaining(),
@@ -46,9 +48,11 @@ fn the_load_older_hook_keeps_its_action_while_opening_history_is_publishing() {
         assert!(std::time::Instant::now() < deadline);
         std::thread::yield_now();
     }
-    app.chrome
-        .harness
-        .apply_load_older(&mut app.runtime.tabs, &app.config);
+    quantick_shell_runtime::tab_hooks::apply_load_older(
+        &mut app.chrome.harness,
+        &mut app.runtime.tabs,
+        &app.config,
+    );
     assert!(matches!(
         commands.try_recv(),
         Ok(FeedCommand::LoadOlder { .. })
