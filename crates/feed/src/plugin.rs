@@ -91,12 +91,7 @@ pub(crate) fn installed(id: &str) -> Option<(PluginManifest, PathBuf)> {
 /// `manifest.id`. Multiple calls for one plugin reuse a single running
 /// [`PluginSessionHub`] (and single child process) until the last tab closes.
 #[must_use]
-pub fn spawn(
-    _provider: &str,
-    symbol: &str,
-    manifest: &PluginManifest,
-    install_dir: &Path,
-) -> FeedHandle {
+pub fn spawn(symbol: &str, manifest: &PluginManifest, install_dir: &Path) -> FeedHandle {
     let (events_tx, events) = mpsc::channel(2048);
     let (book_tx, book_events) = mpsc::channel(quantick_feed_plugin::BOOK_EVENT_CHANNEL_CAPACITY);
     let (notices_tx, notices) = mpsc::channel(32);
