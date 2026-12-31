@@ -68,6 +68,9 @@ fn open(tab_id: u64, position: usize, feed_id: &str, symbol: &str) -> OpenMarket
     }
 }
 
+/// No plugin asked and nothing opened.
+static NO_EXTRAS: SearchExtras = SearchExtras::NONE;
+
 struct Fixture {
     venues: Vec<Venue>,
     markets: Vec<CatalogMarket>,
@@ -93,7 +96,7 @@ impl Fixture {
             recent: &self.recent,
             starter_feed: "binance",
             inherited_bar: None,
-            extras: &SearchExtras::NONE,
+            extras: &NO_EXTRAS,
         }
     }
 
@@ -492,7 +495,6 @@ fn the_primary_label_says_what_enter_does() {
                 rows: vec![row.clone()],
             }],
             inherited_bar: None,
-            extras: Default::default(),
         };
         let mut palette = MarketPalette::default();
         let (kind, size) = bar.split_once(':').expect("kind:size");
