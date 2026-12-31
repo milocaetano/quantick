@@ -73,7 +73,7 @@ pub struct StallInput<'a> {
     pub attached_ms: i64,
     /// The provider's line to try ([`PluginManifest::recovery_hint`]).
     ///
-    /// [`PluginManifest::recovery_hint`]: crate::plugin::PluginManifest::recovery_hint
+    /// [`PluginManifest::recovery_hint`]: quantick_plugin_protocol::PluginManifest::recovery_hint
     pub recovery_hint: &'a str,
     /// What the status bar calls this feed, e.g. `MetaTrader 5 — B3`.
     pub provider_name: &'a str,

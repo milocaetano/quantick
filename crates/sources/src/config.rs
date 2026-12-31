@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::error::SourceError;
-use crate::plugin::PluginManifest;
+use quantick_plugin_protocol::PluginManifest;
 
 mod broker;
 mod broker_symbols;
