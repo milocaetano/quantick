@@ -949,8 +949,6 @@ mod native_tests;
 #[cfg(test)]
 mod paper_gate_tests;
 #[cfg(test)]
-mod paper_lock_mark_tests;
-#[cfg(test)]
 mod paper_settings_tests;
 #[cfg(test)]
 mod paper_tests;

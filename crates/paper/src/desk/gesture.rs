@@ -115,6 +115,8 @@ pub struct ClickPass {
     /// The window has no focus, a quick range holds the hand, or within the
     /// frame it did what no click does.
     pub lost: bool,
+    /// For the marks only: chrome floats here, or the press became a drag.
+    pub barred: bool,
 }
 
 /// Everything the input pass needs from the frame, gathered by the host.
@@ -451,6 +453,7 @@ pub struct Gesture {
     pub hovered_order: Option<OrderId>,
     /// Whether the ruler spent this frame's wheel travel, so zoom leaves it alone.
     pub scroll_consumed: bool,
+    pub marks: super::mark_press::Marks,
 }
 
 impl Default for Gesture {
@@ -471,6 +474,7 @@ impl Default for Gesture {
             order_hover_force: false,
             hovered_order: None,
             scroll_consumed: false,
+            marks: Default::default(),
         }
     }
 }

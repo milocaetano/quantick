@@ -116,6 +116,7 @@ fn a_new_tab_inherits_every_shared_setting_including_the_ruler_steps() {
             lock_dashed: true,
             break_even: true,
             break_even_dashed: true,
+            ..MarkDisplay::default()
         }),
         ..stored()
     });

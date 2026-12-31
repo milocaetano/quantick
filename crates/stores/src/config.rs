@@ -23,6 +23,7 @@ mod icons;
 mod loading;
 mod market_asset;
 mod sections;
+mod switches;
 mod validate;
 mod widgets;
 pub use asset_modes::AssetMode;
@@ -559,8 +560,9 @@ impl AppConfig {
     }
 
     /// Discover enabled plugins under `<home>/plugins`, register them into
-    /// [`Self::feeds`] with the symbols the user added to them, and return
-    /// their `(manifest, install_dir)` pairs for the feed host.
+    /// [`Self::feeds`] with the symbols the user added to them, take out what
+    /// is switched off, and return their `(manifest, install_dir)` pairs for
+    /// the feed host.
     #[must_use]
     pub fn load_installed_plugins_from_home(
         &mut self,
@@ -572,9 +574,10 @@ impl AppConfig {
         let root = home.join("plugins");
         crate::plugins::set_root(&root);
         let registry = crate::plugins::PluginRegistry::discover(&root);
-        registry.report();
         let declared = self.feeds.len();
         self.register_installed_plugins(&registry);
+        let (declared, said) = self.apply_switches(&registry, declared);
+        registry.report(said);
         let added = symbols_file::load(&home.join(symbols_file::SYMBOLS_FILE));
         self.merge_plugin_additions(declared, &added);
         registry.enabled_manifests()

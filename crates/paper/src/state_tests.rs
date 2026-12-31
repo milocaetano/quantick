@@ -61,6 +61,8 @@ fn the_choices_round_trip_through_disk() {
             lock_dashed: true,
             break_even: true,
             break_even_dashed: false,
+            lock_tick: true,
+            break_even_tick: false,
         }),
     };
     save(&path, &state);
@@ -128,4 +130,18 @@ fn unknown_versions_and_garbage_degrade_to_no_choice() {
     std::fs::write(&path, "version = 1\ntrades_dir = \"  \"\n").unwrap();
     assert_eq!(load(&path).trades_dir, None, "a blank choice is no choice");
     std::fs::remove_file(&path).ok();
+}
+
+#[test]
+fn a_saved_mark_choice_keeps_its_look_and_a_new_one_is_a_tag() {
+    use crate::trading_lock::MarkDisplay;
+    let saved = r#"{"lock_dashed":false,"break_even":true,"break_even_dashed":true}"#;
+    let saved: MarkDisplay = serde_json::from_str(saved).expect("an older choice reads");
+    assert!(saved.lock_tick && !saved.lock_dashed, "a tick stays a tick");
+    assert!(
+        saved.break_even_tick && saved.break_even_dashed,
+        "a line stays"
+    );
+    let new = MarkDisplay::default();
+    assert!(!new.lock_tick && !new.break_even_tick && !new.lock_dashed);
 }

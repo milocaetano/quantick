@@ -21,12 +21,21 @@ fn nothing_a_plugin_draws_ends_the_program() {
                 json!(["input", 0, y, w, h, "same", text, text]),
                 json!(["choice", 0, y, w, h, "same", text, [text], text]),
                 json!(["choice", 0, y, w, h, "none", "", [], ""]),
+                json!(["box", ["plot", w], y, w, h, "#ff000080", w]),
+                json!(["line", ["edge", h], y, w, h, "dim", true, w, w, h]),
+                json!(["circle", ["end", w], y, w, "bad", "text", w]),
+                json!(["polygon", [[0, y], [w, y], [w, h]], "dim"]),
+                json!(["polygon", [[w, y], [0, y]], "dim"]),
+                json!(["plate", w, y, text, "text", "bad", { "right": true, "above": true, "edge": "dim" }]),
+                json!(["plate", h, y, text, "#ffffff", "#000000", { "mono": true }]),
             ]);
         }
     }
     let answer = json!({ "shapes": shapes, "height": 200 });
     let drawing = read(&answer, 16.0);
-    assert!(drawing.unknown.is_empty(), "{:?}", drawing.unknown);
+    // Left out: an edge only a mark knows, and a polygon of two points or one
+    // that is not convex.
+    assert_eq!(drawing.unknown, ["box", "line", "circle", "polygon"]);
     let mut shown = Shown::default();
     shown.drawing.clone_from(&drawing);
     let ctx = egui::Context::default();
