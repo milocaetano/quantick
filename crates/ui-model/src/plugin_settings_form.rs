@@ -227,7 +227,8 @@ impl Field {
             Draft::Choice { now, .. } => missing(now.is_none()),
             Draft::Secret { typed, remove, .. } => typed.fault().or_else(|| {
                 let lost = moved && !self.inherited();
-                let none = typed.chars() == 0 && (!self.secret_set() || *remove || lost);
+                // "Clear" is asked for: a required secret can be removed.
+                let none = !*remove && typed.chars() == 0 && (!self.secret_set() || lost);
                 (self.view.required && none).then(|| match lost {
                     true => "enter it again".to_owned(),
                     false => "is required".to_owned(),

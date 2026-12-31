@@ -115,3 +115,13 @@ fn closing_says_nothing_was_saved_only_after_typing() {
     form.typed = true;
     assert_eq!(form.closing(), Some(NOTHING_SAVED));
 }
+
+#[test]
+fn a_required_secret_can_be_cleared() {
+    let mut form = form();
+    let Draft::Secret { remove, .. } = &mut field(&mut form, "key").draft else {
+        panic!("key is a secret");
+    };
+    *remove = true;
+    assert_eq!(form.save_input().unwrap()["clear_secrets"], json!(["key"]));
+}
