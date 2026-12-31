@@ -297,10 +297,13 @@ fn another_login_says_its_own_reason() {
     sent_nothing(&script);
 }
 
+/// A case's name and what makes the state without the position untrusted.
+type Untrusted = (&'static str, fn(&mut Script));
+
 /// A terminal on its way out lists no position first, or cannot list any.
 #[test]
 fn a_logout_after_a_state_without_the_position_is_still_said() {
-    let untrusted: [(&str, fn(&mut Script)); 5] = [
+    let untrusted: [Untrusted; 5] = [
         ("one state", |_| {}),
         ("account unread", |script| {
             script.reconcile.account_unread = true
