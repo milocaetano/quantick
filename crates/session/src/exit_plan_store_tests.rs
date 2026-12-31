@@ -69,7 +69,13 @@ fn a_plan_moves_between_the_files_and_is_never_lost() {
     let old = quantick_paper::state::load(&sidecar);
     assert_eq!(old.order_strategies.as_deref(), Some(&[][..]));
 
-    // A crash between the two writes leaves the name in both: points win.
+    // A crash between the two writes leaves the old copy behind: points win.
+    let file = sidecar.with_file_name(EXIT_PLANS_FILE);
+    let mut moving = versioned_store::read(&file, parse)
+        .expect("readable")
+        .expect("written");
+    moving.superseded = ticks.to_vec();
+    assert!(write(&file, &moving));
     quantick_paper::state::save(&sidecar, &state(&ticks, "A"));
     assert_eq!(
         load(&sidecar).order_strategies.as_deref(),
@@ -78,6 +84,23 @@ fn a_plan_moves_between_the_files_and_is_never_lost() {
 
     save(&sidecar, &state(&ticks, "A"));
     assert_eq!(load(&sidecar).order_strategies.as_deref(), Some(&ticks[..]));
+}
+
+#[test]
+fn a_plan_of_the_same_name_from_an_older_build_is_kept() {
+    let home = ScratchDir::new("exit-plans-same-name");
+    let sidecar = home.path().join(quantick_paper::state::STATE_FILE);
+    save(&sidecar, &state(&[plan("A", None, Some(100))], "A"));
+    let older = [plan("A", Some(20), None), plan("A", Some(30), None)];
+    quantick_paper::state::save(&sidecar, &state(&older, "A"));
+
+    let loaded = load(&sidecar);
+
+    let names: Vec<_> = (loaded.order_strategies.iter().flatten())
+        .map(|plan| plan.name.as_str())
+        .collect();
+    assert_eq!(names, ["A 2", "A", "A"]);
+    assert_eq!(loaded.selected_order_strategy.as_deref(), Some("A 2"));
 }
 
 #[test]
