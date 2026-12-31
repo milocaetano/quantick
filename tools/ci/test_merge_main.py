@@ -15,6 +15,7 @@ FLAG = "--fixes-red-check"
 
 class MergeMain(unittest.TestCase):
     def run_case(self, args=(), pushed=True, conflict=False, github="MERGEABLE", marker=False):
+        base = "dev"
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root:
             stubs, repo = os.path.join(root, "bin"), os.path.join(root, "repo")
             os.mkdir(stubs)
@@ -24,6 +25,7 @@ class MergeMain(unittest.TestCase):
                     stub.write(f"#!/bin/sh\n{body}\n")
                 os.chmod(path, 0o755)
             env = dict(os.environ, PATH=stubs + os.pathsep + os.environ["PATH"], GIT_CONFIG_GLOBAL=os.devnull)
+            env.pop("QUANTICK_BASE", None)
             for role in ("AUTHOR", "COMMITTER"):
                 env |= {f"GIT_{role}_NAME": "t", f"GIT_{role}_EMAIL": "t@example.com"}
 
@@ -36,24 +38,24 @@ class MergeMain(unittest.TestCase):
                 git("add", "-A")
                 git("commit", "-qm", text)
 
-            git("init", "-q", "--bare", "-b", "main", "origin.git", cwd=root)
+            git("init", "-q", "--bare", "-b", base, "origin.git", cwd=root)
             git("clone", "-q", "origin.git", "repo", cwd=root)
-            git("checkout", "-qB", "main")
+            git("checkout", "-qB", base)
             os.makedirs(os.path.join(repo, "schemas", "control"))
             commit("schemas/control/a.json", "{}")
-            git("push", "-q", "origin", "main")
+            git("push", "-q", "origin", base)
             git("checkout", "-qb", "work")
             commit("work.txt", "work")
             if pushed:
                 git("push", "-q", "origin", "work")
-            git("checkout", "-q", "main")
-            commit("work.txt" if conflict else "main.txt", "main")
-            git("push", "-q", "origin", "main")
+            git("checkout", "-q", base)
+            commit("work.txt" if conflict else "base.txt", "base")
+            git("push", "-q", "origin", base)
             git("checkout", "-q", "work")
             if marker:
                 open(os.path.join(repo, ".git", "merge-main-regenerate"), "w").close()
             done = subprocess.run(("sh", SCRIPT, *args), cwd=repo, env=env, capture_output=True, text=True)
-            behind = int(git("rev-list", "--count", "HEAD..origin/main"))
+            behind = int(git("rev-list", "--count", f"HEAD..origin/{base}"))
             merging = os.path.exists(os.path.join(repo, ".git", "MERGE_HEAD"))
             return done, "merged" if not behind else "merging" if merging else "untouched"
 

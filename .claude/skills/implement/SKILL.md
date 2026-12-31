@@ -9,7 +9,7 @@ Write plans and `/goal` instructions in English; preserve exact paths and identi
 Allow targeted reads, `needs-owner` issues and one plan MD.
 Do not change code/config/Git, create worktrees, run tests/agents/reviews, open PRs or execute `/goal`.
 Exception to this section: a subagent briefed to deliver the change saves the plan, then follows `references/execute.md` itself; the done conditions of the `/goal` line below still apply.
-Target: `main`; for another, stop without a plan or `/goal` line.
+Target: `dev`, or `main` for a hotfix the owner asked for; for another, stop without a plan or `/goal` line.
 
 # Minimal context
 Aim for <=200 tokens a plan; never pad.
