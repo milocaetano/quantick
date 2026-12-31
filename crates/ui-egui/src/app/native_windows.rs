@@ -301,39 +301,34 @@ fn answer_close(
             tell(egui::ViewportCommand::CancelClose);
         }
     } else if asked {
-        if app.runtime.tabs.windows().windows().len() == 1 && !app.presentation.native.final_exit {
+        // An exit under way takes every window as it stands.
+        if app.presentation.native.final_exit {
+            return true;
+        }
+        // The main window's close quits, as the last window's does.
+        if window == WindowId::ROOT || app.runtime.tabs.windows().windows().len() == 1 {
             let tabs = app.runtime.tabs.iter_with_ids().map(|(id, _)| id).collect();
             let exit = WorkspaceCommand::Close(CloseScope::App, tabs);
             apply_menu_command_on(app, ctx, MenuCommand::Workspace(exit));
             let close = &mut app.chrome.window_menu.tab_workspace.close;
             if !app.presentation.native.exit_when_settled(close, ctx) {
                 tell(egui::ViewportCommand::CancelClose);
+                // The question shows in the window asked to close.
+                // It is live, checked above; a refusal leaves focus as it is.
+                _ = app.runtime.tabs.focus_window(window);
+                tell(egui::ViewportCommand::Focus);
                 if info.minimized == Some(true) {
                     tell(egui::ViewportCommand::Minimized(false));
                 }
             }
             return true;
         }
-        let closed = match app.runtime.tabs.close_window(window) {
-            Ok(closed) => closed,
-            Err(error) => {
-                tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_CLOSE_REFUSED", window = window.0, ?error, action = "cancel_close", "a native window could not be closed");
-                tell(egui::ViewportCommand::CancelClose);
-                return true;
-            }
-        };
-        match closed {
-            Some(_) => {
-                tell(egui::ViewportCommand::CancelClose);
-                // A child told from a hidden tick has no paint to drop it.
-                if window == WindowId::ROOT || target != ctx.viewport_id() {
-                    tell(egui::ViewportCommand::Visible(false));
-                }
-            }
-            None => {
-                app.presentation.native.final_exit = true;
-                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
-            }
+        tell(egui::ViewportCommand::CancelClose);
+        if let Err(error) = app.runtime.tabs.close_window(window) {
+            tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_CLOSE_REFUSED", window = window.0, ?error, action = "cancel_close", "a native window could not be closed");
+        } else if target != ctx.viewport_id() {
+            // A child told from a hidden tick has no paint to drop it.
+            tell(egui::ViewportCommand::Visible(false));
         }
     }
     asked

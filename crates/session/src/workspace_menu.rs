@@ -123,6 +123,7 @@ impl WorkspaceMenuState {
     pub fn asking(&self) -> bool {
         self.close.question().is_some()
             || self.close.script_question().is_some()
+            || self.close.windows_question().is_some()
             || self.switch.question().is_some()
     }
 
