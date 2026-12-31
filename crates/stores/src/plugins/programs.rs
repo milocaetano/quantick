@@ -55,7 +55,7 @@ fn write_baseline(plugins_root: &Path) -> Result<(), StoreError> {
     save_state_file(plugins_root, &state)?;
     let path = plugins_root.join(PROGRAMS_BASELINE_FILE);
     let text = "A program plugin first seen after this file was written starts off.\n";
-    crate::atomic_write::atomic_write(&path, text.to_owned())
+    crate::atomic_write::atomic_write(&path, text)
         .map_err(|e| StoreError::io(format!("could not write '{}'", path.display()), e))
 }
 
