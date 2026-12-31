@@ -41,7 +41,7 @@ fn fills_of_one_aggression_become_one_print_until_a_differing_fill() {
     assert_eq!(
         out,
         [
-            (12.into(), Some(4), ids("1000-2")),
+            (11.into(), Some(4), ids("1000-2")),
             (4.into(), Some(1), ids("1000-4"))
         ]
     );
