@@ -1,0 +1,6 @@
+{"type":"book_snapshot","symbol":"BTCUSDT.p","timestamp_ms":1700000000099,"sequence":100,"bids":[{"price":"60000.00","quantity":"1"},{"price":"59999.00","quantity":"2"}],"asks":[{"price":"60001.00","quantity":"1"},{"price":"60002.00","quantity":"3"}],"coverage":{"limited":1000}}
+{"type":"book_delta","symbol":"BTCUSDT.p","timestamp_ms":1700000000100,"sequence":101,"bids":[{"price":"60000.00","quantity":"4"}],"asks":[]}
+{"type":"book_delta","symbol":"BTCUSDT.p","timestamp_ms":1700000000200,"sequence":103,"bids":[],"asks":[{"price":"60001.00","quantity":"0"}]}
+{"type":"book_down","symbol":"BTCUSDT.p","resyncing":false}
+{"type":"book_snapshot","symbol":"BTCUSDT.p","timestamp_ms":1700000000399,"sequence":100,"bids":[{"price":"60000.00","quantity":"1"},{"price":"59999.00","quantity":"2"}],"asks":[{"price":"60001.00","quantity":"1"},{"price":"60002.00","quantity":"3"}],"coverage":{"limited":1000}}
+{"type":"book_delta","symbol":"BTCUSDT.p","timestamp_ms":1700000000400,"sequence":102,"bids":[{"price":"59998.00","quantity":"7"}],"asks":[]}

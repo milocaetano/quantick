@@ -232,7 +232,7 @@ fn script(case: &str) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
-fn matches_golden(case: &str, frames: &[PluginToHostMsg]) {
+fn matches_said(case: &str, frames: &[PluginToHostMsg]) {
     let path = golden_path(&format!("{case}.plugin.ndjson"));
     let said: String = (frames.iter())
         .map(|frame| serde_json::to_string(frame).unwrap() + "\n")
@@ -263,7 +263,7 @@ async fn a_tape_is_what_the_recording_says_through_every_reconnect() {
         .await;
         let frames = host.heard(QUIET).await;
         if symbol == "BTCUSDT" {
-            matches_golden("tape", &frames);
+            matches_said("tape", &frames);
         } else {
             let spot = std::fs::read_to_string(golden_path("tape.plugin.ndjson")).unwrap();
             let got: String = (frames.iter())
@@ -274,15 +274,20 @@ async fn a_tape_is_what_the_recording_says_through_every_reconnect() {
     }
 }
 
+/// USD-M names each update's predecessor, so a broken chain reads differently
+/// there and has a recording of its own.
 #[tokio::test]
 async fn a_book_out_of_sequence_is_dropped_said_and_rebuilt() {
-    let mut host = Host::start(script("book")).await;
-    host.say(HostToPluginMsg::SubscribeBook {
-        symbol: "BTCUSDT".to_owned(),
-        depth: None,
-    })
-    .await;
-    matches_golden("book", &host.heard(QUIET).await);
+    for (symbol, case) in [("BTCUSDT", "book"), ("BTCUSDT.p", "book.futures")] {
+        let mut host = Host::start(script("book")).await;
+        host.say(HostToPluginMsg::SubscribeBook {
+            symbol: symbol.to_owned(),
+            depth: None,
+        })
+        .await;
+        let frames = host.heard(QUIET).await;
+        matches_said(case, &frames);
+    }
 }
 
 #[tokio::test]
@@ -298,7 +303,7 @@ async fn candle_requests_are_each_answered_in_turn() {
         })
         .await;
     }
-    matches_golden("candles", &host.heard(QUIET).await);
+    matches_said("candles", &host.heard(QUIET).await);
 }
 
 /// An older page is named by the id of the oldest print the chart holds, and by
