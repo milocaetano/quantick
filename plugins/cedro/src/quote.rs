@@ -6,31 +6,18 @@
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
+use quantick_plugin_protocol::PluginDataMode;
 use rust_decimal::Decimal;
-use serde::{Deserialize, Serialize};
 
 use crate::time::{CivilDate, parse_yyyymmdd};
 
-/// Market data timeliness classification reported by Cedro (`SQT` field 96 or `GUP PM`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DataMode {
-    Realtime,
-    Delay,
-    Eod,
-    #[default]
-    Unknown,
-}
-
-impl DataMode {
-    /// Parse Cedro's `SQT` field 96 (`RT`, `D`, `EOD`) or `GUP PM` permission flag (`R`, `D`).
-    pub fn from_cedro_flag(raw: &str) -> Self {
-        match raw.trim().to_ascii_uppercase().as_str() {
-            "RT" | "R" | "REALTIME" | "REAL_TIME" => Self::Realtime,
-            "D" | "DELAY" | "DELAYED" => Self::Delay,
-            "EOD" | "END_OF_DAY" => Self::Eod,
-            _ => Self::Unknown,
-        }
+/// Parse Cedro's `SQT` field 96 (`RT`, `D`, `EOD`) or `GUP PM` permission flag (`R`, `D`).
+pub fn data_mode_from_cedro_flag(raw: &str) -> PluginDataMode {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "RT" | "R" | "REALTIME" | "REAL_TIME" => PluginDataMode::Realtime,
+        "D" | "DELAY" | "DELAYED" => PluginDataMode::Delay,
+        "EOD" | "END_OF_DAY" => PluginDataMode::Eod,
+        _ => PluginDataMode::Unknown,
     }
 }
 
@@ -45,7 +32,7 @@ pub struct QuoteReference {
     pub last: Option<Decimal>,
     pub tick_size: Option<Decimal>,
     pub session_date: Option<String>,
-    pub data_mode: DataMode,
+    pub data_mode: PluginDataMode,
 }
 
 /// Persistent incremental `SQT` field store for a single symbol.
@@ -97,13 +84,13 @@ impl SymbolQuoteState {
     /// Build a `QuoteReference` snapshot from the currently merged fields.
     ///
     /// If field `96` is absent or unknown, falls back to `fallback_mode` (e.g. from `GUP PM`).
-    pub fn to_reference(&self, fallback_mode: DataMode) -> QuoteReference {
+    pub fn to_reference(&self, fallback_mode: PluginDataMode) -> QuoteReference {
         let field_mode = self
             .field(96)
-            .map(DataMode::from_cedro_flag)
-            .unwrap_or(DataMode::Unknown);
+            .map(data_mode_from_cedro_flag)
+            .unwrap_or(PluginDataMode::Unknown);
         let data_mode = match field_mode {
-            DataMode::Unknown => fallback_mode,
+            PluginDataMode::Unknown => fallback_mode,
             explicit => explicit,
         };
 
@@ -173,7 +160,7 @@ mod tests {
         // Subsequent tick only updates high (11) and low (12).
         state.merge(&[(11, "132450".into()), (12, "131200".into())]);
 
-        let quote = state.to_reference(DataMode::Unknown);
+        let quote = state.to_reference(PluginDataMode::Unknown);
         assert_eq!(quote.symbol, "WINFUT");
         assert_eq!(quote.prev_close, Some(Decimal::from(131500)));
         assert_eq!(quote.open, Some(Decimal::from(131800)));
@@ -182,7 +169,7 @@ mod tests {
         assert_eq!(quote.last, Some(Decimal::from(132000)));
         assert_eq!(quote.tick_size, Some(Decimal::from(5)));
         assert_eq!(quote.session_date.as_deref(), Some("20260415"));
-        assert_eq!(quote.data_mode, DataMode::Realtime);
+        assert_eq!(quote.data_mode, PluginDataMode::Realtime);
     }
 
     #[test]
@@ -204,9 +191,9 @@ mod tests {
         let mut state = SymbolQuoteState::new("PETR4");
         state.merge(&[(54, "20260415".into()), (13, "38.50".into())]);
 
-        let quote = state.to_reference(DataMode::Delay);
+        let quote = state.to_reference(PluginDataMode::Delay);
         assert_eq!(quote.session_date.as_deref(), Some("20260415"));
-        assert_eq!(quote.data_mode, DataMode::Delay);
+        assert_eq!(quote.data_mode, PluginDataMode::Delay);
         assert_eq!(quote.prev_close, Some(Decimal::from_str("38.5").unwrap()));
     }
 }

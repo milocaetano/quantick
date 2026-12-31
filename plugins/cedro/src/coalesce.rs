@@ -4,10 +4,8 @@
 //! orders). The smallest numeric `trade_id` names the print (else the first fill's), so a snapshot
 //! sent newest-first names a print exactly as the live stream did and the tape journal can dedup it.
 
+use quantick_plugin_protocol::{PluginTradeSide, PluginTradeWire};
 use std::collections::BTreeMap;
-
-use crate::plugin_wire::PluginTradeWire;
-use crate::protocol::Aggressor;
 
 /// One pending print per symbol, held until a differing fill or a flush releases it.
 #[derive(Debug, Default)]
@@ -19,7 +17,7 @@ impl FillCoalescer {
     /// Fold `fill` into `symbol`'s pending print; returns the print it displaces, if any.
     pub fn push(&mut self, symbol: &str, fill: PluginTradeWire) -> Option<PluginTradeWire> {
         if let Some(print) = self.pending.get_mut(symbol)
-            && print.side != Aggressor::Unknown
+            && print.side != PluginTradeSide::Unknown
             && (print.timestamp_ms, print.price, print.side)
                 == (fill.timestamp_ms, fill.price, fill.side)
         {

@@ -227,6 +227,7 @@ dependencies = [
 name = "quantick-plugin-cedro"
 version = "0.1.0"
 dependencies = [
+ "quantick-plugin-protocol",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -234,6 +235,14 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "quantick-plugin-protocol"
+version = "0.1.0"
+dependencies = [
+ "rust_decimal",
+ "serde",
 ]
 
 [[package]]
