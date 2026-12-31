@@ -5,56 +5,55 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use quantick_control::error::codes;
+use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::plugin_list::settings::{
     PluginSettings, PluginSettingsChanged, READ_CAPABILITY_ID, SET_CAPABILITY_ID,
 };
 use quantick_control_wire::command::Invoke;
 use quantick_ui_model::plugin_panel as model;
 use quantick_ui_model::plugin_settings_form::{Ask, SettingsForm};
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::PanelHand;
 
-/// `id` as the trader's hand with `input`; of a refusal, whether nothing was
-/// written and why.
+/// `id` as the trader's hand with `input`.
 fn call<H: PanelHand + ?Sized>(
     host: &mut H,
     id: &'static str,
     input: Value,
-) -> Result<Value, (bool, String)> {
+) -> Result<Value, ControlError> {
     let call = Invoke {
         id,
         version: 1,
         input,
     };
-    host.invoke(call).map_err(|refused| {
-        let nothing_written = refused.code.as_str() == codes::INVALID_REQUEST;
-        (nothing_written, refused.message)
-    })
+    host.invoke(call)
 }
 
-fn read<H: PanelHand + ?Sized>(host: &mut H, plugin: &str) -> Result<PluginSettings, String> {
-    let input = json!({ "plugin": plugin });
-    let answer = call(host, READ_CAPABILITY_ID, input).map_err(|(_, why)| why)?;
-    serde_json::from_value(answer).map_err(|why| why.to_string())
+/// `answer` as the shape its call declares.
+fn decoded<T: DeserializeOwned>(answer: Value) -> Result<T, ControlError> {
+    serde_json::from_value(answer)
+        .map_err(|why| ControlError::known(codes::CAPABILITY_UNAVAILABLE, why.to_string(), false))
+}
+
+fn read<H: PanelHand + ?Sized>(host: &mut H, plugin: &str) -> Result<PluginSettings, ControlError> {
+    decoded(call(host, READ_CAPABILITY_ID, json!({ "plugin": plugin }))?)
 }
 
 fn save<H: PanelHand + ?Sized>(host: &mut H, form: &Rc<RefCell<SettingsForm>>) {
     let Some(input) = form.borrow_mut().save_input() else {
         return;
     };
-    let answer = call(host, SET_CAPABILITY_ID, input).and_then(|answer| {
-        let done = serde_json::from_value::<PluginSettingsChanged>(answer);
-        done.map_err(|why| (false, why.to_string()))
-    });
+    let answer = call(host, SET_CAPABILITY_ID, input).and_then(decoded::<PluginSettingsChanged>);
     let reenter = match answer {
         Ok(done) => {
             form.borrow_mut().saved(&done);
             done.reenter_secrets
         }
-        Err((nothing_written, why)) => {
-            if !form.borrow_mut().refused(nothing_written, &why) {
+        Err(why) => {
+            let nothing_written = why.code.as_str() == codes::INVALID_REQUEST;
+            if !form.borrow_mut().refused(nothing_written, &why.message) {
                 return;
             }
             Vec::new()
@@ -67,7 +66,7 @@ fn save<H: PanelHand + ?Sized>(host: &mut H, form: &Rc<RefCell<SettingsForm>>) {
         Err(why) => {
             let panel = host.plugin_panel();
             (panel.slot.open, panel.form) = (None, None);
-            panel.refused = Some(why);
+            panel.refused = Some(why.message);
         }
     }
 }
@@ -111,7 +110,7 @@ pub(super) fn settle<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
         Err(why) => {
             let panel = host.plugin_panel();
             panel.slot.open = None;
-            panel.refused = Some(why);
+            panel.refused = Some(why.message);
         }
     }
 }

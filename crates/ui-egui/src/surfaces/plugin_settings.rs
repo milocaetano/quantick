@@ -175,7 +175,6 @@ fn draw_field(
             remove,
         } => {
             let lost = moved && secret_set && !inherited;
-            let open = !*remove && (*replace || !secret_set || lost);
             ui.horizontal_wrapped(|ui| {
                 let state = match () {
                     () if *remove => "will be removed",
@@ -190,7 +189,7 @@ fn draw_field(
                         typed.clear();
                     }
                 } else if secret_set {
-                    if !open && ui.small_button("Replace").clicked() {
+                    if !*replace && !lost && ui.small_button("Replace").clicked() {
                         (*replace, changed) = (true, true);
                         ui.memory_mut(|memory| memory.request_focus(id));
                     }
@@ -200,7 +199,8 @@ fn draw_field(
                     }
                 }
             });
-            if open {
+            // Read after the row, so "Replace" shows the field this frame.
+            if !*remove && (*replace || !secret_set || lost) {
                 let length = typed.chars();
                 let field = secret_field(ui, id, typed, &field.view.label);
                 changed |= typed.chars() != length;
