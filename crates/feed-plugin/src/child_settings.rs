@@ -52,7 +52,7 @@ pub(crate) fn hand_over(settings: ChildSettings, command: &mut Command) -> Scrub
         }
     }
     // The longest first, so that one inside another does not leave the rest.
-    marks.sort_by(|a: &(usize, [u8; 32]), b| b.0.cmp(&a.0));
+    marks.sort_by_key(|mark: &(usize, [u8; 32])| std::cmp::Reverse(mark.0));
     Scrub { marks }
 }
 

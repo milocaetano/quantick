@@ -144,7 +144,8 @@ fn a_value_the_manifest_does_not_take_is_said_kept_and_not_sent() {
 
 #[test]
 fn a_secret_name_follows_the_data_folder_however_it_is_written() {
-    let root = std::env::temp_dir().join("Some Home");
+    // Made absolute against the working folder; nothing is written.
+    let root = PathBuf::from("Some Home");
     let name = secret_name(&root, "p", "k");
     assert_eq!(secret_name(&root.join(""), "p", "k"), name);
     assert_ne!(secret_name(&root.join("other"), "p", "k"), name);
