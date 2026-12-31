@@ -32,8 +32,9 @@ use crate::projection::tape_group::merge_groups;
 use crate::projection::tiers::aggression_primitive;
 use crate::projection::{AggressionPrimitive, DotSizing, TapeDotGeometry, draws_bubble};
 
-/// The zoom levels a pane keeps beside the one drawn.
-const KEPT_LEVELS: usize = 2;
+/// The zoom levels a pane keeps beside the one drawn: enough to wheel from
+/// minutes to seconds and back onto the groups it left.
+pub(crate) const KEPT_LEVELS: usize = 8;
 
 /// How much wider one level draws a millisecond than the one below it, a few
 /// wheel notches apart.

@@ -27,6 +27,8 @@ use crate::projection::{
 mod native_fact_tests;
 
 mod sealed;
+#[cfg(test)]
+pub(crate) use sealed::KEPT_LEVELS;
 
 mod work;
 pub use work::TapeWork;

@@ -229,8 +229,8 @@ fn a_held_window_draws_the_bubbles_the_live_tape_drew() {
 
 /// Time no live tape grouped is grouped once a zoom level, as a pane opened
 /// at that zoom groups it: a drag over it and back, and a zoom away and back,
-/// group nothing again and never fold a cell twice. A third level away the
-/// first is let go.
+/// group nothing again and never fold a cell twice. Past the levels kept the
+/// oldest is let go.
 #[test]
 fn only_a_new_zoom_level_groups_time_again() {
     let trades = tape();
@@ -268,18 +268,22 @@ fn only_a_new_zoom_level_groups_time_again() {
     assert!(shared(&closer[0]) > shared(&first[0]), "finer up close");
     assert_eq!(visit(&mut pane, 120_000), (first.clone(), twice), "back");
     assert_eq!(visit(&mut pane, 30_000), (closer, twice), "and forth");
-    visit(&mut pane, 9_000);
-    let (_, thrice) = visit(&mut pane, 4_000);
+    // Each halving of the price axis is another level.
+    let (low, high) = pane.prices;
+    let mut away = twice;
+    for halvings in 1..=crate::projection::KEPT_LEVELS {
+        pane.prices = (low, low + (high - low) / f64::from(1 << halvings));
+        let (_, counts) = visit(&mut pane, 120_000);
+        assert!(counts.0 > away.0, "a price zoom groups too");
+        away = counts;
+    }
+    pane.prices = (low, high);
     let (again, back) = visit(&mut pane, 120_000);
     let mut cold = opened(120_000);
     cold.memory = TapeDotMemory::default();
     let cold = visit(&mut cold, 120_000).0;
     assert!(again == cold, "a level let go is grouped afresh");
-    assert!(back.0 > thrice.0, "and is grouped again");
-    let (low, high) = pane.prices;
-    pane.prices = (low, low + (high - low) / 4.0);
-    let (_, priced) = visit(&mut pane, 120_000);
-    assert!(priced.0 > back.0, "a price zoom groups too");
+    assert!(back.0 > away.0, "and is grouped again");
 }
 
 /// A zoom of the live tape groups it again, and a hold there shows the
