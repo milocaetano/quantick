@@ -363,7 +363,7 @@ pub fn recipe_signal<T: TabRecordRead>(
         for pane in panes(tab) {
             let read = pane.layer_read();
             read.style.revision().hash(&mut hash);
-            let spec = pane.series().state.spec();
+            let spec = pane.chosen_spec();
             pane_setting::hash_into(settings_read(pane, window), PANE_SETTINGS, &mut hash);
             (pane.layout_id(), read.mask(style)).hash(&mut hash);
             (spec.id(), spec.parameter(), spec.choice()).hash(&mut hash);
