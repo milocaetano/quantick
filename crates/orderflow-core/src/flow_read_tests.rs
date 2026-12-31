@@ -743,7 +743,7 @@ fn every_fall_past_the_band_of_the_full_depth_fixture_is_read() {
 #[test]
 fn a_capped_history_reports_its_reduction_floor_and_reads_all_after_it() {
     let capped = CaptureConfig {
-        max_history_bytes: 48 * 1_024,
+        max_history_runs: 300,
         ..config()
     };
     let (snapshot, updates) = btc_depth_updates(1_000);
