@@ -6,8 +6,7 @@ use std::rc::Rc;
 
 use egui_kittest::kittest::Queryable as _;
 use quantick_control::id::{IdempotencyKey, RequestId};
-use quantick_control_local::client::LocalClient;
-use quantick_shell_runtime::plugin_panel::PanelHand as _;
+use quantick_control_local::client::discover_in;
 use quantick_ui_model::plugin_settings_form::{Draft, SettingsForm};
 use serde_json::json;
 
@@ -38,7 +37,7 @@ impl Open {
     fn new() -> Self {
         let (mut app, _commands) = app_with_history(40);
         app.surfaces.dock.open_tab(DockTab::Plugins);
-        let form = app.plugin_panel().hold_form(form());
+        let form = app.runtime.plugin_panel.hold_form(form());
         let h = app_harness(app, TEST_WINDOW);
         let mut open = Self { h, form };
         open.until("password");
@@ -140,7 +139,7 @@ fn an_agent_neither_opens_nor_closes_over_unsaved_edits() {
     open.key(egui::Key::Num7, egui::Modifiers::NONE, Some("7777"));
     grant_annotate_for_test(open.h.state_mut(), "all-reads,cockpit,cockpit.layout");
     let directory = gateway_on(&mut open.h, "plugin-settings-agent");
-    let client = LocalClient::connect(&directory, None, cockpit_test_options());
+    let client = discover_in(&directory, &cockpit_test_options());
     let mut client = client.expect("the agent connects");
     for (at, (call, input)) in [
         ("plugin.settings.form", json!({ "close": true })),
@@ -167,6 +166,6 @@ fn an_agent_neither_opens_nor_closes_over_unsaved_edits() {
         assert!(said.contains("unsaved edits"), "{call} {input}: {said}");
     }
     open.h.run_steps(3);
-    let panel = open.h.state_mut().plugin_panel();
+    let panel = &open.h.state().runtime.plugin_panel;
     assert!(panel.form_edited(), "the form stands");
 }
