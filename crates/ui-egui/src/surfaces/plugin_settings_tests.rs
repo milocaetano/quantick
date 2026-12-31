@@ -8,7 +8,7 @@ use super::secret_field;
 #[test]
 fn the_secret_field_counts_as_a_text_field() {
     let ctx = egui::Context::default();
-    let id = egui::Id::new("secret");
+    let id = egui::Id::unique("secret");
     let mut text = SecretText::default();
     ctx.memory_mut(|memory| memory.request_focus(id));
     let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
