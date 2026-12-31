@@ -90,21 +90,14 @@ impl BookDelta {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DepthEvent {
     Status {
-        symbol: String,
-        generation: u64,
         status: DepthStatus,
     },
     Snapshot {
-        symbol: String,
-        generation: u64,
-        observed_at_ms: i64,
         effective_at_ms: i64,
         price_step: Option<Decimal>,
         snapshot: BookSnapshot,
     },
     Update {
-        symbol: String,
-        generation: u64,
         event_time_ms: i64,
         delta: BookDelta,
     },

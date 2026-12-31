@@ -5,7 +5,6 @@ use quantick_plugin_protocol::{PluginCandleWire, PluginToHostMsg};
 use tokio::sync::mpsc::{Sender, UnboundedReceiver};
 use tracing::warn;
 
-use crate::BinanceMarket;
 use crate::klines::{BinanceKlineHttp, DAY_MS, KlineSource, fetch_history, kline_interval_for};
 use crate::plan::plan;
 
@@ -83,12 +82,6 @@ pub async fn serve(
             return;
         }
     }
-}
-
-/// The source for `symbol`'s market.
-#[must_use]
-pub fn source_for(symbol: &str) -> BinanceKlineHttp {
-    BinanceKlineHttp::for_market(BinanceMarket::of(symbol))
 }
 
 /// `None` once nothing listens. Every request is answered, the failed ones too:

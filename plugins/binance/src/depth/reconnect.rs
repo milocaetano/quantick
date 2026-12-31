@@ -81,8 +81,6 @@ pub async fn run_depth_with_reconnect<S: DepthSnapshotSource>(
         );
         if events
             .send(DepthEvent::Status {
-                symbol: symbol.clone(),
-                generation,
                 status: DepthStatus::Disconnected { error_class },
             })
             .await

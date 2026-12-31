@@ -11,6 +11,7 @@ use crate::depth::{
     run_depth_with_reconnect,
 };
 use crate::outbound::{Outbound, Task};
+use crate::reference::tick_quote;
 
 /// REST levels per side asked for, unless `QUANTICK_BOOK_DEPTH` says.
 pub const DEFAULT_BOOK_DEPTH: u16 = 1_000;
@@ -44,9 +45,17 @@ fn levels(raw: Vec<DepthLevel>) -> Vec<PluginBookLevelWire> {
         .collect()
 }
 
-/// The frame of one capture event, if quantick is told of it.
-#[must_use]
-pub fn frame(symbol: &str, event: DepthEvent) -> Option<PluginToHostMsg> {
+/// The frames of one capture event: a snapshot is preceded by the tick read
+/// with it, which the host puts on the image.
+pub fn frames(symbol: &str, event: DepthEvent) -> impl Iterator<Item = PluginToHostMsg> {
+    let tick = match &event {
+        DepthEvent::Snapshot { price_step, .. } => price_step.map(|tick| tick_quote(symbol, tick)),
+        _ => None,
+    };
+    tick.into_iter().chain(frame(symbol, event))
+}
+
+fn frame(symbol: &str, event: DepthEvent) -> Option<PluginToHostMsg> {
     let symbol = symbol.to_owned();
     let down = |resyncing| PluginToHostMsg::BookDown {
         symbol: symbol.clone(),
@@ -111,10 +120,10 @@ pub async fn run(symbol: String, source: BookSource, out: Outbound) {
         .await;
     }));
     while let Some(event) = events.recv().await {
-        if let Some(message) = frame(&symbol, event)
-            && out.send(message).await.is_none()
-        {
-            return;
+        for message in frames(&symbol, event) {
+            if out.send(message).await.is_none() {
+                return;
+            }
         }
     }
 }

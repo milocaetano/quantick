@@ -268,14 +268,14 @@ impl Tape {
             .await
     }
 
-    /// Fetch by id what traded between the opening history and `next`, the
-    /// first live print past it. What the venue does not return stays missing,
-    /// and `next` marks it as a gap.
-    async fn close_opening_hole(&mut self, next: &Trade) -> Option<()> {
+    /// What traded between the opening history and `next`, the first live
+    /// print past it, fetched by id. What the venue does not return stays
+    /// missing, and the print after it marks it as a gap.
+    async fn opening_hole(&self, next: &Trade) -> Vec<Trade> {
         let missing = self.continuity.missing_before(next);
         let Some(missing) = missing.filter(|ids| ids.end - ids.start <= OPENING_PRINTS as u64)
         else {
-            return Some(());
+            return Vec::new();
         };
         let trades = fetch_missing(&self.http, &self.symbol, missing.clone()).await;
         info!(
@@ -285,21 +285,7 @@ impl Tape {
             fetched = trades.len(),
             "opening hole read"
         );
-        let gaps: Vec<Gap> = trades
-            .iter()
-            .filter_map(|trade| {
-                self.admission.observe(trade.agg_id);
-                self.continuity.observe(trade)
-            })
-            .collect();
-        if !trades.is_empty() {
-            // The live tape has not started, so these are still history.
-            self.backfill_frames(&trades, PRINTS_PER_FRAME).await?;
-        }
-        for gap in gaps {
-            self.gap(gap).await?;
-        }
-        Some(())
+        trades
     }
 
     async fn batch(&self, batch: &mut Vec<Trade>) -> Option<()> {
@@ -319,8 +305,10 @@ impl Tape {
         self.out.send(message).await
     }
 
-    /// Put the live executions on the tape, unless the session already holds
-    /// one or cannot tell.
+    /// Put the live executions on the tape, after what the opening missed.
+    /// A recovered print is a print like any other: the protocol takes no
+    /// second history, and the host's kept tape would drop what one repeats
+    /// of its newest millisecond.
     async fn on_live(&mut self, trades: Vec<Trade>) -> Option<()> {
         let mut batch = Vec::with_capacity(trades.len());
         for trade in trades {
@@ -331,24 +319,36 @@ impl Tape {
                     continue;
                 }
                 self.opening = false;
-                self.close_opening_hole(&trade).await?;
+                for recovered in self.opening_hole(&trade).await {
+                    self.put(recovered, &mut batch).await?;
+                }
             }
-            let admission = self.admission.observe(trade.agg_id);
-            if let Some(gap) = self.continuity.observe(&trade) {
-                self.batch(&mut batch).await?;
-                self.gap(gap).await?;
-            }
-            match admission {
-                TradeAdmission::Accept => batch.push(trade),
-                TradeAdmission::Duplicate => {}
-                TradeAdmission::TooOld => warn!(
-                    symbol = self.symbol,
-                    agg_id = trade.agg_id,
-                    "old execution not admitted: duplicate status cannot be verified"
-                ),
-            }
+            self.put(trade, &mut batch).await?;
         }
         self.batch(&mut batch).await
+    }
+
+    /// Add one execution to `batch`, unless the session already holds it or
+    /// cannot tell, sending what waits before any hole it shows.
+    async fn put(&mut self, trade: Trade, batch: &mut Vec<Trade>) -> Option<()> {
+        let admission = self.admission.observe(trade.agg_id);
+        if let Some(gap) = self.continuity.observe(&trade) {
+            self.batch(batch).await?;
+            self.gap(gap).await?;
+        }
+        match admission {
+            TradeAdmission::Accept => batch.push(trade),
+            TradeAdmission::Duplicate => {}
+            TradeAdmission::TooOld => warn!(
+                symbol = self.symbol,
+                agg_id = trade.agg_id,
+                "old execution not admitted: duplicate status cannot be verified"
+            ),
+        }
+        if batch.len() >= BATCH_PRINTS {
+            self.batch(batch).await?;
+        }
+        Some(())
     }
 
     /// The id the page before `before_ms` ends under, and whether it is the id

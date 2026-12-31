@@ -6,7 +6,7 @@ use std::str::FromStr as _;
 #[test]
 fn url_lowercases_the_symbol() {
     assert_eq!(
-        agg_trade_url(BINANCE_WS_BASE, "BTCUSDT"),
+        agg_trade_url(crate::BinanceMarket::Spot.trade_ws_base(), "BTCUSDT"),
         "wss://stream.binance.com:9443/ws/btcusdt@aggTrade"
     );
 }
@@ -118,7 +118,7 @@ async fn pongs_keep_a_quiet_socket_alive() {
 async fn live_stream_forwards_a_few_trades() {
     let (tx, mut rx) = tokio::sync::mpsc::channel(64);
     let (connected_tx, _connected_rx) = tokio::sync::watch::channel(false);
-    let url = agg_trade_url(BINANCE_WS_BASE, "BTCUSDT");
+    let url = agg_trade_url(crate::BinanceMarket::Spot.trade_ws_base(), "BTCUSDT");
     let handle = tokio::spawn(async move {
         run_agg_trade_stream(&url, &tx, &connected_tx, Duration::from_secs(30)).await
     });

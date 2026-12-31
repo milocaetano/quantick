@@ -53,6 +53,45 @@ fn refusal(script: &Value, path: &str, spent: &AtomicUsize) -> Option<(String, S
         })
 }
 
+/// Whether this `exchangeInfo` request is one the script fails.
+fn metadata_refused(script: &Value, path: &str, asked: &AtomicUsize) -> bool {
+    let times = script["exchange_info"]["refuse"].as_u64().unwrap_or(0) as usize;
+    path.contains("/exchangeInfo") && asked.fetch_add(1, Ordering::SeqCst) < times
+}
+
+/// The venue's `exchangeInfo`, listing the asked symbol when the script names
+/// its tick.
+fn exchange_info(script: &Value, path: &str) -> Value {
+    let Some(tick) = script["exchange_info"]["tick"].as_str() else {
+        return json!({"symbols": []});
+    };
+    let symbol = path.split("symbol=").nth(1).unwrap_or_default();
+    json!({"symbols": [{"symbol": symbol.split('&').next(),
+        "filters": [{"filterType": "PRICE_FILTER", "tickSize": tick}]}]})
+}
+
+/// The daily candle of the day asked for, when the script names its open.
+fn daily(script: &Value, path: &str) -> Value {
+    let Some(open) = script["day_open"].as_str() else {
+        return json!([]);
+    };
+    let start = number(path, "startTime").unwrap();
+    json!([[
+        start,
+        open,
+        open,
+        open,
+        open,
+        "1",
+        start + 86_399_999,
+        "1",
+        1,
+        "0.5",
+        "1",
+        "0"
+    ]])
+}
+
 /// What one REST request is answered with.
 fn rest_body(script: &Value, path: &str) -> Value {
     if path.contains("/aggTrades") {
@@ -79,13 +118,13 @@ fn rest_body(script: &Value, path: &str) -> Value {
     } else if path.contains("/klines") && !path.contains("interval=1d") {
         script.get("klines").cloned().unwrap_or_else(|| json!([]))
     } else if path.contains("/klines") {
-        json!([])
+        daily(script, path)
     } else {
-        json!({"symbols": []})
+        exchange_info(script, path)
     }
 }
 
-async fn serve_rest(mut socket: TcpStream, script: Arc<Value>, spent: Arc<AtomicUsize>) {
+async fn serve_rest(mut socket: TcpStream, script: Arc<Value>, spent: Arc<[AtomicUsize; 2]>) {
     let mut request = Vec::new();
     let mut buffer = [0; 4096];
     while !request.windows(4).any(|part| part == b"\r\n\r\n") {
@@ -97,8 +136,20 @@ async fn serve_rest(mut socket: TcpStream, script: Arc<Value>, spent: Arc<Atomic
     }
     let request = String::from_utf8_lossy(&request);
     let path = request.split_whitespace().nth(1).unwrap_or_default();
-    let (status, body) = refusal(&script, path, &spent)
-        .unwrap_or_else(|| ("200 OK".to_owned(), rest_body(&script, path).to_string()));
+    if path.contains("/klines") && !path.contains("interval=1d") {
+        let delay = script["delay_klines_ms"].as_u64().unwrap_or(0);
+        tokio::time::sleep(Duration::from_millis(delay)).await;
+    }
+    let unlisted = (script["unlisted"].as_str())
+        .is_some_and(|symbol| path.contains(&format!("symbol={symbol}&")));
+    let (status, body) = refusal(&script, path, &spent[0]).unwrap_or_else(|| {
+        if unlisted || metadata_refused(&script, path, &spent[1]) {
+            let body = json!({"code": -1121, "msg": "Invalid symbol."});
+            ("400 Bad Request".to_owned(), body.to_string())
+        } else {
+            ("200 OK".to_owned(), rest_body(&script, path).to_string())
+        }
+    });
     let reply = format!(
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
@@ -114,7 +165,7 @@ async fn venue(script: Value) -> Venue {
     let address = listener.local_addr().unwrap();
     let script = Arc::new(script);
     let used = Arc::new((AtomicUsize::new(0), AtomicUsize::new(0)));
-    let spent = Arc::new(AtomicUsize::new(0));
+    let spent = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let (script, used, spent) = (script.clone(), used.clone(), spent.clone());
@@ -201,6 +252,14 @@ impl Host {
         host
     }
 
+    async fn tape(&mut self, symbol: &str) {
+        self.say(HostToPluginMsg::SubscribeTape {
+            symbol: symbol.to_owned(),
+            backfill_count: Some(1_000),
+        })
+        .await;
+    }
+
     async fn say(&mut self, message: HostToPluginMsg) {
         let mut line = serde_json::to_string(&message).unwrap();
         line.push('\n');
@@ -217,8 +276,7 @@ impl Host {
     }
 
     /// Every frame until `quiet` passes without one, a batch of prints as the
-    /// prints it carries (how they were grouped is chance). The references are
-    /// left out: they are read beside the tape, on the wall clock.
+    /// prints it carries (how they were grouped is chance).
     async fn heard(&mut self, quiet: Duration) -> Vec<PluginToHostMsg> {
         let mut frames = Vec::new();
         while let Ok(line) = tokio::time::timeout(quiet, self.lines.next_line()).await {
@@ -229,7 +287,6 @@ impl Host {
                         trade,
                     }));
                 }
-                PluginToHostMsg::QuoteReference { .. } => {}
                 frame => frames.push(frame),
             }
         }
@@ -367,6 +424,10 @@ async fn an_older_page_starts_under_the_oldest_print_held() {
         else {
             panic!("one page: {frames:?}");
         };
+        if request_id == 7 {
+            // What quantick's side of the comparison pages with.
+            matches_said("older", &frames);
+        }
         let ids: Vec<u64> = (trades.iter())
             .map(|t| t.trade_id.clone().unwrap().parse().unwrap())
             .collect();
@@ -423,6 +484,157 @@ async fn a_refused_older_page_is_waited_out_or_answered_empty() {
             other => panic!("{status}: {other:?}"),
         }
     }
+}
+
+fn prints(frames: &[PluginToHostMsg]) -> Vec<String> {
+    (frames.iter())
+        .flat_map(|frame| match frame {
+            PluginToHostMsg::TapeBackfill { trades, .. } => trades.clone(),
+            PluginToHostMsg::Trade { trade, .. } => vec![trade.clone()],
+            _ => Vec::new(),
+        })
+        .map(|trade| trade.trade_id.unwrap())
+        .collect()
+}
+
+/// Prints recovered after the opening follow it as prints: the host's kept
+/// tape drops what a second backfill repeats of its newest millisecond.
+#[tokio::test]
+async fn the_opening_hole_follows_the_backfill_as_prints() {
+    let mut host = Host::start(script("hole")).await;
+    host.tape("BTCUSDT").await;
+    let frames = host.heard(QUIET).await;
+    let backfills = (frames.iter())
+        .filter(|frame| matches!(frame, PluginToHostMsg::TapeBackfill { .. }))
+        .count();
+    assert_eq!(backfills, 1, "{frames:?}");
+    assert_eq!(prints(&frames), ["1", "2", "3", "4", "5"]);
+    matches_said("hole", &frames);
+}
+
+/// A day of the venue's own, so that the recording does not age.
+const RECORDED_DAY_MS: i64 = 1_700_006_400_000;
+
+#[tokio::test]
+async fn a_tape_is_told_the_price_tick_and_the_days_open() {
+    let mut host = Host::start(script("references")).await;
+    host.tape("BTCUSDT").await;
+    let mut frames = host.heard(QUIET).await;
+    frames.retain(|frame| matches!(frame, PluginToHostMsg::QuoteReference { .. }));
+    for frame in &mut frames {
+        if let PluginToHostMsg::QuoteReference {
+            timestamp_ms,
+            day_open: Some(_),
+            ..
+        } = frame
+        {
+            assert_eq!(*timestamp_ms % 86_400_000, 0);
+            *timestamp_ms = RECORDED_DAY_MS;
+        }
+    }
+    // The two are read side by side: the tick is put first.
+    frames.sort_by_key(|frame| {
+        matches!(
+            frame,
+            PluginToHostMsg::QuoteReference {
+                day_open: Some(_),
+                ..
+            }
+        )
+    });
+    matches_said("references", &frames);
+}
+
+/// An offline start or one refusal must not leave a chart without decimals.
+#[tokio::test]
+async fn a_price_tick_missed_at_subscribe_comes_with_the_book() {
+    let mut script = script("book");
+    script["exchange_info"]["refuse"] = json!(1);
+    let mut host = Host::start(script).await;
+    host.tape("BTCUSDT").await;
+    let tape = host.heard(QUIET).await;
+    assert!(
+        !(tape.iter()).any(|f| matches!(f, PluginToHostMsg::QuoteReference { .. })),
+        "{tape:?}"
+    );
+    host.say(HostToPluginMsg::SubscribeBook {
+        symbol: "BTCUSDT".to_owned(),
+        depth: None,
+    })
+    .await;
+    let book = host.heard(QUIET).await;
+    assert!(
+        matches!(
+            book.as_slice(),
+            [
+                PluginToHostMsg::QuoteReference {
+                    tick_size: Some(_),
+                    ..
+                },
+                PluginToHostMsg::BookSnapshot { .. },
+                ..
+            ]
+        ),
+        "{book:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_symbol_subscribed_again_opens_again_and_only_once() {
+    let mut host = Host::start(json!({"rows": script("hole")["rows"], "trades": [[]]})).await;
+    host.tape("BTCUSDT").await;
+    let first = prints(&host.heard(QUIET).await);
+    host.say(HostToPluginMsg::UnsubscribeTape {
+        symbol: "BTCUSDT".to_owned(),
+    })
+    .await;
+    host.tape("BTCUSDT").await;
+    let again = host.heard(QUIET).await;
+    assert_eq!(first, ["1", "2", "3", "4", "5"]);
+    assert_eq!(prints(&again), first);
+}
+
+#[tokio::test]
+async fn an_unsubscribed_symbol_has_its_candles_dropped() {
+    let mut script = script("candles");
+    script["delay_klines_ms"] = json!(1_000);
+    let mut host = Host::start(script).await;
+    host.say(HostToPluginMsg::FetchOhlcv {
+        request_id: 1,
+        symbol: "BTCUSDT".to_owned(),
+        interval_ms: 60_000,
+        span_ms: 120_000,
+        before_ms: Some(1_681_923_719_999),
+    })
+    .await;
+    host.say(HostToPluginMsg::UnsubscribeTape {
+        symbol: "BTCUSDT".to_owned(),
+    })
+    .await;
+    assert_eq!(host.heard(QUIET).await, []);
+}
+
+#[tokio::test]
+async fn one_symbol_failing_leaves_the_other_alone() {
+    let mut script = script("hole");
+    script["unlisted"] = json!("NOPEUSDT");
+    let mut host = Host::start(script).await;
+    host.tape("BTCUSDT").await;
+    host.tape("NOPEUSDT").await;
+    let frames = host.heard(QUIET).await;
+    let of = |wanted: &str| -> Vec<PluginToHostMsg> {
+        (frames.iter())
+            .filter(|frame| match frame {
+                PluginToHostMsg::TapeBackfill { symbol, .. }
+                | PluginToHostMsg::Trade { symbol, .. } => symbol == wanted,
+                _ => false,
+            })
+            .cloned()
+            .collect()
+    };
+    assert_eq!(prints(&of("BTCUSDT")), ["1", "2", "3", "4", "5"]);
+    assert_eq!(prints(&of("NOPEUSDT")), [""; 0]);
+    assert_eq!(of("NOPEUSDT").len(), 1, "its chart opens empty: {frames:?}");
 }
 
 #[tokio::test]

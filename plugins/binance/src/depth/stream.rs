@@ -298,7 +298,7 @@ pub async fn run_depth_session<S: DepthSnapshotSource>(
 ) -> Result<(), DepthSessionError> {
     let config = config.normalized();
     let symbol = config.market.display_symbol(symbol);
-    send_status(events, &symbol, generation, DepthStatus::Connecting).await?;
+    send_status(events, DepthStatus::Connecting).await?;
     // Optional metadata is resolved before opening the socket, so its latency
     // cannot fill the bounded bootstrap buffer or interrupt depth continuity.
     let price_step = tokio::select! {
@@ -338,8 +338,6 @@ pub async fn run_depth_session<S: DepthSnapshotSource>(
     );
     send_status(
         events,
-        &symbol,
-        generation,
         DepthStatus::Buffering {
             capacity: config.buffer_capacity,
         },
@@ -354,8 +352,6 @@ pub async fn run_depth_session<S: DepthSnapshotSource>(
     for attempt in 1..=config.max_snapshot_attempts {
         send_status(
             events,
-            &symbol,
-            generation,
             DepthStatus::SnapshotFetching {
                 attempt,
                 buffered_updates: buffered.len(),
@@ -406,8 +402,7 @@ pub async fn run_depth_session<S: DepthSnapshotSource>(
         {
             BridgeOutcome::Synchronized => {
                 *synchronized = true;
-                return run_synchronized(&mut ws, &mut synchronizer, events, &symbol, generation)
-                    .await;
+                return run_synchronized(&mut ws, &mut synchronizer, events).await;
             }
             BridgeOutcome::SnapshotTooOld {
                 snapshot_update_id,
@@ -430,13 +425,7 @@ pub async fn run_depth_session<S: DepthSnapshotSource>(
                     action = "refetch_snapshot",
                     "depth snapshot cannot bridge buffered stream"
                 );
-                send_status(
-                    events,
-                    &symbol,
-                    generation,
-                    DepthStatus::Resyncing { reason },
-                )
-                .await?;
+                send_status(events, DepthStatus::Resyncing { reason }).await?;
                 buffered.push_front(update);
             }
         }
@@ -445,8 +434,6 @@ pub async fn run_depth_session<S: DepthSnapshotSource>(
     let attempts = config.max_snapshot_attempts;
     send_status(
         events,
-        &symbol,
-        generation,
         DepthStatus::Resyncing {
             reason: DepthResyncReason::SnapshotAttemptsExhausted { attempts },
         },
@@ -498,9 +485,6 @@ async fn bridge_snapshot(
                 send_event(
                     events,
                     DepthEvent::Snapshot {
-                        symbol: symbol.to_string(),
-                        generation,
-                        observed_at_ms,
                         effective_at_ms: snapshot_effective_at_ms(
                             observed_at_ms,
                             update.event_time_ms,
@@ -510,11 +494,9 @@ async fn bridge_snapshot(
                     },
                 )
                 .await?;
-                publish_update(events, symbol, generation, &update, true).await?;
+                publish_update(events, &update, true).await?;
                 send_status(
                     events,
-                    symbol,
-                    generation,
                     DepthStatus::Synchronized {
                         last_update_id: final_update_id,
                         bid_levels,
@@ -539,7 +521,7 @@ async fn bridge_snapshot(
                 // Apply and publish events that arrived while the snapshot was
                 // fetched before switching to direct socket consumption.
                 while let Some(pending) = buffered.pop_front() {
-                    apply_live_update(synchronizer, events, symbol, generation, &pending).await?;
+                    apply_live_update(synchronizer, events, &pending).await?;
                 }
                 return Ok(BridgeOutcome::Synchronized);
             }
@@ -560,27 +542,21 @@ async fn run_synchronized(
     ws: &mut DepthSocket,
     synchronizer: &mut DepthSynchronizer,
     events: &Sender<DepthEvent>,
-    symbol: &str,
-    generation: u64,
 ) -> Result<(), DepthSessionError> {
     loop {
         let update = ws.next_update(events).await?;
-        apply_live_update(synchronizer, events, symbol, generation, &update).await?;
+        apply_live_update(synchronizer, events, &update).await?;
     }
 }
 
 async fn apply_live_update(
     synchronizer: &mut DepthSynchronizer,
     events: &Sender<DepthEvent>,
-    symbol: &str,
-    generation: u64,
     update: &DepthUpdate,
 ) -> Result<(), DepthSessionError> {
     match synchronizer.apply(update) {
         Ok(SyncApplyOutcome::Stale { .. }) => Ok(()),
-        Ok(SyncApplyOutcome::Applied { .. }) => {
-            publish_update(events, symbol, generation, update, false).await
-        }
+        Ok(SyncApplyOutcome::Applied { .. }) => publish_update(events, update, false).await,
         Err(
             error @ DepthApplyError::Gap {
                 expected_update_id,
@@ -594,13 +570,7 @@ async fn apply_live_update(
                 first_update_id: got_first_update_id,
                 final_update_id: got_final_update_id,
             };
-            send_status(
-                events,
-                symbol,
-                generation,
-                DepthStatus::Resyncing { reason },
-            )
-            .await?;
+            send_status(events, DepthStatus::Resyncing { reason }).await?;
             Err(error.into())
         }
         Err(error) => Err(error.into()),
@@ -609,8 +579,6 @@ async fn apply_live_update(
 
 async fn publish_update(
     events: &Sender<DepthEvent>,
-    symbol: &str,
-    generation: u64,
     update: &DepthUpdate,
     snapshot_bridge: bool,
 ) -> Result<(), DepthSessionError> {
@@ -622,8 +590,6 @@ async fn publish_update(
     send_event(
         events,
         DepthEvent::Update {
-            symbol: symbol.to_string(),
-            generation,
             event_time_ms: update.event_time_ms,
             delta,
         },
@@ -686,19 +652,9 @@ fn close_reason(frame: &CloseFrame<'_>) -> String {
 
 async fn send_status(
     events: &Sender<DepthEvent>,
-    symbol: &str,
-    generation: u64,
     status: DepthStatus,
 ) -> Result<(), DepthSessionError> {
-    send_event(
-        events,
-        DepthEvent::Status {
-            symbol: symbol.to_string(),
-            generation,
-            status,
-        },
-    )
-    .await
+    send_event(events, DepthEvent::Status { status }).await
 }
 
 async fn send_event(

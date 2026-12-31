@@ -48,6 +48,25 @@ impl AggTradeSource for FakeSource {
     }
 }
 
+/// The prints alone, where coverage is not what is under test.
+async fn backfill<S: AggTradeSource>(
+    source: &S,
+    symbol: &str,
+    target: usize,
+) -> Result<Vec<Trade>, FeedError> {
+    Ok(backfill_with_boundary(source, symbol, target).await?.trades)
+}
+
+async fn backfill_before<S: AggTradeSource>(
+    source: &S,
+    symbol: &str,
+    before_id: u64,
+    count: usize,
+) -> Result<Vec<Trade>, FeedError> {
+    let batch = backfill_before_with_boundary(source, symbol, before_id, count).await?;
+    Ok(batch.trades)
+}
+
 #[tokio::test]
 async fn backfill_within_one_page_returns_the_most_recent() {
     let source = FakeSource::with_count(500);
@@ -193,7 +212,7 @@ async fn backfill_before_fails_fast_on_bad_data() {
 #[tokio::test]
 #[ignore = "hits the live Binance REST API; run manually with --ignored"]
 async fn live_backfill_returns_ordered_trades() {
-    let source = BinanceHttp::new();
+    let source = BinanceHttp::for_market(crate::BinanceMarket::Spot);
     let trades = backfill(&source, "BTCUSDT", 50).await.unwrap();
     assert!(!trades.is_empty());
     for pair in trades.windows(2) {
@@ -312,7 +331,7 @@ async fn a_refusal_silences_every_client_of_the_host() {
     for status in ["429 Too Many Requests", "418 I'm a teapot"] {
         let venue = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", venue.local_addr().unwrap());
-        let http = BinanceHttp::with_base_url(base.clone());
+        let http = BinanceHttp::with_market_base(crate::BinanceMarket::Spot, base.clone());
         let server = tokio::spawn(async move {
             let mut asked = Vec::new();
             for _ in 0..2 {
@@ -342,13 +361,13 @@ async fn a_refusal_silences_every_client_of_the_host() {
             panic!("{status}: the refused client is held back");
         };
         assert!(left > Duration::from_secs(10), "{status}: {left:?} left");
-        let klines = BinanceKlineHttp::with_base_url(base.clone());
+        let klines = BinanceKlineHttp::with_market_base(crate::BinanceMarket::Spot, base.clone());
         let candles = klines.fetch("BTCUSDT", "1m", 0, 1, 1).await;
         assert!(
             matches!(candles, Err(FeedError::RateLimited { .. })),
             "{candles:?}"
         );
-        let depth = BinanceDepthHttp::with_base_url(base);
+        let depth = BinanceDepthHttp::with_market_base(crate::BinanceMarket::Spot, base);
         let book = depth.fetch_depth("BTCUSDT", 5).await.unwrap_err();
         assert!(book.to_string().contains("rate limited"), "{book}");
     }
@@ -360,7 +379,10 @@ async fn a_refusal_silences_every_client_of_the_host() {
 async fn a_request_that_is_never_answered_fails() {
     // Never accepted: the system completes the TCP connection by itself.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let source = BinanceHttp::with_base_url(format!("http://{}", listener.local_addr().unwrap()));
+    let source = BinanceHttp::with_market_base(
+        crate::BinanceMarket::Spot,
+        format!("http://{}", listener.local_addr().unwrap()),
+    );
     let opening = backfill_with_boundary(&source, "BTCUSDT", 1_000);
     let result = tokio::time::timeout(Duration::from_secs(3_600), opening)
         .await

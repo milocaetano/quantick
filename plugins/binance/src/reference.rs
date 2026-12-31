@@ -39,11 +39,18 @@ fn quote(
     }
 }
 
-/// The venue's own price precision, once: its `PRICE_FILTER` tick.
+/// The quote that names `symbol`'s tick and nothing else.
+#[must_use]
+pub fn tick_quote(symbol: &str, tick: Decimal) -> PluginToHostMsg {
+    quote(symbol, 0, Some(tick), None)
+}
+
+/// The venue's own price precision, asked at subscribe: its `PRICE_FILTER`
+/// tick. A read that fails is repaired by the book's, on every capture.
 pub async fn price_tick(symbol: String, http: BinanceDepthHttp, out: Outbound) {
     match http.fetch_price_step(&symbol).await {
         Ok(Some(tick)) => {
-            out.send(quote(&symbol, 0, Some(tick), None)).await;
+            out.send(tick_quote(&symbol, tick)).await;
         }
         Ok(None) => {}
         Err(error) => warn!(symbol, %error, "no price tick"),

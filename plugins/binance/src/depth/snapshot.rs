@@ -10,9 +10,6 @@ use crate::quiet;
 
 use super::wire::{DepthSnapshot, DepthWireError, parse_snapshot};
 
-/// Binance's public REST base URL for current Spot depth.
-pub const BINANCE_DEPTH_REST_BASE: &str = "https://api.binance.com";
-
 /// How long one snapshot request may take before the depth socket gives up
 /// on it; each depth (re)connect waits on one.
 const SNAPSHOT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -78,18 +75,6 @@ pub struct BinanceDepthHttp {
 }
 
 impl BinanceDepthHttp {
-    /// Source pointing at the public Binance REST endpoint.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::with_base_url(BINANCE_DEPTH_REST_BASE)
-    }
-
-    /// Source pointing at a custom base URL.
-    #[must_use]
-    pub fn with_base_url(base_url: impl Into<String>) -> Self {
-        Self::with_market_base(crate::BinanceMarket::Spot, base_url)
-    }
-
     /// Public depth source for this market.
     #[must_use]
     pub fn for_market(market: crate::BinanceMarket) -> Self {
@@ -104,12 +89,6 @@ impl BinanceDepthHttp {
             client: reqwest::Client::new(),
             market,
         }
-    }
-}
-
-impl Default for BinanceDepthHttp {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

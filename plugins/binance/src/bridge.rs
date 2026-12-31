@@ -196,6 +196,8 @@ impl Bridge {
             } => self.start_tape(&symbol, backfill_count.unwrap_or(0)),
             HostToPluginMsg::UnsubscribeTape { symbol } => {
                 self.tapes.remove(&symbol);
+                // The host has forgotten the requests of this symbol.
+                self.candles.remove(&symbol);
             }
             HostToPluginMsg::SubscribeBook { symbol, .. } => self.start_book(&symbol),
             HostToPluginMsg::UnsubscribeBook { symbol } => {

@@ -14,10 +14,7 @@ pub mod types;
 pub mod wire;
 
 pub use reconnect::run_depth_with_reconnect;
-pub use snapshot::{
-    BINANCE_DEPTH_REST_BASE, BinanceDepthHttp, DepthSnapshotError, DepthSnapshotSource,
-    MAX_DEPTH_LIMIT,
-};
+pub use snapshot::{BinanceDepthHttp, DepthSnapshotError, DepthSnapshotSource, MAX_DEPTH_LIMIT};
 pub use stream::{
     DEFAULT_DEPTH_BUFFER_CAPACITY, DepthSessionConfig, DepthSessionError, decode_depth_text,
     depth_stream_url, run_depth_session,

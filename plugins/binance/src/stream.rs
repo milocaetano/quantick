@@ -17,9 +17,6 @@ use crate::wire::Trade;
 use crate::backfill::FeedError;
 use crate::wire;
 
-/// Binance's public single-stream WebSocket base URL.
-pub const BINANCE_WS_BASE: &str = "wss://stream.binance.com:9443/ws";
-
 /// Build the aggTrade stream URL for `symbol` (lower-cased, as Binance expects).
 #[must_use]
 pub fn agg_trade_url(base: &str, symbol: &str) -> String {

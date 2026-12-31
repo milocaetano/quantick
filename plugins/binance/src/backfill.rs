@@ -20,9 +20,6 @@ use crate::BinanceMarket;
 use crate::quiet::{self, DEFAULT_RETRY_WAIT, Refused};
 use crate::wire::{self, AggTrade, MapError};
 
-/// Binance's public REST base URL.
-pub const BINANCE_REST_BASE: &str = "https://api.binance.com";
-
 /// Binance caps `limit` on `aggTrades` at 1000.
 pub const MAX_PAGE_LIMIT: u32 = 1000;
 
@@ -154,18 +151,6 @@ pub struct BinanceHttp {
 }
 
 impl BinanceHttp {
-    /// A source pointing at the public Binance REST base URL.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::with_base_url(BINANCE_REST_BASE)
-    }
-
-    /// A source pointing at a custom base URL (for a proxy or a test server).
-    #[must_use]
-    pub fn with_base_url(base_url: impl Into<String>) -> Self {
-        Self::with_market_base(BinanceMarket::Spot, base_url)
-    }
-
     /// Public source for a separately sequenced market.
     #[must_use]
     pub fn for_market(market: BinanceMarket) -> Self {
@@ -186,12 +171,6 @@ impl BinanceHttp {
     #[must_use]
     pub fn market(&self) -> BinanceMarket {
         self.market
-    }
-}
-
-impl Default for BinanceHttp {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -279,37 +258,6 @@ pub struct BackfillBatch {
     /// The returned history reaches the USD-M 48-hour retention boundary.
     /// False when count trimming leaves older retained executions to load.
     pub retention_limited: bool,
-}
-
-/// Compatibility entry point returning only the fetched executions.
-/// Use [`backfill_with_boundary`] when presenting history coverage.
-///
-/// # Errors
-/// Returns transport, decoding or mapping failures.
-pub async fn backfill<S: AggTradeSource>(
-    source: &S,
-    symbol: &str,
-    target: usize,
-) -> Result<Vec<Trade>, FeedError> {
-    Ok(backfill_with_boundary(source, symbol, target).await?.trades)
-}
-
-/// Compatibility entry point returning executions older than `before_id`.
-/// Use [`backfill_before_with_boundary`] when presenting history coverage.
-///
-/// # Errors
-/// Returns transport, decoding or mapping failures.
-pub async fn backfill_before<S: AggTradeSource>(
-    source: &S,
-    symbol: &str,
-    before_id: u64,
-    count: usize,
-) -> Result<Vec<Trade>, FeedError> {
-    Ok(
-        backfill_before_with_boundary(source, symbol, before_id, count)
-            .await?
-            .trades,
-    )
 }
 
 /// The page from `from`, or what is retained of it once it expired, with

@@ -171,9 +171,7 @@ async fn offline_session(available: bool, refetch: bool) {
     assert!(matches!(
         events_rx.recv().await,
         Some(DepthEvent::Status {
-            generation: 40,
             status: DepthStatus::Connecting,
-            ..
         })
     ));
     assert!(matches!(
@@ -211,15 +209,10 @@ async fn offline_session(available: bool, refetch: bool) {
     }
     match events_rx.recv().await {
         Some(DepthEvent::Snapshot {
-            generation,
-            observed_at_ms,
             effective_at_ms,
             snapshot,
             price_step,
-            ..
         }) => {
-            assert_eq!(generation, 40);
-            assert!(observed_at_ms > 900);
             assert_eq!(effective_at_ms, 899);
             assert_eq!(snapshot.last_update_id(), if refetch { 102 } else { 100 });
             assert_eq!(price_step, available.then_some(Decimal::new(1, 2)));
@@ -233,12 +226,9 @@ async fn offline_session(available: bool, refetch: bool) {
     }
     match events_rx.recv().await {
         Some(DepthEvent::Update {
-            generation,
             event_time_ms,
             delta,
-            ..
         }) => {
-            assert_eq!(generation, 40);
             assert_eq!(event_time_ms, 900);
             assert_eq!(delta.first_update_id(), update_id);
             assert_eq!(delta.final_update_id(), update_id);
@@ -248,8 +238,7 @@ async fn offline_session(available: bool, refetch: bool) {
     assert!(matches!(
         events_rx.recv().await,
         Some(DepthEvent::Status {
-            generation: 40,
-            status: DepthStatus::Synchronized { last_update_id, .. }, ..
+            status: DepthStatus::Synchronized { last_update_id, .. },
         }) if last_update_id == update_id
     ));
 

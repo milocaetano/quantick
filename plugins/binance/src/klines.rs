@@ -27,7 +27,7 @@ use quantick_plugin_protocol::{Decimal, PluginCandleWire};
 use serde_json::Value;
 use tracing::{debug, info, warn};
 
-use crate::backfill::{BINANCE_REST_BASE, FeedError, MAX_PAGE_LIMIT, MAX_PAGE_RETRIES};
+use crate::backfill::{FeedError, MAX_PAGE_LIMIT, MAX_PAGE_RETRIES};
 use crate::quiet;
 
 /// One candle of the venue, with its own aggressor split.
@@ -310,18 +310,6 @@ pub struct BinanceKlineHttp {
 }
 
 impl BinanceKlineHttp {
-    /// A source pointing at the public Binance REST base URL.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::with_base_url(BINANCE_REST_BASE)
-    }
-
-    /// A source pointing at a custom base URL (for a proxy or a test server).
-    #[must_use]
-    pub fn with_base_url(base_url: impl Into<String>) -> Self {
-        Self::with_market_base(crate::BinanceMarket::Spot, base_url)
-    }
-
     /// Public candle source for this market.
     #[must_use]
     pub fn for_market(market: crate::BinanceMarket) -> Self {
@@ -336,12 +324,6 @@ impl BinanceKlineHttp {
             client: reqwest::Client::new(),
             market,
         }
-    }
-}
-
-impl Default for BinanceKlineHttp {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

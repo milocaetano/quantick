@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use futures_util::SinkExt as _;
-use quantick_feed_binance::{KLINE_INTERVAL_1M, ONE_MINUTE_MS};
+use quantick_feed_binance::{KLINE_INTERVAL_1D, KLINE_INTERVAL_1M, ONE_MINUTE_MS};
 use quantick_feed_plugin::{
     HostToPluginMsg, PluginManifest, PluginSessionHub, connect_accepted_stream,
 };
@@ -74,6 +74,58 @@ fn number(path: &str, key: &str) -> Option<i64> {
     value.split('&').next()?.parse().ok()
 }
 
+/// The refusal scripted for a page asked for below the opening, if any: the
+/// status and the venue's body, spent after `times` answers.
+fn refusal(script: &Value, path: &str, spent: &AtomicUsize) -> Option<(String, String)> {
+    let refused = script.get("refuse")?;
+    let from = number(path, "fromId")?;
+    let times = refused["times"].as_u64().unwrap_or(u64::MAX) as usize;
+    (from < refused["below"].as_i64().unwrap() && spent.fetch_add(1, Ordering::SeqCst) < times)
+        .then(|| {
+            let status = refused["status"].as_str().unwrap().to_owned();
+            (status, refused["body"].to_string())
+        })
+}
+
+/// Whether this `exchangeInfo` request is one the script fails.
+fn metadata_refused(script: &Value, path: &str, asked: &AtomicUsize) -> bool {
+    let times = script["exchange_info"]["refuse"].as_u64().unwrap_or(0) as usize;
+    path.contains("/exchangeInfo") && asked.fetch_add(1, Ordering::SeqCst) < times
+}
+
+/// The venue's `exchangeInfo`, listing the asked symbol when the script names
+/// its tick.
+fn exchange_info(script: &Value, path: &str) -> Value {
+    let Some(tick) = script["exchange_info"]["tick"].as_str() else {
+        return json!({"symbols": []});
+    };
+    let symbol = path.split("symbol=").nth(1).unwrap_or_default();
+    json!({"symbols": [{"symbol": symbol.split('&').next(),
+        "filters": [{"filterType": "PRICE_FILTER", "tickSize": tick}]}]})
+}
+
+/// The daily candle of the day asked for, when the script names its open.
+fn daily(script: &Value, path: &str) -> Value {
+    let Some(open) = script["day_open"].as_str() else {
+        return json!([]);
+    };
+    let start = number(path, "startTime").unwrap();
+    json!([[
+        start,
+        open,
+        open,
+        open,
+        open,
+        "1",
+        start + 86_399_999,
+        "1",
+        1,
+        "0.5",
+        "1",
+        "0"
+    ]])
+}
+
 /// What one REST request is answered with.
 fn rest_body(script: &Value, path: &str) -> Value {
     if path.contains("/aggTrades") {
@@ -100,13 +152,13 @@ fn rest_body(script: &Value, path: &str) -> Value {
     } else if path.contains("/klines") && !path.contains("interval=1d") {
         script.get("klines").cloned().unwrap_or_else(|| json!([]))
     } else if path.contains("/klines") {
-        json!([])
+        daily(script, path)
     } else {
-        json!({"symbols": []})
+        exchange_info(script, path)
     }
 }
 
-async fn serve_rest(mut socket: TcpStream, script: Arc<Value>) {
+async fn serve_rest(mut socket: TcpStream, script: Arc<Value>, spent: Arc<[AtomicUsize; 2]>) {
     let mut request = Vec::new();
     let mut buffer = [0; 4096];
     while !request.windows(4).any(|part| part == b"\r\n\r\n") {
@@ -118,9 +170,22 @@ async fn serve_rest(mut socket: TcpStream, script: Arc<Value>) {
     }
     let request = String::from_utf8_lossy(&request);
     let path = request.split_whitespace().nth(1).unwrap_or_default();
-    let body = rest_body(&script, path).to_string();
+    if path.contains("/klines") && !path.contains("interval=1d") {
+        let delay = script["delay_klines_ms"].as_u64().unwrap_or(0);
+        tokio::time::sleep(Duration::from_millis(delay)).await;
+    }
+    let unlisted = (script["unlisted"].as_str())
+        .is_some_and(|symbol| path.contains(&format!("symbol={symbol}&")));
+    let (status, body) = refusal(&script, path, &spent[0]).unwrap_or_else(|| {
+        if unlisted || metadata_refused(&script, path, &spent[1]) {
+            let body = json!({"code": -1121, "msg": "Invalid symbol."});
+            ("400 Bad Request".to_owned(), body.to_string())
+        } else {
+            ("200 OK".to_owned(), rest_body(&script, path).to_string())
+        }
+    });
     let reply = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = socket.write_all(reply.as_bytes()).await;
@@ -134,16 +199,17 @@ async fn venue(script: Value) -> (String, String) {
     let address = listener.local_addr().unwrap();
     let script = Arc::new(script);
     let used = Arc::new((AtomicUsize::new(0), AtomicUsize::new(0)));
+    let spent = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
-            let (script, used) = (script.clone(), used.clone());
+            let (script, used, spent) = (script.clone(), used.clone(), spent.clone());
             tokio::spawn(async move {
                 let mut head = [0; 64];
                 let seen = stream.peek(&mut head).await.unwrap_or(0);
                 let head = String::from_utf8_lossy(&head[..seen]).into_owned();
                 let depth = head.contains("@depth");
                 if !depth && !head.contains("@aggTrade") {
-                    return serve_rest(stream, script).await;
+                    return serve_rest(stream, script, spent).await;
                 }
                 let Ok(mut socket) = tokio_tungstenite::accept_async(stream).await else {
                     return;
@@ -257,9 +323,9 @@ fn print(trade: &Trade) -> String {
     )
 }
 
-/// The tape as rows. History that fills the opening hole is `Refilled` from the
-/// built-in feed and a second `Backfilled` from a plugin: the session has no
-/// refill message. Both are history, so both read as `history` here.
+/// The tape as rows. What fills the opening hole is `Refilled` history from the
+/// built-in feed. The protocol takes no history after the opening, so a plugin
+/// sends it as prints and it counts as live; it reads as `live` here.
 fn tape_rows(events: &[FeedEvent]) -> Vec<String> {
     let rows = |kind: &str, trades: &[Trade]| -> Vec<String> {
         (trades.iter())
@@ -269,8 +335,8 @@ fn tape_rows(events: &[FeedEvent]) -> Vec<String> {
     events
         .iter()
         .flat_map(|event| match event {
-            FeedEvent::Backfilled(trades) | FeedEvent::Refilled(trades) => rows("history", trades),
-            FeedEvent::LiveBatch(trades) => rows("live", trades),
+            FeedEvent::Backfilled(trades) => rows("history", trades),
+            FeedEvent::Refilled(trades) | FeedEvent::LiveBatch(trades) => rows("live", trades),
             FeedEvent::Live(trade) => rows("live", std::slice::from_ref(trade)),
             FeedEvent::HistoryPrepended(trades) => rows("older", trades),
             FeedEvent::Continuity(continuity) => vec![format!("continuity {continuity:?}")],
@@ -359,12 +425,21 @@ async fn the_tape_and_its_notices_reach_the_chart_the_same() {
     }
 }
 
-/// An older page: the same ids the plugin's own test holds it to.
+/// An older page on both sides: the same prints, from the plugin's own
+/// recorded answer through the session.
 #[tokio::test]
 async fn an_older_page_is_the_same_prints() {
     let rows: Vec<Value> = (1..=12_000)
         .map(|id| json!([id, "60000.00", "0.001", 1_700_000_000_000_i64 + id, false]))
         .collect();
+    let older_of = |events: &[FeedEvent]| -> Vec<String> {
+        (events.iter())
+            .find_map(|event| match event {
+                FeedEvent::HistoryPrepended(trades) => Some(trades.iter().map(print).collect()),
+                _ => None,
+            })
+            .unwrap()
+    };
     for (market, symbol) in MARKETS {
         let (rest, ws) = venue(json!({"rows": rows, "trades": [[]]})).await;
         let mut old = built_in(market, symbol, &rest, &ws);
@@ -376,16 +451,51 @@ async fn an_older_page_is_the_same_prints() {
             .unwrap();
         let events = collect(&mut old.events).await;
         old.task.abort();
-        let ids: Vec<u64> = (events.iter())
-            .find_map(|event| match event {
-                FeedEvent::HistoryPrepended(trades) => {
-                    Some(trades.iter().map(|t| t.agg_id).collect())
-                }
-                _ => None,
-            })
+
+        // The page is asked from the chart's oldest print, as the plugin's
+        // test asks it: the opening starts at id 3001.
+        let oldest = json!({"type": "tape_backfill", "symbol": symbol, "complete": true,
+            "trades": [{"timestamp_ms": 1_700_000_003_001_i64, "price": "60000.00",
+                "quantity": "0.001", "side": "buy", "trade_id": "3001"}]});
+        let page: Value = serde_json::from_str(&lines("older", symbol)[0]).unwrap();
+        let (hub, mut asked) =
+            recorded_plugin(vec![oldest.to_string()], Vec::new(), vec![page]).await;
+        let mut plugin = crate::plugin::spawn_with_hub(symbol, &hub);
+        collect(&mut plugin.events).await;
+        plugin
+            .commands
+            .send(FeedCommand::LoadOlder { count: 100 })
+            .await
+            .ok()
             .unwrap();
-        assert_eq!((ids.len(), ids.last()), (100, Some(&3_000)), "{symbol}");
+        let got = collect(&mut plugin.events).await;
+        assert_eq!(older_of(&got), older_of(&events), "{symbol}");
+        assert_eq!(older_of(&got).len(), 100, "{symbol}");
+        let before = std::iter::from_fn(|| asked.try_recv().ok()).find_map(|said| match said {
+            HostToPluginMsg::LoadOlder { before_ms, .. } => Some(before_ms),
+            _ => None,
+        });
+        assert_eq!(before, Some(1_700_000_003_001), "{symbol}");
     }
+}
+
+/// Prints the opening missed, stamped with its own last millisecond: a tab
+/// that joins later hears every one, and that the feed is connected.
+#[tokio::test]
+async fn a_late_tab_hears_the_whole_opening_hole_and_that_it_is_connected() {
+    let (hub, _asked) = recorded_plugin(lines("hole", "BTCUSDT"), Vec::new(), Vec::new()).await;
+    let mut first = crate::plugin::spawn_with_hub("BTCUSDT", &hub);
+    let prints = |events: &[FeedEvent]| -> Vec<String> {
+        (tape_rows(events).iter())
+            .map(|row| row.split_once(' ').unwrap().1.to_owned())
+            .collect()
+    };
+    let heard = prints(&collect(&mut first.events).await);
+    assert_eq!(heard.len(), 5);
+    drain(&mut first.notices);
+    let mut late = crate::plugin::spawn_with_hub("BTCUSDT", &hub);
+    assert_eq!(prints(&collect(&mut late.events).await), heard);
+    assert_eq!(drain(&mut late.notices), [FeedNotice::Connected]);
 }
 
 /// One book event as a consumer reads it. Levels are sorted: each side builds
@@ -525,12 +635,27 @@ async fn candles_the_day_open_and_the_price_tick_reach_the_chart_the_same() {
             to_ms,
         )
         .await;
-        let day_start = utc_day_start(history.bars[0].open_time);
-        let mut first_of_day = history.bars[0].clone();
-        first_of_day.open_time = day_start;
-        let (day, _wait) = crate::day_reference::after_read(&[first_of_day], day_start, day_start);
+        // The built-in feed's own readers of the references, on the venue of
+        // the plugin's recording.
+        let (rest, _ws) = venue(script("references")).await;
+        let tick = BinanceDepthHttp::with_market_base(market, rest.clone())
+            .fetch_price_step(symbol)
+            .await
+            .unwrap()
+            .unwrap();
+        let today = utc_day_start(crate::clock::wall_clock_ms());
+        let daily = fetch_history(
+            &BinanceKlineHttp::with_market_base(market, rest),
+            symbol,
+            KLINE_INTERVAL_1D,
+            quantick_sources::ohlcv::OHLCV_DAILY_INTERVAL_MS,
+            today,
+            crate::clock::wall_clock_ms(),
+        )
+        .await;
+        let (day, _wait) = crate::day_reference::after_read(&daily.bars, today, today);
         let built_in = [
-            FeedEvent::PriceDecimals(decimals_of_tick("0.01000000".parse().unwrap())),
+            FeedEvent::PriceDecimals(decimals_of_tick(tick)),
             FeedEvent::DayReference(day),
             FeedEvent::OhlcvHistory {
                 interval_ms: ONE_MINUTE_MS,
@@ -541,13 +666,13 @@ async fn candles_the_day_open_and_the_price_tick_reach_the_chart_the_same() {
             },
         ];
 
-        let tick = json!({"type": "quote_reference", "symbol": symbol, "timestamp_ms": 0,
-            "tick_size": "0.01000000"});
-        let open = json!({"type": "quote_reference", "symbol": symbol, "timestamp_ms": day_start,
-            "day_open": history.bars[0].open});
+        // The recording names a day of its own; today's takes its place.
+        let references = lines("references", symbol)
+            .into_iter()
+            .map(|line| line.replace("1700006400000", &today.to_string()))
+            .collect();
         let candles: Value = serde_json::from_str(&lines("candles", symbol)[0]).unwrap();
-        let tape = vec![tick.to_string(), open.to_string()];
-        let (hub, _asked) = recorded_plugin(tape, Vec::new(), vec![candles]).await;
+        let (hub, _asked) = recorded_plugin(references, Vec::new(), vec![candles]).await;
         let mut plugin = crate::plugin::spawn_with_hub(symbol, &hub);
         let mut got = collect(&mut plugin.events).await;
         let command = FeedCommand::FetchOhlcv {
