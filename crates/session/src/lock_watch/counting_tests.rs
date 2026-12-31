@@ -744,6 +744,7 @@ const HELD_AROUND: [(&str, Around); 5] = [
         assert!(locks.stop("A", false).expect("saves"));
         let nothing = text("A", json!(["nothing"]));
         (locks.watch("A", &nothing, Some("A"), None, false)).expect("a lock");
+        (locks.set_inputs("A", &most(9), false)).expect("listed");
         locks.hold("A", false).expect("held still");
         locks.count("A", false, false).expect("listed");
     }),
@@ -785,7 +786,8 @@ fn a_held_row_only_gets_stricter_until_the_next_session_date() {
     (desk.locks.set_inputs("A", &most(3), false)).expect("listed");
     assert_eq!(asked_most(&mut live, "back"), 2);
     // No date is told yet, so there is none to hold it to.
-    let mut undated = list(&ScratchDir::new("undated-hold"));
+    let dir = ScratchDir::new("undated-hold");
+    let mut undated = list(&dir);
     (undated.watch("A", &looser_up("most"), None, None, false)).expect("a lock");
     let refused = undated.hold("A", false);
     assert!(matches!(refused, Err(WatchRefusal::NoDate)));
