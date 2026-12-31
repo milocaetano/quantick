@@ -6,7 +6,7 @@
 //! three numbers. Nothing here reads a clock, opens a socket or knows which
 //! venue is being asked: `now_ms` is handed in, and what comes back is a list
 //! of windows for the caller to fetch in order. That is what lets the same
-//! plan drive Binance's REST paging and a websocket venue's paging without
+//! plan drive a REST venue's paging and a websocket venue's paging without
 //! either of them growing a copy of the rule, and what lets the rule itself be
 //! tested against fixed numbers.
 //!
