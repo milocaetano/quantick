@@ -132,6 +132,20 @@ impl PluginRegistry {
     }
 
     /// [`Self::discover`] with the shipped root handed in.
+    /// Only what ships, all on: for a run with no usable data folder.
+    pub(crate) fn shipped() -> Self {
+        Self::shipped_in(shipped_root())
+    }
+
+    fn shipped_in(root: Option<&Path>) -> Self {
+        let mut shipped = Self::discover_with(Path::new(""), root);
+        shipped
+            .installed
+            .iter_mut()
+            .for_each(|one| one.enabled = true);
+        shipped
+    }
+
     fn discover_with(plugins_root: &Path, shipped_root: Option<&Path>) -> Self {
         let mut diagnostics = Vec::new();
         let state = load_state_file(plugins_root, &mut diagnostics);

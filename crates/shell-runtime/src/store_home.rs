@@ -20,15 +20,8 @@ pub fn home() -> Option<PathBuf> {
 }
 
 /// Take the plugins quantick ships, in `plugins` beside the executable, and
-/// those of `home`, into `config` and the feed host. With no usable home the
-/// shipped ones still load, their switches and data kept for this run only.
+/// those of `home`, into `config` and the feed host.
 pub fn load_plugins(config: &mut AppConfig, home: Option<PathBuf>) {
-    let home = home.or_else(|| {
-        let run = std::env::temp_dir().join(format!("quantick-run-{}", std::process::id()));
-        // One left by an earlier process of this id is not this run's.
-        let _ = std::fs::remove_dir_all(&run);
-        Some(run)
-    });
     let beside = std::env::current_exe().ok();
     if let Some(beside) = beside.as_deref().and_then(Path::parent) {
         quantick_stores::plugins::set_shipped_root(beside.join("plugins"));
