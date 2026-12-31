@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use quantick_sources::plugin::{
     ChildSettings, PluginManifest, Secret, SettingKind, SettingSpec, SettingValue,
@@ -30,6 +31,18 @@ pub trait SecretVault {
     /// # Errors
     /// The store is missing or did not read.
     fn read(&self, name: &str) -> Result<Option<Secret>, StoreError>;
+
+    /// Keep `secret` under `name`, over what was there.
+    ///
+    /// # Errors
+    /// The store is missing or refused.
+    fn write(&self, name: &str, secret: &Secret) -> Result<(), StoreError>;
+
+    /// Remove `name`; one that is not there is already removed.
+    ///
+    /// # Errors
+    /// The store is missing or refused.
+    fn delete(&self, name: &str) -> Result<(), StoreError>;
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -50,6 +63,11 @@ pub struct Saved {
 /// The file, or nothing with the store's notice: an unusable one is kept
 /// beside its place or in it, as [`versioned_store::open`] decides.
 fn load(data_dir: &Path) -> (SettingsFile, Option<String>) {
+    // The data and the order start of one plugin may both meet a file that
+    // does not read: the second must find it already set aside, not fail to
+    // move it and refuse every later save.
+    static OPENING: Mutex<()> = Mutex::new(());
+    let _opening = OPENING.lock().unwrap_or_else(PoisonError::into_inner);
     let path = data_dir.join(SETTINGS_FILE);
     let format = Format::only(VERSION);
     let opened = versioned_store::open(&path, "Plugin settings", |text| {
@@ -185,6 +203,11 @@ pub fn secret_name(
     name
 }
 
+/// The data folder that holds `<data folder>/plugin-data/<id>`.
+fn home_of(data_dir: &Path) -> &Path {
+    data_dir.ancestors().nth(2).unwrap_or(data_dir)
+}
+
 /// What one start of the plugin is handed, and what went wrong on the way.
 ///
 /// A value saved in quantick wins over the variable quantick inherited, which
@@ -206,7 +229,7 @@ pub fn child_settings(
         mut values,
         mut problems,
     } = saved(manifest, data_dir);
-    let data_home = data_dir.ancestors().nth(2).unwrap_or(data_dir);
+    let data_home = home_of(data_dir);
     let destination = destination(manifest, &values, inherited);
     for spec in &manifest.settings {
         if spec.kind != SettingKind::Secret {
@@ -242,6 +265,9 @@ pub fn child_settings(
 fn is_text(secret: &Secret) -> bool {
     std::str::from_utf8(secret.expose()).is_ok_and(|text| !text.is_empty() && !text.contains('\0'))
 }
+
+mod change;
+pub use change::{Applied, Change, MAX_SECRET_BYTES, Setting, Shown, Source, apply, view};
 
 #[cfg(test)]
 #[path = "plugin_settings_tests.rs"]

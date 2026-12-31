@@ -1,3 +1,4 @@
+use std::fs;
 use std::time::Duration;
 
 use tokio::io::AsyncWriteExt as _;
@@ -140,4 +141,36 @@ fn a_secret_goes_to_no_program_outside_the_plugins_folder() {
     ] {
         assert!(!super::is_inside(program, folder), "{case}");
     }
+    // Beside the test program, in the build's own folder.
+    let scratch = folder.join(format!("link-out-{}", std::process::id()));
+    let [plugin, outside] = ["plugin", "outside"].map(|name| scratch.join(name));
+    fs::create_dir_all(&plugin).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("program.exe"), b"").unwrap();
+    let link = plugin.join("link");
+    link_folder(&outside, &link);
+    let through = link.join("program.exe");
+    assert!(through.is_file(), "the link leads there");
+    let inside = super::is_inside(&through, &plugin);
+    // The link first, so that removing the rest follows nothing.
+    fs::remove_dir(&link)
+        .or_else(|_| fs::remove_file(&link))
+        .unwrap();
+    fs::remove_dir_all(&scratch).unwrap();
+    assert!(!inside, "out through a link");
+}
+
+/// A link that needs no rights: a junction on Windows.
+fn link_folder(target: &std::path::Path, link: &std::path::Path) {
+    #[cfg(windows)]
+    let made = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .args([link, target])
+        .output()
+        .unwrap()
+        .status
+        .success();
+    #[cfg(not(windows))]
+    let made = std::os::unix::fs::symlink(target, link).is_ok();
+    assert!(made, "the link was not made");
 }

@@ -47,7 +47,8 @@ Quantick), use the plugin folder.
 ## Settings
 
 A program plugin declares what its user sets, one `[[settings]]` entry each, and
-Quantick keeps the values. No screen or call sets them yet.
+Quantick keeps the values. No screen sets them yet; the calls
+`plugin.settings.read` and `plugin.settings.set` do.
 
 | Key | Meaning |
 | --- | --- |
@@ -85,6 +86,23 @@ verbatim, and one inherited under a secret's `env`; an escaped or encoded form
 is not caught, nor one shorter than 4 bytes. A system without a credential
 store keeps no secret. Quantick has no action that removes a plugin: delete its
 `quantick/...` entries in the Credential Manager.
+
+`plugin.settings.read` answers each setting with its value and source (saved,
+inherited, default or unset), and of a secret only whether a start gets one.
+`plugin.settings.set` changes several at once, `set`, `clear`, `secrets` and
+`clear_secrets` naming each key once. A key or value the plugin does not take
+changes nothing. Secrets are written first, then the values file in one write,
+then cleared secrets are removed. A new destination's secrets are read by
+nothing until the file is written; with the same destination, a secret stored
+before a failure stays, and the refusal says so. Nothing is restarted after a
+failure. Of a plugin that declares a secret or sends orders only the trader's own hand sets
+anything. A market-data plugin is then stopped, and the tabs on it reconnect
+once its process has exited, keeping their charts with the gap marked; one that
+sends orders is never restarted, and the change waits for Quantick's restart. A
+tab playing a recording is left alone, and nothing is started for a plugin
+nothing uses. `reenter_secrets` names those a new destination needs again;
+`clear_secrets` removes the one of the destination in use, and of the one being
+left when the same call changes it.
 
 A program plugin first seen on a computer is not started until the user turns it
 on in the Plugins panel; one [shipped with quantick](README.md#shipped-with-quantick)

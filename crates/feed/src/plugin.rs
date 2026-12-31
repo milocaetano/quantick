@@ -44,14 +44,37 @@ fn plugin_runtime() -> &'static Runtime {
 }
 
 /// Process-wide registry of active plugin session hubs keyed by `plugin_id`.
-fn hub_slot_for(plugin_id: &str) -> HubSlot {
+fn hub_slots() -> std::sync::MutexGuard<'static, BTreeMap<String, HubSlot>> {
     static REGISTRY: OnceLock<Mutex<BTreeMap<String, HubSlot>>> = OnceLock::new();
     let map = REGISTRY.get_or_init(|| Mutex::new(BTreeMap::new()));
-    let mut guard = map.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard
+    map.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn hub_slot_for(plugin_id: &str) -> HubSlot {
+    hub_slots()
         .entry(plugin_id.to_string())
         .or_insert_with(|| Arc::new(AsyncMutex::new(None)))
         .clone()
+}
+
+/// Stop the plugin's process, so that its next start reads what is saved now.
+/// Returns at once: every [`spawn`] after this waits until the old process is
+/// gone, as some brokers allow one login. A feed already open ends, and its
+/// tab is to be reconnected.
+pub fn restart(plugin_id: &str) {
+    let fresh = HubSlot::default();
+    let closed = Arc::clone(&fresh).try_lock_owned();
+    let Some(old) = hub_slots().insert(plugin_id.to_string(), fresh) else {
+        return;
+    };
+    plugin_runtime().spawn(async move {
+        // A start under way holds the old slot until it has its hub.
+        let hub = old.lock().await.take();
+        if let Some(hub) = hub {
+            hub.stop().await;
+        }
+        drop(closed);
+    });
 }
 
 /// Process-wide table of installed & enabled plugin manifests keyed by

@@ -1,6 +1,7 @@
 //! `plugin.list`: the plugins built into this build, from [`crate::built_in`],
 //! the built-in market providers and the installed plugins. `plugin.switch`: a
-//! provider or an installed plugin, on or off.
+//! provider or an installed plugin, on or off. What a plugin's user sets is in
+//! [`settings`].
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -24,6 +25,9 @@ use crate::invalid;
 use crate::lend::{Family, Lend};
 use crate::lock_script::{Files, files_of};
 use crate::script_strategy::{LibraryListing, listing, scan};
+
+pub mod settings;
+use settings::PluginProcesses;
 
 pub const LIST_CAPABILITY_ID: &str = "plugin.list";
 pub const SWITCH_CAPABILITY_ID: &str = "plugin.switch";
@@ -248,16 +252,19 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginSwitchInput {
     }
 }
 
-/// Dock the read and the switch.
+/// Dock the reads and the changes.
 ///
 /// # Errors
 ///
 /// The capability is already docked.
-pub fn register<H: Lend<PluginFolders> + ?Sized, A: JournalAccess>(
-    registry: &mut ActionRegistry<H, A>,
-) -> Result<(), RegistryError> {
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
+where
+    H: Lend<PluginFolders> + Lend<PluginProcesses> + ?Sized,
+    A: JournalAccess,
+{
     dock_call::<PluginListInput, H, A>(registry)?;
-    dock_call::<PluginSwitchInput, H, A>(registry)
+    dock_call::<PluginSwitchInput, H, A>(registry)?;
+    settings::register(registry)
 }
 
 #[cfg(test)]
