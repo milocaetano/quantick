@@ -115,6 +115,10 @@ asset_families = []
 
 Every message carries a `"type"` discriminator in `snake_case`.
 
+On a market-data session the host drops a line it cannot read (also one over the
+4 MiB limit) and marks what may be missing; 100 in a row end it, and so does
+90 s with no readable line: a plugin must not leave `ping` unanswered that long.
+
 ### Host → Plugin (`HostToPluginMsg`)
 
 | `type` | Fields | Description |
@@ -138,14 +142,15 @@ Every message carries a `"type"` discriminator in `snake_case`.
 | `notice` | `level: PluginNoticeLevel`, `symbol?: String`, `headline?: String`, `next_step?: String`, `unlisted?: String` | Transport lifecycle or operator-facing status notice (`connected`, `working`, `reconnecting`, `attention`, `clear`). |
 | `symbol_capabilities` | `symbol: String`, `data_mode?: PluginDataMode`, `capabilities: PluginCapabilitiesWire` | Narrowed capabilities for a specific `symbol` once known. |
 | `tape_backfill` | `symbol: String`, `trades: PluginTradeWire[]`, `complete?: bool` | Initial backfill of historical trades for `symbol`, in timestamp order. A long one arrives as several frames, each under the host's 4 MiB line limit and never splitting a millisecond; `complete: true` marks the last. |
-| `tape_gap` | `symbol: String`, `from_ms: i64`, `to_ms: i64` | Market time inside the backfill no recording covers, sent after the `tape_backfill` it qualifies. The host marks it on the chart as a gap of unknown loss. |
+| `tape_gap` | `symbol: String`, `from_ms: i64`, `to_ms: i64`, `missing_messages?: u64`, `non_monotonic?: bool` | Market time no recording covers, sent after the `tape_backfill` it qualifies or, after a reconnect, before the first print past the hole. The host marks it on the chart as a gap, of unknown loss without `missing_messages`. With `non_monotonic` it counts a repeated or backwards source id instead, and `from_ms`/`to_ms` are not read. |
 | `trade` | `symbol: String`, `trade: PluginTradeWire` | Single live trade print. |
 | `trades_batch` | `symbol: String`, `trades: PluginTradeWire[]` | Ordered batch of live trade prints. |
-| `book_snapshot` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Complete L2 order-book image. `timestamp_ms` is on the clock of the symbol's trade prints, never a different one: a print and the book it traded against must share an axis. A venue whose book carries no time stamps it from its newest print carried forward (the Cedro plugin's `book_clock`). |
+| `book_snapshot` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]`, `coverage?` | Complete L2 order-book image. `timestamp_ms` is on the clock of the symbol's trade prints, never a different one: a print and the book it traded against must share an axis. A venue whose book carries no time stamps it from its newest print carried forward (the Cedro plugin's `book_clock`). `coverage` says how much of the book this is: `{"limited": n}` at most `n` levels a side, `{"window": n}` a ladder of `n` that slides with the price; absent, the whole book. |
 | `book_delta` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Incremental L2 book update (`quantity == 0` removes a level). |
-| `ohlcv_history` | `request_id: u64`, `symbol: String`, `interval_ms: i64`, `candles: PluginCandleWire[]`, `is_last?: bool` | Response slice to `fetch_ohlcv`. |
-| `history_prepended` | `request_id: u64`, `symbol: String`, `trades: PluginTradeWire[]`, `exhausted?: bool` | Response to `load_older`, in timestamp order. The host drops trades at or after `before_ms` and refuses a page out of order. |
-| `quote_reference` | `symbol: String`, `timestamp_ms?: i64`, `prev_close?: Decimal`, `open?: Decimal`, `high?: Decimal`, `low?: Decimal`, `last?: Decimal`, `tick_size?: Decimal`, `data_mode?: PluginDataMode` | Venue session reference prices (previous close, OHLC, last), optional tick size, and timeliness mode. A plugin that declared `stops: "limit"` has to say the tick size of the watched symbol: without it the core cannot work out a `stop_limit` and sends no stop. Until the first live print, a `last` that differs from the newest print and is stated 5 s or more after it hides that print's price on the tab. |
+| `book_down` | `symbol: String`, `resyncing?: bool` | The venue's book is lost: the chart stops treating it as live until the next `book_snapshot`. `resyncing` when the venue still answers. |
+| `ohlcv_history` | `request_id: u64`, `symbol: String`, `interval_ms: i64`, `candles: PluginCandleWire[]`, `is_last?: bool`, `incomplete?: bool` | Response slice to `fetch_ohlcv`. Set `incomplete` on the last frame when part of the span could not be read. |
+| `history_prepended` | `request_id: u64`, `symbol: String`, `trades: PluginTradeWire[]`, `exhausted?: bool`, `by_trade_id?: bool` | Response to `load_older`, in timestamp order. The host drops trades at or after `before_ms` (after it, with `by_trade_id`) and refuses a page out of order. `exhausted` is not read: see `history_retention_reached`. |
+| `quote_reference` | `symbol: String`, `timestamp_ms?: i64`, `prev_close?: Decimal`, `open?: Decimal`, `high?: Decimal`, `low?: Decimal`, `last?: Decimal`, `tick_size?: Decimal`, `data_mode?: PluginDataMode`, `day_open?: Decimal` | Venue session reference prices (previous close, OHLC, last), optional tick size, and timeliness mode. `day_open` is the open of the UTC day holding `timestamp_ms`, for a venue that measures its day from it; it wins over `prev_close`, and `open` is not read for this. A plugin that declared `stops: "limit"` has to say the tick size of the watched symbol: without it the core cannot work out a `stop_limit` and sends no stop. Until the first live print, a `last` that differs from the newest print and is stated 5 s or more after it hides that print's price on the tab. |
 | `deal_counter` | `symbol: String`, `timestamp_ms: i64`, `deals: u64` | Venue-reported running session deal counter. |
 | `symbols_list` | `request_id: u64`, `symbols: PluginSymbolInfoWire[]` | Response to `list_symbols`. |
 
@@ -156,7 +161,11 @@ Every message carries a `"type"` discriminator in `snake_case`.
 - `PluginNoticeLevel`: `"connected"`, `"working"`, `"reconnecting"`, `"attention"`, `"clear"`.
 - `PluginCapabilitiesWire`: boolean flags `book_capture`, `history_paging`,
   `traded_volume`, `deal_counter`, `ohlcv_history`, `ohlcv_aggressor_split`,
-  `native_candle_intervals`, `order_routing`.
+  `native_candle_intervals`, `order_routing`, `history_retention_reached`: the
+  venue keeps nothing older than the chart holds, so *load older* is withdrawn
+  and the chart says why. Send it in `symbol_capabilities`, before the page that
+  reached the limit, and state the symbol's capabilities on every
+  `subscribe_tape`.
 
 `PluginTradeWire` carries `timestamp_ms`, `price`, `quantity`, `side?`,
 `trade_id?` and `deal_count?: u64`, the exchange deals folded into the print.
@@ -164,3 +173,29 @@ Prints with a `deal_count` feed the host's own deal counter: one reading per
 tape second (a batch delivers only its newest), counted from the first such print, so `trades` bars cut on deals
 however the plugin folds them. A plugin sends either `deal_count` or
 `deal_counter` messages for a symbol, never both.
+
+## Keeping the chart right
+
+The plugin holds the venue's connection, so these are its job:
+
+- **Reconnect.** The host is not told where the chart ends and needs no resume:
+  it drops the overlap itself after the trader reconnects, and marks a hole older
+  than the new backfill (no field asks to refill it). When the plugin
+  reconnects on its own, send `notice` `reconnecting`, then `connected`, never
+  send a print twice, and send a `tape_gap` for what it could not recover.
+  Recovered prints go in `tape_backfill` before the live ones when the live
+  tape has not started; afterwards there is no way to send history, so mark
+  the gap: a `trade` counts as live for fills and alarms.
+- **Trade ids.** The host numbers prints itself. Drop repeats and find missing
+  ids in the plugin, and report them with `tape_gap`.
+- **Older pages.** To keep trades that share a millisecond, remember the venue id
+  of the oldest print of each backfill and page sent. When `before_ms` is the
+  time of one, page from that id and set `by_trade_id`; else answer with prints
+  strictly older and leave it out. Leave it out too when tabs left two ids for
+  one time.
+- **Opening size.** `backfill_count` is what the host asks for, not a limit: a
+  venue may open on more.
+- **One candle request at a time.** Queue the next; do not answer it empty.
+  Slices go newest first, each strictly older than the one before.
+- **Settings.** The plugin inherits quantick's environment: a venue that takes a
+  book depth reads `QUANTICK_BOOK_DEPTH` (`subscribe_book.depth` is not sent).

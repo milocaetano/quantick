@@ -193,6 +193,8 @@ impl Drop for SecretFileGuard {
 pub struct SessionReader {
     reader: BufReader<OwnedReadHalf>,
     line_buf: Vec<u8>,
+    /// The rest of an oversized line is still to be passed over.
+    skipping: bool,
 }
 
 impl SessionReader {
@@ -206,7 +208,7 @@ impl SessionReader {
     /// # Errors
     ///
     /// Returns an error on I/O failure, oversized line, invalid UTF-8, or
-    /// invalid JSON.
+    /// invalid JSON. The call after an oversized line starts past its end.
     pub async fn recv(&mut self) -> Result<Option<PluginToHostMsg>, PluginError> {
         while self.fill_line().await? {
             let parsed = match std::str::from_utf8(&self.line_buf) {
@@ -231,8 +233,23 @@ impl SessionReader {
         Ok(read.then(|| std::mem::take(&mut self.line_buf)))
     }
 
+    /// Read and drop up to the end of an oversized line, so the next call starts
+    /// at a line. Cancel safe: nothing is kept but the flag.
+    async fn skip_rest(&mut self) -> Result<(), PluginError> {
+        while self.skipping {
+            let held = (self.reader.fill_buf().await)
+                .map_err(|source| PluginError::Socket { op: "read", source })?;
+            let end = held.iter().position(|&byte| byte == b'\n');
+            let taken = end.map_or(held.len(), |at| at + 1);
+            self.skipping = end.is_none() && taken > 0;
+            self.reader.consume(taken);
+        }
+        Ok(())
+    }
+
     /// Complete the line in `line_buf`; `false` on clean EOF.
     async fn fill_line(&mut self) -> Result<bool, PluginError> {
+        self.skip_rest().await?;
         let limit = (MAX_LINE_BYTES + 1).saturating_sub(self.line_buf.len()) as u64;
         let n = (&mut self.reader)
             .take(limit)
@@ -243,6 +260,7 @@ impl SessionReader {
             return Ok(false);
         }
         if self.line_buf.len() > MAX_LINE_BYTES {
+            self.skipping = !self.line_buf.ends_with(b"\n");
             self.line_buf.clear();
             return Err(PluginError::FrameTooLarge {
                 limit: MAX_LINE_BYTES,
@@ -302,6 +320,7 @@ impl SessionTransport {
             reader: SessionReader {
                 reader: BufReader::new(read_half),
                 line_buf: Vec::with_capacity(4096),
+                skipping: false,
             },
             writer: SessionWriter { writer: write_half },
         }

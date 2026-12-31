@@ -3,15 +3,17 @@
 
 pub use quantick_plugin_protocol::*;
 
-use crate::config::FeedCapabilities;
+use crate::config::{FeedCapabilities, HistoryBoundary};
 
 impl From<PluginCapabilitiesWire> for FeedCapabilities {
     fn from(wire: PluginCapabilitiesWire) -> Self {
         Self {
             transport: true,
             book_capture: wire.book_capture,
-            history_paging: wire.history_paging,
-            history_boundary: None,
+            history_paging: wire.history_paging && !wire.history_retention_reached,
+            history_boundary: wire
+                .history_retention_reached
+                .then_some(HistoryBoundary::VenueRetention),
             traded_volume: wire.traded_volume,
             deal_counter: wire.deal_counter,
             ohlcv_history: wire.ohlcv_history,
