@@ -251,11 +251,6 @@ impl PaperAccount {
         watched.is_some_and(|watched| watched.opens.is_zero())
     }
 
-    /// Whether order `id` is judged again once the position is gone.
-    pub(super) fn is_watched(&self, id: OrderId) -> bool {
-        self.venue.reducing().orders.contains_key(&id)
-    }
-
     /// Before a print: which orders may only reduce now.
     pub(super) fn hold_to_reducing(&mut self) {
         let watched = self.venue.reducing().orders.iter();

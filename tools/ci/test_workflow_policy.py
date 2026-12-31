@@ -142,9 +142,9 @@ class WorkflowPolicy(unittest.TestCase):
         types = re.search(r"^    types: \[(.*)\]$", WORKFLOW, re.MULTILINE)[1].split(", ")
         self.assertNotIn("edited", types)
 
-    def test_only_a_pr_into_the_default_branch_can_be_prose(self):
+    def test_only_a_pr_into_the_default_branch_or_dev_can_be_prose(self):
         decide = JOB_BODIES["classify"].split("name: Decide what this head needs", 1)[1]
-        self.assertIn('elif [ "$BASE_REF" = "$DEFAULT_BRANCH" ]; then\n'
+        self.assertIn('elif [ "$BASE_REF" = "$DEFAULT_BRANCH" ] || [ "$BASE_REF" = dev ]; then\n'
                       '              mode=$(python3 tools/ci/prose_only.py', decide)
         self.assertEqual("${{ github.event.repository.default_branch }}", scalar(decide, "DEFAULT_BRANCH"))
         self.assertEqual("${{ github.event.pull_request.base.ref }}", scalar(decide, "BASE_REF"))

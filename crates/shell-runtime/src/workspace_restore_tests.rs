@@ -336,3 +336,15 @@ fn the_same_market_can_be_open_twice_with_separate_engines() {
     assert!(desk.tabs[0].flow_pane.series.state.partial().is_some());
     assert!(desk.tabs[1].flow_pane.series.state.partial().is_none());
 }
+
+/// A desk saved with a tab in a window of its own reopens it there.
+#[test]
+fn a_saved_detached_tab_reopens_in_its_own_window() {
+    let mut desk = Desk::new();
+    let mut detached = tab("ETHUSDT", "tick:9");
+    detached.window = Some(1);
+    let saved = file(&desk, vec![tab("TESTUSDT", "tick:50"), detached], 0);
+    desk.restore(saved);
+    assert_eq!(desk.tabs.windows().windows().len(), 2);
+    assert_eq!(desk.tabs.active_index(), 0);
+}

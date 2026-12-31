@@ -8,8 +8,10 @@
 #   pr-gate           PreToolUse on Bash|PowerShell. Denies destructive
 #                     commands (see `deny_owner_harm` and `deny_git_harm`), a
 #                     `gh api` merge or branch write, and every `gh pr merge`
-#                     but head-pinned auto-merge into main; `ci-ok` holds that
-#                     until CI is green. Fails closed at its own deadline.
+#                     but head-pinned auto-merge into dev, the same into main
+#                     with the owner's yes, and `--disable-auto`; `ci-ok`
+#                     holds a merge until CI is green. Fails closed at its own
+#                     deadline.
 #
 # What `shell_statements` can and cannot see is listed where it is defined and
 # in README.md; every spelling it claims has a case in guardrails_test.sh, and
@@ -29,9 +31,10 @@
 
 set -u
 
-# The branch that is never worked on directly, and the base every branch is
-# cut from.
+# Neither is worked on directly. Changes land on `dev`; `main`, which the
+# owner trades on, takes a merge only with his yes.
 MAIN_BRANCH="main"
+DEV_BRANCH="dev"
 
 mode="${1:-}"
 input=$(cat)
@@ -102,9 +105,23 @@ deny() {
     exit 0
 }
 
-# Neither a denial nor a silent pass: the gate could not determine something it
-# is supposed to check, and says so where a human will read it.
+# True when this session can put an `ask` in front of a person: Claude Code, in
+# a mode that prompts. Codex (its payload has `turn_id`) runs the command on
+# `ask`, and another host may too; `bypassPermissions` is not known to prompt.
+# With `-p` and nobody to answer, Claude Code itself denies.
+can_prompt() {
+    [ "${CLAUDECODE:-}" = 1 ] && [ "${CLAUDE_CODE_SESSION_ATTENDED:-}" != 0 ] || return 1
+    case "$input" in *'"turn_id"'*) return 1 ;; esac
+    case "$(json_string_field permission_mode)" in
+        default | acceptEdits | auto | plan) ;;
+        *) return 1 ;;
+    esac
+}
+
+# Neither a denial nor a silent pass: a person decides. Where none can be asked,
+# a denial.
 ask() {
+    can_prompt || deny "${1%\"} This session cannot ask the owner, so it is refused: stop and report.\""
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":%s}}\n' "$1"
     exit 0
 }
@@ -246,7 +263,7 @@ shell_statements() {
                         if (sub(/^\+/, "", w)) print "#force"
                         if (w == "HEAD" || w == "@") { print "#push " dir; continue }
                         sub(/^.*:/, "", w); sub(/^(refs\/)?heads\//, "", w)
-                        if (w == "main" || w == "" || w == "*") print "#push-main"
+                        if (w == "main" || w == "dev" || w == "" || w == "*") print "#push-main"
                     }
                 } else if (verb == "commit") {
                     if (w ~ /^--no-veri/ || w ~ /^-[^-mFCctSu]*n/) print "#no-verify"
@@ -640,7 +657,7 @@ worktree_guard() {
             [ "$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)" = "$MAIN_BRANCH" ] || continue
         fi
 
-        deny "\"CLAUDE.md: one goal, one worktree. This write lands in the main checkout. Create the worktree first:\n\n  git fetch origin\n  git worktree add -b <prefix>/<slug> ../quantick-worktrees/<prefix>-<slug> origin/$MAIN_BRANCH\n\nthen work inside that directory. Set QUANTICK_ALLOW_MAIN_WRITES=1 to override deliberately.\""
+        deny "\"CLAUDE.md: one goal, one worktree. This write lands in the main checkout. Create the worktree first:\n\n  git fetch origin\n  git worktree add -b <prefix>/<slug> ../quantick-worktrees/<prefix>-<slug> origin/$DEV_BRANCH\n\nthen work inside that directory. Set QUANTICK_ALLOW_MAIN_WRITES=1 to override deliberately.\""
     done
     IFS=$old_ifs
     exit 0
@@ -690,6 +707,7 @@ powershell_gated() {
         $0 ~ "(^|[^a-z0-9_-])git" opts "(checkout|restore)( .*)? (\\./?|:/|\\*)( |$)" { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])gh" opts "pr" opts "merge( |$)" { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])gh" opts "api .*(merge( |$)|graphql| -x| -f|--method|--field|--raw-field|--input)" { hit = 1 }
+        $0 ~ "(^|[^a-z0-9_-])gh" opts "pr" opts "edit .*( --base| -B)" { hit = 1 }
         END { exit !(hit || (commit && skip)) }'
 }
 
@@ -764,7 +782,7 @@ deny_owner_harm() {
     esac
 }
 
-# Deny a push that rewrites or writes `main`, a commit past its hooks and a
+# Deny a push that rewrites, or writes `main` or `dev`, a commit past its hooks and a
 # command that throws away the main checkout's changes, in statements `$1`.
 deny_git_harm() {
     here=$(normalize_path "$(json_string_field cwd)")
@@ -793,9 +811,10 @@ $outer" ;;
 "}; } ;;
             '#force') deny '"No force-push: add a new commit on top, or push the work to a new branch."' ;;
             '#push '*)
-                case "$(git -C "$to" symbolic-ref --quiet --short HEAD 2>/dev/null) $(git -C "$to" rev-parse --abbrev-ref '@{push}' 2>/dev/null)" in
-                    "$MAIN_BRANCH "* | *"/$MAIN_BRANCH") line='#push-main' ;;
-                esac
+                pushed=$(git -C "$to" rev-parse --abbrev-ref '@{push}' 2>/dev/null)
+                for name in "$(git -C "$to" symbolic-ref --quiet --short HEAD 2>/dev/null)" "${pushed#*/}"; do
+                    case "$name" in "$MAIN_BRANCH" | "$DEV_BRANCH") line='#push-main' ;; esac
+                done
                 ;;
             '#no-verify') deny '"No commit past its hooks: run it without `--no-verify` or `-n` and fix what the hook reports."' ;;
             '#discard '*)
@@ -804,7 +823,7 @@ $outer" ;;
                 ;;
         esac
         [ "$line" != '#push-main' ] ||
-            deny "\"Nobody pushes to \`$MAIN_BRANCH\`: push your task branch by name, \`git push -u origin <prefix>/<slug>\`, and open a PR.\""
+            deny "\"Nobody pushes to \`$MAIN_BRANCH\` or \`$DEV_BRANCH\`: push your task branch by name, \`git push -u origin <prefix>/<slug>\`, and open a PR into \`$DEV_BRANCH\`.\""
     done <<EOF
 $1
 EOF
@@ -843,6 +862,7 @@ api_ships_pr() {
         /^gh api([ \t]|$)/ {
             s = tolower($0); gsub(/["\047\\]/, "", s)
             if (s ~ /[ \t](https?:\/\/[^ \t]*)?\/?graphql([ \t?]|$)/ && s ~ /mergepullrequest|enablepullrequestautomerge|enqueuepullrequest|mergebranch|updaterefs?[^a-z]|deleteref|createcommitonbranch|--input|query=@|\$/) hit = 1
+            if (s ~ /[ \t]\/?graphql([ \t?]|$)/ && s ~ /updatepullrequest[^a-z]/ && s ~ /baserefname/) hit = 1
             if (s ~ /pulls\/[^\/ \t]+\/merge/ && s ~ /(-x|--method)[= ]?["\047]?put/) hit = 1
             # Moving a branch ref, merging branches server-side or committing
             # a file through the API ships code past every PR check: any write
@@ -852,15 +872,37 @@ api_ships_pr() {
         END { exit !hit }'
 }
 
-# The PR number of the one merge an agent may run into `main`, or failure:
-# `gh pr merge <n> --auto --squash|--merge --match-head-commit <HEAD>`, flags
-# in any order, the sha literal (quotes allowed) and equal to `$2`. Behind one
-# `cd <dir> &&` (see `bare_statement`) and before a trailing `2>&1` or
+# True when a statement in `$1` moves a PR onto `main`, where an auto-merge
+# armed for `dev` would follow it: `gh pr edit --base main`, or a `gh api` call
+# on one `pulls/<n>` that carries `base=` anything but a literal `dev`, or takes
+# its body or a value from a file or stdin.
+retargets_main() {
+    printf '%s\n' "$1" | awk '
+        { sub(/^#in /, ""); s = $0; gsub(/["\047\\]/, "", s) }
+        s ~ /^gh pr edit([ \t]|$)/ {
+            n = split(s, w, /[ \t]+/)
+            for (i = 4; i <= n; i++) {
+                if (w[i] == "--base" || w[i] == "-B") v = w[i + 1]
+                else if (w[i] ~ /^(--base=|-B)/) { v = w[i]; sub(/^(--base=|-B=?)/, "", v) }
+                else continue
+                if (v == "" || v == "main" || v ~ /[$`]/) hit = 1
+            }
+        }
+        s ~ /^gh api[ \t]/ && s ~ /pulls\/[^\/ \t?]+\/?([ \t?]|$)/ {
+            if (s ~ /[ \t]--input|=@/) hit = 1
+            while ((i = index(s, "base=")) > 0) {
+                s = substr(s, i + 5)
+                if (s !~ /^dev([ \t]|$)/) hit = 1
+            }
+        }
+        END { exit !hit }'
+}
+
+# The words of command `$1`, unquoted, when it is one plain statement: behind
+# one `cd <dir> &&` (see `bare_statement`) and before a trailing `2>&1` or
 # `| tail [-n] [-N]`, which only trim output. Any other character - `$`,
-# `(`, `;`, `&`, `|`, a newline, a `/` of `--repo o/r` - or any other word,
-# `--admin` and `--no-verify` among them, is refused.
-pinned_auto_merge() {
-    [ -n "$2" ] || return 1
+# `(`, `;`, `&`, `|`, a newline, a `/` of `--repo o/r` - fails.
+lone_words() {
     # On the whole command, before `sed` reads it by line and drops the rest:
     # one line, and nothing the shell would run inside the `cd` directory.
     case "$1" in *"
@@ -870,7 +912,24 @@ pinned_auto_merge() {
     case "$pin" in
         '' | *[!A-Za-z0-9\ \'\"-]*) return 1 ;;
     esac
-    printf '%s\n' "$pin" | tr -d "'\"" | awk -v head="$2" '
+    printf '%s\n' "$pin" | tr -d "'\""
+}
+
+# True when `$1` only stops a merge: `gh pr merge <n> --disable-auto`, alone.
+stops_auto_merge() {
+    lone_words "$1" |
+        awk '$1 == "gh" && $2 == "pr" && $3 == "merge" && $4 ~ /^[0-9]+$/ && $5 == "--disable-auto" && NF == 5 { ok = 1 } END { exit !ok }'
+}
+
+# The PR number of the one merge the gate lets through, or failure:
+# `gh pr merge <n> --auto --squash|--merge --match-head-commit <HEAD>`, flags
+# in any order, the sha literal and equal to `$2`. Any other word, `--admin`
+# and `--no-verify` among them, is refused.
+pinned_auto_merge() {
+    [ -n "$2" ] || return 1
+    # Kept apart: `awk` passes an empty input.
+    words=$(lone_words "$1") || return 1
+    printf '%s\n' "$words" | awk -v head="$2" '
         $1 != "gh" || $2 != "pr" || $3 != "merge" || $4 !~ /^[0-9]+$/ { exit 1 }
         {
             for (i = 5; i <= NF; i++) {
@@ -966,6 +1025,9 @@ pr_gate_deep() {
     api_ships_pr "$gate_lines" &&
         deny '"`gh api` does not merge or enqueue a PR, or write a branch or a file, past this gate; push the branch and use `gh pr merge <number> --auto`, which it checks."'
 
+    retargets_main "$gate_lines" &&
+        deny '"A PR is not moved onto `main`, where an armed auto-merge would follow it. For a hotfix, open a new PR with `--base main`."'
+
     # Recognition is not proof. Text the splitter did not read as a gated
     # statement, flattened (quotes, escapes, `$`, braces and commas removed,
     # lower-cased), still spelling a gated call means the gate cannot tell what
@@ -999,22 +1061,29 @@ pr_gate_deep() {
         exit 0
     fi
 
+    ! stops_auto_merge "$command" || exit 0
+
     dir=$(effective_dir "$command" "$(normalize_path "$(json_string_field cwd)")")
     gate_head=$(git -C "$dir" rev-parse HEAD 2>/dev/null)
 
-    # No agent merges to `main` by hand: after handoff it enables auto-merge
-    # pinned to the reviewed HEAD, and GitHub merges once `ci-ok` passes.
+    # No agent merges by hand: after handoff it enables auto-merge pinned to
+    # the reviewed HEAD, and GitHub merges once `ci-ok` passes.
     # Refused before any network call.
     gate_pr=$(pinned_auto_merge "$command" "$gate_head") ||
-        deny '"No agent merges to main by hand. After handoff enable auto-merge alone, as `gh pr merge <number> --auto --merge|--squash --match-head-commit <reviewed HEAD>` with the sha written out; no immediate merge, --admin, --no-verify, alternate repository or chained command."'
+        deny '"No agent merges by hand. After handoff enable auto-merge alone, as `gh pr merge <number> --auto --merge|--squash --match-head-commit <reviewed HEAD>` with the sha written out; no immediate merge, --admin, --no-verify, alternate repository or chained command."'
 
     # The ruleset's required `ci-ok` holds the auto-merge until full CI is
     # green, so the merge owes only its own PR's identity here.
     gate_identity=$(cd "$dir" && gh pr view "$gate_pr" --json baseRefName,headRefName,headRefOid,state,isDraft,isCrossRepository \
         --jq '[.baseRefName,.headRefName,.headRefOid,.state,(.isDraft|tostring),(.isCrossRepository|tostring)] | join(" ")' 2>/dev/null)
-    [ "$gate_identity" = "$MAIN_BRANCH $(git -C "$dir" symbolic-ref --quiet --short HEAD 2>/dev/null) $gate_head OPEN false false" ] ||
-        deny '"Auto-merge names the open, non-draft PR from this branch into main, its head at this reviewed HEAD, after a fetch."'
-    exit 0
+    gate_own="$(git -C "$dir" symbolic-ref --quiet --short HEAD 2>/dev/null) $gate_head OPEN false false"
+    case "$gate_identity" in
+        "$DEV_BRANCH $gate_own") exit 0 ;;
+        "$MAIN_BRANCH $gate_own")
+            ask "\"PR #$gate_pr would auto-merge into \`$MAIN_BRANCH\`, which the owner trades on. Approve only if you authorized this pull request.\""
+            ;;
+    esac
+    deny '"Auto-merge names the open, non-draft PR from this branch into dev (main asks the owner), its head at this reviewed HEAD, after a fetch."'
 }
 
 case "$mode" in

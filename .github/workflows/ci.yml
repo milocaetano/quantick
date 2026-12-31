@@ -82,7 +82,7 @@ jobs:
             if [ "$ACTION" = ready_for_review ] && [ "$FULL_CI_LABELLED" = true ] &&
               QUANTICK_FULL_CI_FOR_REUSE=1 sh .claude/hooks/full_ci.sh verify . "$HEAD_SHA"; then
               mode=reused
-            elif [ "$BASE_REF" = "$DEFAULT_BRANCH" ]; then
+            elif [ "$BASE_REF" = "$DEFAULT_BRANCH" ] || [ "$BASE_REF" = dev ]; then
               mode=$(python3 tools/ci/prose_only.py --base "$BASE_SHA" --head "$HEAD_SHA" --search HEAD)
             fi
           fi

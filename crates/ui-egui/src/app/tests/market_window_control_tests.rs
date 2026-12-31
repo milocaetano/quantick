@@ -249,19 +249,19 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
     let (closed, _) = keyed_call(
         app,
         &mut client,
-        "close-root",
+        "close-child",
         "layout.window.close",
-        json!({"window_id":"0"}),
-        "close-root-key",
+        json!({"window_id":survivor}),
+        "close-child-key",
     );
-    assert_eq!(success_result(&closed)["window_id"], survivor);
+    assert_eq!(success_result(&closed)["window_id"], "0");
     let (retry, repeated) = keyed_call(
         app,
         &mut client,
-        "close-root-again",
+        "close-child-again",
         "layout.window.close",
-        json!({"window_id":"0"}),
-        "close-root-key",
+        json!({"window_id":survivor}),
+        "close-child-key",
     );
     assert_eq!(retry.outcome, closed.outcome);
     assert!(repeated.iter().all(|request| !request.began));
@@ -273,7 +273,7 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
         &mut client,
         "no-exit",
         "layout.window.close",
-        json!({"window_id":survivor}),
+        json!({"window_id":"0"}),
         "no-exit-key",
     );
     assert!(matches!(exit.outcome, ResponseOutcome::Failure { .. }));

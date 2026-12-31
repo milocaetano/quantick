@@ -564,6 +564,7 @@ impl AppConfig {
         };
         let root = home.join("plugins");
         crate::plugins::set_root(&root);
+        crate::plugins::take_baseline(&root);
         let registry = crate::plugins::PluginRegistry::discover(&root);
         let declared = self.feeds.len();
         self.register_installed_plugins(&registry);

@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use rust_decimal::Decimal;
 
-use super::{FLUSH_EVERY, KEEP_DAYS, Recorded, TapeGap, TapeJournal, merge};
+use super::{FLUSH_EVERY, Recorded, TapeGap, TapeJournal, merge};
+use crate::take_over::TapeDirs;
 use crate::time::CivilDate;
 use quantick_plugin_protocol::PluginTradeSide::{Buy, Sell, Unknown};
 
@@ -31,6 +32,14 @@ impl Drop for Scratch {
     }
 }
 
+fn open(dir: &std::path::Path, now: Instant) -> TapeJournal {
+    let dirs = TapeDirs {
+        dir: dir.to_path_buf(),
+        old: None,
+    };
+    TapeJournal::open(dirs, now)
+}
+
 fn day(d: u8) -> CivilDate {
     CivilDate::new(2026, 12, d).expect("valid date")
 }
@@ -50,7 +59,7 @@ fn print(ts: i64, id: Option<&str>, qty: i64, side: PluginTradeSide) -> PluginTr
 fn a_print_reads_back_exactly_as_written() {
     let scratch = Scratch::new();
     let t0 = Instant::now();
-    let mut journal = TapeJournal::open(scratch.0.clone(), t0);
+    let mut journal = open(&scratch.0, t0);
     let written = vec![
         print(1_000, Some("10"), 5, Buy),
         print(1_001, None, 1, Unknown),
@@ -71,7 +80,7 @@ fn a_print_reads_back_exactly_as_written() {
         .expect("gap");
     drop(journal);
 
-    let mut reopened = TapeJournal::open(scratch.0.clone(), t0);
+    let mut reopened = open(&scratch.0, t0);
     let loaded = reopened.load(day(15), "WINZ26").expect("load");
     assert_eq!(
         loaded,
@@ -89,7 +98,7 @@ fn a_print_reads_back_exactly_as_written() {
 fn an_abrupt_close_loses_at_most_the_unflushed_second() {
     let scratch = Scratch::new();
     let t0 = Instant::now();
-    let mut journal = TapeJournal::open(scratch.0.clone(), t0);
+    let mut journal = open(&scratch.0, t0);
     journal
         .append(day(15), "WINZ26", &print(1, Some("1"), 1, Buy), t0)
         .expect("append");
@@ -108,7 +117,7 @@ fn an_abrupt_close_loses_at_most_the_unflushed_second() {
     // A crash: nothing runs `Drop`.
     std::mem::forget(journal);
 
-    let mut reopened = TapeJournal::open(scratch.0.clone(), t0);
+    let mut reopened = open(&scratch.0, t0);
     let ids: Vec<_> = reopened
         .load(day(15), "WINZ26")
         .expect("load")
@@ -123,7 +132,7 @@ fn an_abrupt_close_loses_at_most_the_unflushed_second() {
 fn a_contract_and_a_day_read_only_their_own_file() {
     let scratch = Scratch::new();
     let t0 = Instant::now();
-    let mut journal = TapeJournal::open(scratch.0.clone(), t0);
+    let mut journal = open(&scratch.0, t0);
     let rows = [
         ("WINZ26", day(15), "z15"),
         ("WING27", day(15), "g15"),
@@ -150,7 +159,7 @@ fn a_contract_and_a_day_read_only_their_own_file() {
 fn a_torn_last_line_is_skipped() {
     let scratch = Scratch::new();
     let t0 = Instant::now();
-    let mut journal = TapeJournal::open(scratch.0.clone(), t0);
+    let mut journal = open(&scratch.0, t0);
     journal
         .append(day(15), "WINZ26", &print(1, Some("1"), 1, Buy), t0)
         .expect("append");
@@ -160,37 +169,11 @@ fn a_torn_last_line_is_skipped() {
     text.push_str("P;2;12345");
     std::fs::write(&path, text).expect("write");
 
-    let mut reopened = TapeJournal::open(scratch.0.clone(), t0);
+    let mut reopened = open(&scratch.0, t0);
     assert_eq!(
         reopened.load(day(15), "WINZ26").expect("load").prints.len(),
         1
     );
-}
-
-#[test]
-fn opening_keeps_only_the_newest_days() {
-    let scratch = Scratch::new();
-    let t0 = Instant::now();
-    let mut journal = TapeJournal::open(scratch.0.clone(), t0);
-    for d in 1..=7 {
-        journal
-            .append(day(d), "WINZ26", &print(1, Some("1"), 1, Buy), t0)
-            .expect("append");
-    }
-    drop(journal);
-    std::fs::create_dir_all(scratch.0.join("notes")).expect("mkdir");
-
-    let _ = TapeJournal::open(scratch.0.clone(), t0);
-    let mut left: Vec<_> = std::fs::read_dir(&scratch.0)
-        .expect("list")
-        .map(|e| e.expect("entry").file_name().into_string().expect("utf8"))
-        .collect();
-    left.sort();
-    let mut expected: Vec<String> = (8 - KEEP_DAYS as u8..=7)
-        .map(|d| day(d).to_yyyymmdd())
-        .collect();
-    expected.push("notes".to_string());
-    assert_eq!(left, expected);
 }
 
 #[test]

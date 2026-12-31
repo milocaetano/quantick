@@ -81,6 +81,9 @@ where
         if workspace.is_empty() {
             return;
         }
+        let windows = workspace.tabs.iter().map(|tab| tab.window);
+        self.tabs
+            .restore_windows(&windows.collect::<Vec<_>>(), workspace.active_tab);
         tracing::info!(target: "quantick::app", schema_version = 1_u8,
             event_code = "UI_STATE_RESTORED", path = %self.workspace.files.ui_state_path().display(),
             tabs = self.tabs.len(), active = self.tabs.active_index(),

@@ -731,6 +731,69 @@ fn an_agent_gets_round_no_wait_on_a_quiet_day() {
     }
 }
 
+/// The ways the trader would loosen a held row by hand.
+const HELD_AROUND: [(&str, Around); 5] = [
+    ("off", |locks| {
+        locks.count("A", false, false).expect("listed");
+    }),
+    ("stopped twice", |locks| {
+        assert!(locks.stop("A", false).expect("saves"));
+        assert!(!locks.stop("A", false).expect("nothing more"));
+    }),
+    ("stopped and added again", |locks| {
+        assert!(locks.stop("A", false).expect("saves"));
+        let nothing = text("A", json!(["nothing"]));
+        (locks.watch("A", &nothing, Some("A"), None, false)).expect("a lock");
+        (locks.set_inputs("A", &most(9), false)).expect("listed");
+        locks.hold("A", false).expect("held still");
+        locks.count("A", false, false).expect("listed");
+    }),
+    ("a looser input", |locks| {
+        (locks.set_inputs("A", &most(9), false)).expect("listed");
+    }),
+    ("another text", |locks| {
+        let nothing = text("A", json!(["nothing"]));
+        (locks.watch("A", &nothing, None, None, false)).expect("a lock");
+    }),
+];
+
+#[test]
+fn a_held_row_only_gets_stricter_until_the_next_session_date() {
+    for (name, around) in HELD_AROUND {
+        let (mut desk, _) = four_in_force();
+        desk.locks.hold("A", false).expect("held");
+        around(&mut desk.locks);
+        desk.tick(1);
+        desk.restart();
+        desk.locks.stop("A", false).expect("saves");
+        assert!(desk.locks.held("A"), "{name}");
+        let mut live = desk.chart(SessionSource::Live);
+        assert_eq!(asked_most(&mut live, name), 4, "{name}");
+        desk.tick(DAY);
+        assert!(!desk.locks.held("A"), "{name}: the next date");
+        assert!(desk.in_force().is_empty(), "{name}: the next date");
+    }
+    // Held as it starts to count; a tighter value still counts at once.
+    let mut desk = Desk::new();
+    (desk.locks.watch("A", &looser_up("most"), None, None, false)).expect("a lock");
+    let by_agent = desk.locks.hold("A", true);
+    assert!(matches!(by_agent, Err(WatchRefusal::HoldByAgent)));
+    assert!(!desk.locks.held("A") && desk.in_force().is_empty());
+    desk.locks.hold("A", false).expect("held");
+    let mut live = desk.chart(SessionSource::Live);
+    (desk.locks.set_inputs("A", &most(2), false)).expect("tighter");
+    assert!(!desk.locks.counting().waits("A"), "tighter");
+    (desk.locks.set_inputs("A", &most(3), false)).expect("listed");
+    assert_eq!(asked_most(&mut live, "back"), 2);
+    // No date is told yet, so there is none to hold it to.
+    let dir = ScratchDir::new("undated-hold");
+    let mut undated = list(&dir);
+    (undated.watch("A", &looser_up("most"), None, None, false)).expect("a lock");
+    let refused = undated.hold("A", false);
+    assert!(matches!(refused, Err(WatchRefusal::NoDate)));
+    assert!(!undated.held("A") && undated.counting().in_force().is_empty());
+}
+
 /// Whatever the agent did before, his hand counts at once; what is left of the
 /// agent's still waits.
 #[test]
