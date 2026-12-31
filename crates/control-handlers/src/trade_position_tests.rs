@@ -252,12 +252,19 @@ fn a_locked_desynced_desk_takes_exposure_off_and_judges_a_loosened_stop() {
     assert!(window.desk.working_orders().is_empty());
 }
 
-/// The panel's Set stop again, like Close, is no act a replay places again.
+/// The trader's trades on a replay are practice a rerun must not place again;
+/// an agent's are recorded.
 #[test]
-fn the_press_for_the_stop_by_hand_stays_off_a_replays_trace() {
-    use crate::call::Call;
-    use crate::trade_position::ProtectAgainInput;
-    use quantick_control_host::actions::ReplayTrace;
-    let spec = <ProtectAgainInput as Call<crate::test_support::FakeWindow>>::SPEC;
-    assert_eq!(spec.replay, ReplayTrace::AgentsOnly);
+fn a_position_call_by_hand_stays_off_a_replays_trace() {
+    let registry = docked::<DeskWindow>();
+    for id in [
+        CLOSE_CAPABILITY_ID,
+        PROTECT_CAPABILITY_ID,
+        PROTECT_AGAIN_CAPABILITY_ID,
+        CANCEL_ALL_CAPABILITY_ID,
+    ] {
+        let action = registry.lookup(id, CAPABILITY_VERSION).expect(id);
+        assert!(!action.traced(false, true).unwrap(), "{id} by hand");
+        assert!(action.traced(false, false).unwrap(), "{id} by an agent");
+    }
 }
