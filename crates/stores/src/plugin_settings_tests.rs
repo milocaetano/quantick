@@ -49,6 +49,13 @@ impl SecretVault for Vault {
         let held = self.0.map_err(StoreError::invalid)?;
         Ok(held.map(|secret| Secret::new(secret.into())))
     }
+
+    fn write(&self, _: &str, _: &Secret) -> Result<(), StoreError> {
+        panic!("a start writes no secret")
+    }
+    fn delete(&self, _: &str) -> Result<(), StoreError> {
+        panic!("a start removes no secret")
+    }
 }
 
 fn set(key: &str, value: SettingValue) -> (String, Option<SettingValue>) {
@@ -201,5 +208,12 @@ struct Only(String);
 impl SecretVault for Only {
     fn read(&self, name: &str) -> Result<Option<Secret>, StoreError> {
         Ok((name == self.0).then(|| Secret::new(CANARY.into())))
+    }
+
+    fn write(&self, _: &str, _: &Secret) -> Result<(), StoreError> {
+        panic!("a start writes no secret")
+    }
+    fn delete(&self, _: &str) -> Result<(), StoreError> {
+        panic!("a start removes no secret")
     }
 }
