@@ -1,5 +1,10 @@
 use super::*;
 use crate::arrangement::RestoreEffect;
+use crate::arrangement::{
+    tab_drag::Gesture,
+    window_commands::{WindowCommand, WindowCommandError},
+    windows::WindowId,
+};
 
 #[derive(Debug, PartialEq)]
 struct Fake {
@@ -237,4 +242,55 @@ fn colliding_local_ids_and_generations_cannot_accept_foreign_transitions() {
         second.lifecycle.plan_restore(&step, &facts),
         Err(ArrangementError::ForeignOwner)
     ));
+}
+
+/// A window number as the file holds it: the main window's is absent.
+fn number(window: u64) -> Option<u64> {
+    (window != 0).then_some(window)
+}
+
+/// A saved desk's detached windows come back: tabs sharing a saved number
+/// share a window, the lowest number stays in the main one, and the saved
+/// active tab is the one focused.
+#[test]
+fn saved_window_numbers_put_the_tabs_back_into_their_windows() {
+    let rows: [([u64; 3], usize, [&[u64]; 2]); 3] = [
+        ([0, 3, 3], 1, [&[7], &[8, 9]]),
+        ([0, 4, 0], 0, [&[7, 9], &[8]]),
+        // The main window had given all its tabs away: the lowest takes it.
+        ([2, 5, 2], 2, [&[7, 9], &[8]]),
+    ];
+    for (saved, active, expected) in rows {
+        let mut tabs = three();
+        tabs.restore_windows(&saved.map(number), active);
+        let windows = tabs.windows().windows();
+        let held: Vec<Vec<u64>> = (windows.iter())
+            .map(|window| window.tabs().iter().map(|tab| tab.0).collect())
+            .collect();
+        assert_eq!(held, expected, "{saved:?}");
+        assert_eq!(windows[0].id, WindowId::ROOT, "{saved:?}");
+        assert_eq!(tabs.active_id(), 7 + active as u64, "{saved:?}");
+        assert_eq!(tabs.captured_active_index(), {
+            let order: Vec<u64> = tabs.iter_presented_ids().collect();
+            order
+                .iter()
+                .position(|id| *id == 7 + active as u64)
+                .unwrap()
+        });
+    }
+}
+
+/// The main window's close quits the program, which no call may do, so the
+/// window call refuses it and leaves every window as it was.
+#[test]
+fn the_window_call_refuses_to_close_the_main_window() {
+    let mut tabs = three();
+    tabs.restore_windows(&[0, 1, 1].map(number), 0);
+    let mut gesture = Gesture::default();
+    let close = WindowCommand::Close {
+        window: WindowId::ROOT,
+    };
+    let refused = tabs.apply_window_command(close, &mut gesture);
+    assert_eq!(refused.err(), Some(WindowCommandError::MainWindow));
+    assert_eq!(tabs.windows().windows().len(), 2);
 }

@@ -143,6 +143,11 @@ pub trait WorkspaceOwner: TabDirectory {
     }
     /// Why the broker keeps this tab open, if it does
     /// ([`quantick_paper::PaperAccount::leave_block`]).
+    /// The windows open besides the main one, as their exit question names
+    /// them.
+    fn other_windows(&self) -> Vec<String> {
+        Vec::new()
+    }
     fn tab_leave_block(&self, _tab: u64) -> Option<String> {
         None
     }
@@ -237,10 +242,11 @@ pub fn apply_row_command<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
             return None;
         }
         WorkspaceCommand::Close(scope, tabs) => {
-            if menu.close.request(scope, tabs)
-                && let Some(book) = host.workspace_book()
-            {
-                book.outvote_rivals();
+            if menu.close.request(scope, tabs) {
+                menu.close.name_windows(host.other_windows());
+                if let Some(book) = host.workspace_book() {
+                    book.outvote_rivals();
+                }
             }
             return run_close(host, &mut to, &mut menu.close);
         }
@@ -802,6 +808,20 @@ pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
             note: (asked.refusal.as_deref()).map(text::script_save_refused),
             buttons: CloseAnswer::BUTTONS.map(label).to_vec(),
             enter: Some(CloseAnswer::BUTTONS.len() - 1),
+            escape: 0,
+        });
+    }
+    if let Some(windows) = queue.windows_question() {
+        return Some(Prompt {
+            id: "exit_windows_prompt".to_owned(),
+            title: text::EXIT_TITLE.to_owned(),
+            body: text::exit_windows_body(windows),
+            note: None,
+            // The second of [`CloseAnswer::BUTTONS`] goes on to the tabs.
+            buttons: [text::CLOSE_CANCEL, text::EXIT_CLOSE_ALL]
+                .map(str::to_owned)
+                .to_vec(),
+            enter: Some(1),
             escape: 0,
         });
     }

@@ -54,7 +54,7 @@ use quantick_ui_model::replay_browser::State as ReplayState;
 use quantick_ui_model::script_editor::State as EditorState;
 use quantick_ui_model::script_editor_host::CompileResult;
 use quantick_ui_model::tab_record::{self, saved_tab_of, shown_recipe};
-use quantick_workspace::arrangement::strip::StripSurface;
+use quantick_workspace::arrangement::{strip::StripSurface, windows::WindowId};
 use quantick_workspace::book_upkeep::{self, TabRecipeHost};
 use quantick_workspace::canvas_layout::PaneIdAllocator;
 use quantick_workspace::canvas_layout::{CanvasLayout, lay_recipe_canvas};
@@ -357,6 +357,22 @@ where
         let any = closed.is_some();
         self.chrome.settle_strip(closed, self.runtime.tz);
         any
+    }
+    fn other_windows(&self) -> Vec<String> {
+        let windows = self.runtime.tabs.windows();
+        // With the main window already gone, the one closing is the last.
+        if windows.window(WindowId::ROOT).is_none() {
+            return Vec::new();
+        }
+        let others = (windows.windows().iter()).filter(|window| window.id != WindowId::ROOT);
+        others
+            .map(|window| {
+                let held: Vec<u64> = window.tabs().iter().map(|tab| tab.0).collect();
+                let symbols = self.tab_symbols(&held).join(", ");
+                let title = quantick_platform::window_title(window.id.0);
+                format!("{title} ({symbols})")
+            })
+            .collect()
     }
     fn tab_leave_block(&self, tab: u64) -> Option<String> {
         let tab = self.runtime.tabs.by_id(tab)?;
