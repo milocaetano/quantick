@@ -9,6 +9,7 @@ publish = false
 description = "Standalone Quantick market data provider plugin for Binance Spot and USD-M perpetuals"
 
 [dependencies]
+quantick-plugin-kit = { path = "../kit" }
 quantick-plugin-protocol = { path = "../../crates/plugin-protocol" }
 futures-util = { version = "0.3", default-features = false, features = ["alloc", "sink"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
