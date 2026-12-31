@@ -106,7 +106,9 @@ A market-data plugin is then stopped, and the tabs on it reconnect once its
 stop is over (the process exited, or was killed; one that survives a kill may
 still run), keeping their charts with the gap marked. A plugin that sends orders
 is never restarted: what its first start of a run was handed is given to every
-later one, market data included, until Quantick is started again. A tab playing
+later one, market data included, until Quantick is started again. That stands
+even when the credential store could not be read then; a plugin not yet started
+in the run takes a change at its first start. A tab playing
 a recording is left alone, and nothing is started for a plugin nothing uses.
 `reenter_secrets` names those a new destination needs again; `clear_secrets`
 removes the one of the destination in use, and of the one being left when the
