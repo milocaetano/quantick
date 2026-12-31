@@ -13,7 +13,7 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 - **`feed-binance`, `feed-hyperliquid`, `feed-mt5` and `feed-plugin` never depend on each other**. A feed produces trades.
 - **`guards` has no dependencies at all.**
 - **Replay is a source, not a chart mode** — same `FeedEvent` channel a live venue uses. UI gates on `FeedCapabilities`, never on "is it a replay?".
-- Feeds and symbols come from config (`ui-egui/config/feeds.toml`, `QUANTICK_CONFIG` or `./quantick.toml`), never code.
+- Feeds and symbols come from config (`ui-egui/config/feeds.toml`, `QUANTICK_CONFIG` or `./quantick.toml`), never code. A new data source or broker is a [plugin](docs/plugins/README.md), never a crate.
 
 ## Non-negotiable design rules
 
@@ -26,7 +26,7 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 
 ## Keeping the trunk small
 
-- **A core with the basic tools** — a new feature is a JavaScript script when one can carry it (indicator, alarm, strategy, lock rule), else a plugin whose `plugins/` folder holds its rules, words and state, through the doors of `crates/plugin-api/src/plugin.rs`. A missing door is opened in the same goal: generic, only as wide as that plugin needs, reusing the forms, card and questions that exist, nothing in quantick named after the feature. The trunk takes fixes, core work and doors; working screens stay as they are.
+- **A core with the basic tools** — a new feature is a JavaScript script when one can carry it (indicator, alarm, strategy, lock rule), else a plugin in its own `plugins/` folder, as [the guide](docs/plugins/README.md) says. A missing door is opened first, in the same goal and a pull request of its own: generic, only as wide as that plugin needs, reusing the forms, card and questions that exist, nothing in quantick named after the feature. The trunk takes fixes, core work and doors; working screens stay as they are.
 - **A capability docks at a port, in the files `docs/architecture/docking-shape.md` lists for its kind** — not a field, an init, a draw call and a hotkey in `QuantickApp`. No port fits? Keep it local and small; add a docking port only with its second implementation, or as the door a real plugin needs.
 - **Copy the target shape, not the code beside it** — an act by hand goes through `Hand::invoke` (`shell-runtime/src/hand_calls.rs`) to its `control-handlers` call, the same one MCP reaches through the loopback gateway; `ui-egui` imports `control-handlers` only to implement its host ports or call pure reads, and keeps painting, widgets and input. Owner tests decide, where `implement` asks for them; `ui-egui` wiring outside critical areas gets none.
 - **Caps have room** — `guards` bans a file over 1,500 production lines and caps `ui-egui`. At a cap, move code below the shell; never raise it. A `SKILL.md` states each rule once; detail goes to `references/`.
