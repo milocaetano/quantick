@@ -230,8 +230,8 @@ mod lifecycle {
         fn label(&self) -> String {
             "Replay adapter fixture".into()
         }
-        fn provider(&self) -> quantick_stores::config::ProviderKind {
-            quantick_stores::config::ProviderKind::MetaTrader
+        fn provider(&self) -> &'static str {
+            "metatrader"
         }
         fn commands(
             &self,

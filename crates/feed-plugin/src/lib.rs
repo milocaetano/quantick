@@ -2,8 +2,8 @@
 //!
 //! **Owner & contract:** This crate owns the loopback NDJSON transport,
 //! child-process supervision ([`supervisor`]), multiplexed session routing
-//! ([`hub`]), the execution session ([`mod@exec_session`]), and wire-to-domain translation for `ProviderKind::Plugin` feeds
-//! (`docs/plugins/PROTOCOL.md`). It is consumed only by `quantick-feed`, and
+//! ([`hub`]), the execution session ([`mod@exec_session`]), and wire-to-domain translation for
+//! plugin feeds (`docs/plugins/PROTOCOL.md`). It is consumed only by `quantick-feed`, and
 //! depends strictly downward on `quantick-engine`, `quantick-orderbook`, and
 //! `quantick-sources`.
 
@@ -21,20 +21,21 @@ mod session_end_tests;
 pub mod supervisor;
 mod tape_cache;
 mod tape_out;
+mod unread;
 
 pub use child_console::hide_console;
 pub use error::PluginError;
-pub use exec_session::{ExecSession, SendRefused, SessionEvent, exec_session};
+pub use exec_session::{ExecSession, SILENCE_LIMIT_MS, SendRefused, SessionEvent, exec_session};
 pub use hub::{
     BOOK_EVENT_CHANNEL_CAPACITY, PluginNotice, PluginSessionHub, PluginSubscription,
     SubscriberCommand,
 };
 pub use process_end::may_still_run;
 pub use quantick_sources::plugin::{
-    HostToPluginMsg, PLUGIN_MANIFEST_SCHEMA_V1, PLUGIN_PROTOCOL_VERSION_V1, PluginBookLevelWire,
-    PluginCandleWire, PluginCapabilitiesWire, PluginCapabilityKind, PluginDataMode, PluginManifest,
-    PluginNoticeLevel, PluginSymbolInfoWire, PluginToHostMsg, PluginTradeSide, PluginTradeWire,
-    validate_plugin_id,
+    HostToPluginMsg, PLUGIN_MANIFEST_SCHEMA_V1, PLUGIN_PROTOCOL_VERSION_V1, PluginBookCoverage,
+    PluginBookLevelWire, PluginCandleWire, PluginCapabilitiesWire, PluginCapabilityKind,
+    PluginDataMode, PluginManifest, PluginNoticeLevel, PluginSymbolInfoWire, PluginToHostMsg,
+    PluginTradeSide, PluginTradeWire, validate_plugin_id,
 };
 pub use supervisor::{
     HANDSHAKE_TIMEOUT, LaunchOptions, MAX_LINE_BYTES, PluginHello, SHUTDOWN_GRACE_TIMEOUT,

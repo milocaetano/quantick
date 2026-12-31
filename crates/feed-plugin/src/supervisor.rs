@@ -82,6 +82,29 @@ async fn relay_stderr(plugin_id: String, stderr: ChildStderr) {
     }
 }
 
+/// The variable that names the folder a plugin keeps its own files in.
+const DATA_DIR_ENV: &str = "QUANTICK_PLUGIN_DATA_DIR";
+
+/// `<data folder>/plugin-data/<id>` for a plugin installed under
+/// `<data folder>/plugins`: outside the plugin folder, so a new version of it
+/// loses nothing. `None` for one run from elsewhere.
+fn data_folder_path(plugin_id: &str, install_dir: &Path) -> Option<PathBuf> {
+    let root = install_dir.parent();
+    let root = root.filter(|root| root.file_name() == Some(OsStr::new("plugins")))?;
+    Some(root.parent()?.join("plugin-data").join(plugin_id))
+}
+
+/// [`data_folder_path`], made; `None` too when it cannot be.
+fn data_folder(plugin_id: &str, install_dir: &Path) -> Option<PathBuf> {
+    // The plugin runs in its own folder, where a relative path names another one.
+    let dir = std::path::absolute(data_folder_path(plugin_id, install_dir)?).ok()?;
+    if let Err(error) = fs::create_dir_all(&dir) {
+        warn!(plugin_id, %error, "could not make the plugin's data folder");
+        return None;
+    }
+    Some(dir)
+}
+
 /// Monotonic counter so concurrent sessions in one process never collide on a
 /// secret filename.
 static SECRET_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -193,6 +216,8 @@ impl Drop for SecretFileGuard {
 pub struct SessionReader {
     reader: BufReader<OwnedReadHalf>,
     line_buf: Vec<u8>,
+    /// The rest of an oversized line is still to be passed over.
+    skipping: bool,
 }
 
 impl SessionReader {
@@ -206,7 +231,7 @@ impl SessionReader {
     /// # Errors
     ///
     /// Returns an error on I/O failure, oversized line, invalid UTF-8, or
-    /// invalid JSON.
+    /// invalid JSON. The call after an oversized line starts past its end.
     pub async fn recv(&mut self) -> Result<Option<PluginToHostMsg>, PluginError> {
         while self.fill_line().await? {
             let parsed = match std::str::from_utf8(&self.line_buf) {
@@ -231,8 +256,23 @@ impl SessionReader {
         Ok(read.then(|| std::mem::take(&mut self.line_buf)))
     }
 
+    /// Read and drop up to the end of an oversized line, so the next call starts
+    /// at a line. Cancel safe: nothing is kept but the flag.
+    async fn skip_rest(&mut self) -> Result<(), PluginError> {
+        while self.skipping {
+            let held = (self.reader.fill_buf().await)
+                .map_err(|source| PluginError::Socket { op: "read", source })?;
+            let end = held.iter().position(|&byte| byte == b'\n');
+            let taken = end.map_or(held.len(), |at| at + 1);
+            self.skipping = end.is_none() && taken > 0;
+            self.reader.consume(taken);
+        }
+        Ok(())
+    }
+
     /// Complete the line in `line_buf`; `false` on clean EOF.
     async fn fill_line(&mut self) -> Result<bool, PluginError> {
+        self.skip_rest().await?;
         let limit = (MAX_LINE_BYTES + 1).saturating_sub(self.line_buf.len()) as u64;
         let n = (&mut self.reader)
             .take(limit)
@@ -243,6 +283,7 @@ impl SessionReader {
             return Ok(false);
         }
         if self.line_buf.len() > MAX_LINE_BYTES {
+            self.skipping = !self.line_buf.ends_with(b"\n");
             self.line_buf.clear();
             return Err(PluginError::FrameTooLarge {
                 limit: MAX_LINE_BYTES,
@@ -302,6 +343,7 @@ impl SessionTransport {
             reader: SessionReader {
                 reader: BufReader::new(read_half),
                 line_buf: Vec::with_capacity(4096),
+                skipping: false,
             },
             writer: SessionWriter { writer: write_half },
         }
@@ -502,6 +544,12 @@ impl SupervisedProcess {
         if let Some(config_path) = &config_path {
             cmd.arg("--config").arg(config_path);
         }
+
+        match data_folder(&manifest.id, install_dir) {
+            Some(dir) => cmd.env(DATA_DIR_ENV, dir),
+            // Never one inherited from whoever started quantick.
+            None => cmd.env_remove(DATA_DIR_ENV),
+        };
 
         cmd.current_dir(install_dir)
             .stdin(Stdio::null())

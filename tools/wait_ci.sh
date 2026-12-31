@@ -2,11 +2,11 @@
 # Wait for CI, or for a merge, through git alone: no GitHub API call.
 #
 #   sh tools/wait_ci.sh [<sha>|HEAD]   until CI has a verdict at the commit
-#   sh tools/wait_ci.sh --merged <N>   until pull request N is on origin/main
+#   sh tools/wait_ci.sh --merged <N>   until pull request N is on its base
 #
 # Prints one line. Exit 0: green, or merged. 1: CI failed. 2: no verdict
-# (cancelled, not pushed, in conflict with its base, timed out). WAIT_CI_BASE is
-# the pull request's base (default main). WAIT_CI_TIMEOUT (seconds, default 1500)
+# (cancelled, not pushed, in conflict with its base, timed out). QUANTICK_BASE is
+# the pull request's base (default dev, main for a hotfix). WAIT_CI_TIMEOUT (seconds, default 1500)
 # bounds the wait and WAIT_CI_INTERVAL (default 30) spaces the looks.
 #
 # .github/workflows/ci-verdict.yml writes the refs this reads,
@@ -19,7 +19,7 @@ export GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_
 
 interval=${WAIT_CI_INTERVAL:-30}
 timeout=${WAIT_CI_TIMEOUT:-1500}
-base=${WAIT_CI_BASE:-main}
+base=${QUANTICK_BASE:-dev}
 deadline=$(($(date +%s) + timeout))
 
 say() {
@@ -52,16 +52,16 @@ if [ "${1:-}" = --merged ]; then
     esac
     while :; do
         problem=""
-        git fetch --quiet origin main 2>/dev/null || problem="; the last git fetch failed"
+        git fetch --quiet origin "$base" 2>/dev/null || problem="; the last git fetch failed"
         # First parents only: a branch's own commits may cite a number too.
-        merged=$(git log origin/main --first-parent -500 --format='%h %s' |
+        merged=$(git log "origin/$base" --first-parent -500 --format='%h %s' |
             grep -E "\(#$pr\)\$|^[0-9a-f]+ Merge pull request #$pr from " | head -n 1)
         [ -z "$merged" ] || say 0 "merged: $merged"
         if git fetch --quiet --no-tags origin "refs/pull/$pr/head" 2>/dev/null &&
-            conflicts origin/main FETCH_HEAD; then
-            say 2 "conflict: #$pr cannot merge into main; merge origin/main into its branch"
+            conflicts "origin/$base" FETCH_HEAD; then
+            say 2 "conflict: #$pr cannot merge into $base; merge origin/$base into its branch"
         fi
-        pause "$interval" "timeout: #$pr is not on origin/main after ${timeout}s$problem"
+        pause "$interval" "timeout: #$pr is not on origin/$base after ${timeout}s$problem"
     done
 fi
 

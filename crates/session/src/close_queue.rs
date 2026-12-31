@@ -14,6 +14,8 @@
 //! the pending autosave writes) first and the discards last, so a save that
 //! fails ends the exit before anything is let go.
 //!
+//! An exit that takes other windows with it asks about them first, once.
+//!
 //! An exit asks once more, after the tabs, when the script panel then holds
 //! unsaved edits ([`CloseStep::ReadScript`]). Its save is a call the window makes, so
 //! the queue waits for the outcome before it settles any tab: a refused save
@@ -112,6 +114,8 @@ pub enum CloseStep {
 struct Request {
     scope: CloseScope,
     tabs: VecDeque<u64>,
+    /// Other windows the exit closes, until any answer but Cancel.
+    windows: Vec<String>,
     asking: Option<CloseQuestion>,
     answered: Option<(u64, bool)>,
     /// An exit's settled tabs, held until every tab is answered.
@@ -138,6 +142,7 @@ impl CloseQueue {
         self.request = Some(Request {
             scope,
             tabs: tabs.into_iter().collect(),
+            windows: Vec::new(),
             asking: None,
             answered: None,
             decided: Vec::new(),
@@ -145,6 +150,21 @@ impl CloseQueue {
             script: ScriptStep::Unread,
         });
         true
+    }
+
+    /// The windows an exit closes besides the main one; a tab close has none.
+    pub fn name_windows(&mut self, windows: Vec<String>) {
+        let exit = |request: &&mut Request| request.scope == CloseScope::App;
+        if let Some(request) = self.request.as_mut().filter(exit) {
+            request.windows = windows;
+        }
+    }
+
+    /// The question about the other windows waiting for an answer.
+    #[must_use]
+    pub fn windows_question(&self) -> Option<&[String]> {
+        let windows = &self.request.as_ref()?.windows;
+        (!windows.is_empty()).then_some(windows)
     }
 
     /// The answer to [`CloseStep::ReadScript`]: the script whose unsaved edits
@@ -207,6 +227,13 @@ impl CloseQueue {
         let Some(request) = self.request.as_mut() else {
             return;
         };
+        if !request.windows.is_empty() {
+            match answer {
+                CloseAnswer::Cancel => self.request = None,
+                _ => request.windows.clear(),
+            }
+            return;
+        }
         let Some(asked) = request.asking.take() else {
             if let ScriptStep::Asking(asked) = &request.script {
                 match answer {
@@ -232,7 +259,7 @@ impl CloseQueue {
             return CloseStep::Idle;
         };
         let scope = request.scope;
-        if request.asking.is_some() {
+        if request.asking.is_some() || !request.windows.is_empty() {
             return CloseStep::Ask;
         }
         if let Some(settling) = request.settling.as_mut() {

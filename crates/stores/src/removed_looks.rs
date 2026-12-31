@@ -7,7 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
-use quantick_sources::config::ProviderKind;
+use quantick_sources::config::CRYPTO_LOOK;
+use quantick_sources::plugin::PluginManifest;
 use toml::Value;
 
 use crate::StoreError;
@@ -16,8 +17,6 @@ use crate::StoreError;
 /// formed. A file written then never stated a choice of tick spheres.
 pub(crate) const RETIRED_LOOK: &str = "default";
 
-/// The look every crypto venue opens on.
-const CRYPTO_LOOK: &str = "Crypto default";
 /// The look of the B3 mini index and of every other MetaTrader market, and the
 /// one the presets file opens on.
 const REGIONS_LOOK: &str = "mini index regions";
@@ -42,15 +41,11 @@ pub fn is_removed_look(name: &str) -> bool {
     REMOVED_LOOKS.contains(&name)
 }
 
-/// The shipped look a market on `provider` opens on: a plugin or an unknown
-/// venue takes the presets file's opening one.
-pub(crate) fn venue_look(provider: Option<ProviderKind>) -> &'static str {
-    match provider {
-        Some(ProviderKind::Binance | ProviderKind::BinanceFutures | ProviderKind::Hyperliquid) => {
-            CRYPTO_LOOK
-        }
-        Some(ProviderKind::MetaTrader | ProviderKind::Plugin) | None => REGIONS_LOOK,
-    }
+/// The shipped look a provider's markets open on: a manifest that names none,
+/// or an unknown venue, takes the presets file's opening one.
+pub(crate) fn venue_look(provider: Option<&PluginManifest>) -> &str {
+    let own = provider.and_then(|facts| facts.opening_look.as_deref());
+    own.unwrap_or(REGIONS_LOOK)
 }
 
 /// Whether some venue's markets open on the shipped look `name`.

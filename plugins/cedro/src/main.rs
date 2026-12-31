@@ -12,6 +12,7 @@ use tracing::{error, info};
 
 use quantick_plugin_cedro::cedro_client::{CedroConfig, DEFAULT_READER_CHANNEL_CAPACITY};
 use quantick_plugin_cedro::plugin_wire::{BridgeOptions, run_bridge};
+use quantick_plugin_cedro::take_over;
 
 #[derive(Debug, Default, Deserialize)]
 struct PluginConfigFile {
@@ -172,7 +173,10 @@ async fn main() -> ExitCode {
         }
     };
 
-    let cfg_file = match load_config_file(cli.config_path.as_ref()) {
+    let program = take_over::program_dir();
+    let data = take_over::data_dir();
+    let config_path = take_over::config_file(cli.config_path, data.as_deref(), program.as_deref());
+    let cfg_file = match load_config_file(config_path.as_ref()) {
         Ok(cfg) => cfg,
         Err(msg) => {
             error!("{msg}");
@@ -230,7 +234,11 @@ async fn main() -> ExitCode {
         cedro_config,
         missing_credentials_notice,
         reconnect_delay: Duration::from_millis(cfg_file.reconnect_delay_ms.unwrap_or(3_000)),
-        tape_dir: quantick_plugin_cedro::tape_journal::default_root(),
+        tapes: take_over::tape_dirs(
+            std::env::var_os("CEDRO_TAPE_DIR"),
+            data.as_deref(),
+            program.as_deref(),
+        ),
     };
 
     match run_bridge(opts).await {

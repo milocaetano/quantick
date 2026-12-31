@@ -75,7 +75,7 @@ fn run(session: &mut TabSession, tape: &TradeTape, act: Act<'_>, now: Instant) {
         tape,
         history_wait: false,
         outages: &Vec::<Outage>::new,
-        provider: None,
+        history_page: None,
         page_step: PAGE_STEP,
         reach_bounds: ReachBounds::default(),
     };

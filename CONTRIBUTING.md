@@ -86,7 +86,7 @@ If no port fits your feature, say so in the PR rather than editing across the ap
 
 ## Making a change
 
-1. **Branch** off `main`: `feat/<what>`, `fix/<what>` or `docs/<what>`.
+1. **Branch** off `dev`, the pull request's base: `feat/<what>`, `fix/<what>` or `docs/<what>`.
 2. **Engine code is test-first**: write fixture trades and the bars you expect, then implement until green.
 3. **Commit** in English, conventional style, imperative: `feat: add a Stochastic RSI script`. Also `fix:`, `docs:`, `test:`, `refactor:`.
 4. **Run** `sh tools/verify.sh --no-ci`. It picks the crates for clippy and tests from your commits only.

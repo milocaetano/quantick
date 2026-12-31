@@ -59,7 +59,7 @@ Each workflow is a directory under `.claude/skills/` with a `SKILL.md`, invoked 
 
 ## What this does not claim
 
-No human reviews each PR: the maintainer delegated that to agents, and each PR beyond ordinary docs records an independent agent review. No agent merges to `main` by hand; GitHub auto-merges once CI passes. The gates catch classes of failure — drift, untested surfaces, mouse-only capabilities — not all failure, and the process is only as good as the acceptance criteria a plan writes down. Cost is managed by policy, not measured per PR: the review level is sized by risk, and the token telemetry was removed in #1761.
+No human reviews each PR: the maintainer delegated that to agents, and each PR beyond ordinary docs records an independent agent review. No agent merges by hand; GitHub auto-merges into `dev` once CI passes, and into `main` only with the owner's yes. The gates catch classes of failure — drift, untested surfaces, mouse-only capabilities — not all failure, and the process is only as good as the acceptance criteria a plan writes down. Cost is managed by policy, not measured per PR: the review level is sized by risk, and the token telemetry was removed in #1761.
 
 ## Why the rules read the way they do
 

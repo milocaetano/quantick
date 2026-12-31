@@ -23,6 +23,9 @@ const CONTRACT: &str = "../crates/plugin-api";
 /// is the toolkit too.
 const REFUSED: &[&str] = &["egui", "eframe", "tokio"];
 
+/// The plugins compiled into quantick today. The list only shrinks.
+const COMPILED_IN: &[&str] = &["plugins/trade-notes", "plugins/trading-lock"];
+
 const RULE: &str = "crates/plugin-api/src/lib.rs: a plugin links this crate and no other";
 
 /// What the guard asks for when a plugin links more than it may.
@@ -30,6 +33,14 @@ pub const REMEDY: &str = "A plugin built into quantick links `plugin-api` and ge
      of quantick's in any table, no UI toolkit and no async runtime; it inherits each version and \
      the lints from the root manifest. Ask for what is missing as plain data through a door of \
      `crates/plugin-api`, which quantick answers.";
+
+/// The sentence a new crate or compiled-in plugin is refused with.
+pub(crate) const GUIDE: &str = "build it as a plugin: docs/plugins/README.md";
+
+/// What the guard asks for when one is added.
+pub(crate) const REMEDY_NEW: &str = "A new broker, data source or feature is not a new `feed-*` \
+     or `broker-*` crate, nor a plugin compiled into quantick. Make it a folder under `plugins/`, \
+     run apart, as docs/plugins/README.md says.";
 
 /// The built-in plugins' folders, `plugins/<name>`, sorted, and what of them
 /// could not be read.
@@ -58,6 +69,12 @@ pub(crate) fn may_link(name: &str, sibling: &str) -> bool {
 pub(crate) fn check(root: &Path) -> Vec<Finding> {
     let (plugins, mut findings) = built_in(root);
     for (folder, text) in plugins {
+        if !COMPILED_IN.contains(&folder.as_str()) {
+            findings.push(Finding::new(
+                format!("{folder}/Cargo.toml: a new plugin compiled into quantick — {GUIDE}"),
+                REMEDY_NEW,
+            ));
+        }
         let mut found = |what: String| {
             let line = format!("{folder}/Cargo.toml: {what} — {RULE}");
             findings.push(Finding::new(line, REMEDY));

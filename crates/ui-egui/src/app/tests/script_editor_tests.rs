@@ -136,7 +136,7 @@ fn script_editor_survives_workspace_layout_frame_stages() {
                 app.draw_frame_stage_test_order(
                     ui,
                     now,
-                    &mut quantick_feed::spawn_live,
+                    &mut <crate::shell::EguiShell as quantick_session::tab_shell::TabShell>::spawn_live,
                     [super::frame::FrameStage::Surfaces],
                 )
             });

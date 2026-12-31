@@ -4,6 +4,7 @@
 //! the shell through the `test-support` feature; the ready-made tabs, which
 //! need this crate's scratch directory, stay in its own tests.
 
+use quantick_sources::config::starting_capabilities;
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::ops::{Deref, DerefMut};
@@ -27,7 +28,7 @@ use quantick_orderflow::{ConfigDoor, HeatmapConfig};
 use quantick_paper::account::PaperAccount;
 use quantick_replay::Session;
 use quantick_replay::clock::{Playback, PlaybackConfig, Playhead};
-use quantick_sources::config::{FeedCapabilities, MetaTraderSettings, ProviderKind};
+use quantick_sources::config::{FeedCapabilities, MetaTraderSettings};
 use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 use quantick_sources::link_port::{LinkPort, Pull};
 use quantick_sources::link_request::{Delivery, LinkRequest};
@@ -297,7 +298,7 @@ impl TabShell for TestShell {
         FeedReading {
             capabilities: port
                 .capabilities
-                .unwrap_or_else(|| ProviderKind::Binance.capabilities()),
+                .unwrap_or_else(|| starting_capabilities("binance")),
             latency: port.latency,
             playback: port.playback,
         }
@@ -315,15 +316,12 @@ impl TabShell for TestShell {
     fn spawn_recording(recording: Infallible, _mt: &MetaTraderSettings) -> FakePort {
         match recording {}
     }
-    fn spawn_plugin(_plugin_id: &str, _symbol: &str) -> FakePort {
-        FakePort::default()
-    }
     fn reveal(_dir: &Path) {}
     fn shelf() -> Option<PathBuf> {
         None
     }
     fn spawn_live(
-        _provider: ProviderKind,
+        _feed: &FeedConfig,
         _symbol: &str,
         _mt: &MetaTraderSettings,
         _shelf: Option<PathBuf>,
@@ -364,7 +362,7 @@ pub fn test_config() -> AppConfig {
         vec![FeedConfig::new(
             "binance",
             "Binance",
-            ProviderKind::Binance,
+            "binance",
             &["TESTUSDT", "ETHUSDT"],
         )],
     )

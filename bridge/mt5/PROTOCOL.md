@@ -812,7 +812,8 @@ quantick may ask again, with a new `id`. While latched it is refused:
   seconds in a row: something sent before may still fill. The accounts are read
   from the file again, as another bridge may have added one. An account is
   looked at only while it is logged in, and what was seen is forgotten when the
-  bridge restarts;
+  bridge restarts. An account named with a `trade_mode` is seen only while that
+  mode is read;
 - while the lists, the account or the halt file cannot be read;
 - when the file cannot be removed.
 

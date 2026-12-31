@@ -2,7 +2,6 @@
 //! preset when it opens or hops, and the trader's own pick otherwise.
 
 use super::test_support::{tab_on, test_config};
-use quantick_sources::config::ProviderKind;
 use quantick_stores::bubble_presets::BubblePreset;
 use quantick_stores::config::FeedConfig;
 
@@ -40,7 +39,7 @@ fn switching_to_a_feed_with_a_declared_preset_applies_it_then() {
     let mut config = test_config();
     config.feeds.push(FeedConfig {
         bubble_preset: Some("Crypto default".to_string()),
-        ..FeedConfig::new("mt", "MetaTrader 5", ProviderKind::MetaTrader, &["WINQ26"])
+        ..FeedConfig::new("mt", "MetaTrader 5", "metatrader", &["WINQ26"])
     });
     let mut tab = tab_on(&config, "binance", "TESTUSDT");
     let opened_with = tab.tape().look().look_name().to_string();

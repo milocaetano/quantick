@@ -11,6 +11,7 @@ fn wire_capabilities_convert_to_feed_capabilities() {
         ohlcv_aggressor_split: false,
         native_candle_intervals: true,
         order_routing: false,
+        history_retention_reached: false,
     };
     let caps: FeedCapabilities = wire.into();
     assert!(caps.transport);

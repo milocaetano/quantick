@@ -75,6 +75,10 @@ impl SavedDockTab {
 /// workspace can never open a chart no control could have produced.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SavedTab {
+    /// The detached window the tab was in; absent is the main one. Tabs with
+    /// the same number shared a window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<u64>,
     /// Feed id, as the config names it.
     pub feed: String,
     /// Symbol, as the feed offers it.
@@ -193,6 +197,7 @@ impl SavedTab {
         flow_bars: impl Into<String>,
     ) -> Self {
         Self {
+            window: None,
             feed: feed.into(),
             symbol: symbol.into(),
             layout,

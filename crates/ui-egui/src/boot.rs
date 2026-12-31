@@ -3,8 +3,10 @@
 //! `main` is one line in `main.rs`; everything it has to read, refuse or
 //! spawn first lives here, beside the launch inputs it reads.
 
+use crate::shell::EguiShell;
 use quantick_feed as feed;
 use quantick_platform::console::emit;
+use quantick_session::tab_shell::TabShell as _;
 use quantick_shell_runtime::startup_failure;
 use quantick_ui_model::strategy_describe::conversation::Provider as _;
 
@@ -158,9 +160,9 @@ pub(crate) fn run() -> eframe::Result {
         schema_version = 1_u8,
         event_code = "APP_STARTING",
         config_source = %source,
-        feed = %opening.feed,
+        feed = %opening.feed.id,
         symbol = %opening.symbol,
-        provider = ?opening.provider,
+        provider = %opening.feed.provider,
         "starting quantick"
     );
 
@@ -168,8 +170,7 @@ pub(crate) fn run() -> eframe::Result {
         &config.metatrader,
         quantick_shell_runtime::paper_home::shelf_dir(),
     );
-    let plugin = config.plugin_id_of(&opening.feed);
-    let feed = feed::spawn_for_feed(opening.provider, plugin, &opening.symbol, mt, shelf);
+    let feed = EguiShell::spawn_live(&opening.feed, &opening.symbol, mt, shelf);
 
     let options = startup.native_options(opening.workspace.window);
     launch.describe = describe;
@@ -190,7 +191,7 @@ pub(crate) fn run() -> eframe::Result {
             crate::theme::apply(&cc.egui_ctx);
             let mut app = crate::app::QuantickApp::new_with_workspace(
                 config,
-                opening.feed,
+                opening.feed.id,
                 opening.symbol,
                 opening.spec,
                 feed,

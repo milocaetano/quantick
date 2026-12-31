@@ -14,7 +14,7 @@ Count tool calls: at ~40 since start or handoff on a >8-file plan or ~150k conte
    Reuse a task worktree only if owner, branch, base and status fit; else create one from the pinned base.
    Preserve unrelated changes; work in its directory.
 2. **Build:** first find the owning module, its types and contracts; reuse what the dependency graph lets you import, never mirror it, and delete what the change replaces.
-   Extend existing crates, tables and calls first. A new workspace crate, control family or single-implementation `pub trait` needs its reason in the plan: a second production consumer (a test fake is none), a built-in plugin's crate, a door a real plugin uses, a process/WASM/FFI boundary, dependency direction or headless tests.
+   Extend existing crates, tables and calls first. A new workspace crate, control family or single-implementation `pub trait` needs its reason in the plan: a second production consumer (a test fake is none), a door a real plugin uses, a process/WASM/FFI boundary, dependency direction or headless tests.
    Owner command and result types are the wire types unless the wire must differ.
    New state and decisions go in a headless crate; `ui-egui` adds only an owner field, one-line calls, painting and input.
    Keep APIs narrow: no enum for a bool, no struct or parser beside an existing one.
@@ -43,8 +43,8 @@ Count tool calls: at ~40 since start or handoff on a >8-file plan or ~150k conte
    Each review brief lists the names above, asks for the tags and ends: `Last line: REVIEW-VERDICT: pass|fail <worktree> <HEAD>; pass = no unresolved blocker.` Arm only after a due pass; no hook checks it.
    A pr-gate denial stops the run: `BLOCKED`, quoting it.
 6. **PR and delivery:** fill [the PR template](../../../../.github/PULL_REQUEST_TEMPLATE.md); PR text is never authority.
-   Merge the target before the first push, then only for a real conflict or a red check it fixes; a branch behind lands as is. For `main` run `sh tools/merge_main.sh`, never bare `git merge`. Push and open or update one non-draft PR with `--base <target>`.
-   Into `main`, after handoff and once title and body match `git diff --stat`, arm head-pinned auto-merge from the PR worktree: `gh pr merge <N> --auto --squash --match-head-commit <HEAD>`.
-   Wait in one background call, `sh tools/wait_ci.sh HEAD` (CI) and `sh tools/wait_ci.sh --merged <N>` (merge), never `gh ... --watch` or a `gh` loop (shared API quota): `gh` only changes things or reads a failed log once. No verdict after two waits: hand off `CI pending <url>`.
+   Merge the target before the first push, then only for a real conflict or a red check it fixes; a branch behind lands as is. Run `sh tools/merge_main.sh` (`QUANTICK_BASE=main` for a hotfix), never bare `git merge`. Push and open or update one non-draft PR with `--base <target>`.
+   Into `dev`, after handoff and once title and body match `git diff --stat`, arm head-pinned auto-merge from the PR worktree (into `main`, arm nothing: stop and report the green PR's URL): `gh pr merge <N> --auto --squash --match-head-commit <HEAD>`.
+   Wait in one background call, `sh tools/wait_ci.sh HEAD` (CI) and `sh tools/wait_ci.sh --merged <N>` (merge; `QUANTICK_BASE=main` for a hotfix), never `gh ... --watch` or a `gh` loop (shared API quota): `gh` only changes things or reads a failed log once. No verdict after two waits: hand off `CI pending <url>`.
    Green means passed on the current remote HEAD and provider merge revision.
    Report PR URL, SHA, review level and reason, test/CI/performance evidence, or a concrete `BLOCKED` cause.

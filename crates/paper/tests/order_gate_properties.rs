@@ -121,8 +121,13 @@ proptest! {
             let held = signed(&account);
             let intent = OrderIntent::market(side_of(order.buy), Decimal::from(order.quantity));
             let verdict = account.try_place_intent(intent.with_bracket(bracket(order)));
+            // At the size allowed, a larger opposite order goes as its close
+            // alone, and no stop is judged.
+            let closes_only = reduces(held, side_of(order.buy), held.abs()) && held.abs() == SIZE_LIMIT;
             if reduces(held, side_of(order.buy), order.quantity) {
                 prop_assert!(verdict.is_ok(), "a reduction was refused: {order:?} on {held}");
+            } else if closes_only {
+                prop_assert!(verdict.is_ok(), "the close was refused: {order:?} on {held}");
             } else if order.stop.is_none_or(|away| away > STOP_LIMIT) {
                 prop_assert!(verdict.is_err(), "a breach went: {order:?} on {held}");
             }

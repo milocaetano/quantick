@@ -7,7 +7,6 @@ use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::{Side, Trade};
 use quantick_session::series::PaneSeries;
 use quantick_session::tab_core::{Now, Selection, TabCore};
-use quantick_sources::config::ProviderKind;
 use quantick_stores::config::{AppConfig, FeedConfig};
 use rust_decimal::Decimal;
 
@@ -26,13 +25,8 @@ fn config() -> AppConfig {
         default_feed: "binance".to_owned(),
         default_symbol: "BTCUSDT".to_owned(),
         feeds: vec![
-            FeedConfig::new("binance", "Binance", ProviderKind::Binance, &["BTCUSDT"]),
-            FeedConfig::new(
-                "hyperliquid",
-                "Hyperliquid",
-                ProviderKind::Hyperliquid,
-                &["BTC"],
-            ),
+            FeedConfig::new("binance", "Binance", "binance", &["BTCUSDT"]),
+            FeedConfig::new("hyperliquid", "Hyperliquid", "hyperliquid", &["BTC"]),
         ],
         broker: Default::default(),
         metatrader: Default::default(),
@@ -120,7 +114,7 @@ fn a_tab_switches_its_market_through_the_selection_and_snaps_back_on_an_unknown_
     tab.select("hyperliquid", "BTC");
     assert_eq!(
         tab.settle_selection(&config),
-        Selection::Switch(ProviderKind::Hyperliquid)
+        Selection::Switch(config.feed("hyperliquid").unwrap())
     );
     tab.commit_switch(&config);
     assert_eq!(tab.settle_selection(&config), Selection::Unchanged);
