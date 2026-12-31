@@ -59,7 +59,7 @@ use crate::{MAX_LINE_BYTES, parse_plugin_line};
 mod lost;
 mod subscribe;
 mod symbols;
-pub use symbols::SymbolsAnswer;
+pub use symbols::{SymbolsAnswer, SymbolsRefused};
 
 /// Transport or operator notice emitted by a plugin session.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -304,7 +304,10 @@ pub fn settle<
         PaletteIntent::Switch(choice) => {
             let opened = (choice.feed_id.clone(), choice.symbol.clone());
             let toast = crate::market_switch::switch(app, &choice, run)?;
-            (app.lend().market_catalog()).remember_opened(&opened.0, &opened.1);
+            let mut palette = Lend::<MarketPalette>::lend(app);
+            palette
+                .market_catalog()
+                .remember_opened(&opened.0, &opened.1);
             return Ok(Some(toast));
         }
         PaletteIntent::Roll {

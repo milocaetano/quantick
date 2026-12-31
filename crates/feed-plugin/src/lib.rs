@@ -30,7 +30,7 @@ pub use error::PluginError;
 pub use exec_session::{ExecSession, SILENCE_LIMIT_MS, SendRefused, SessionEvent, exec_session};
 pub use hub::{
     BOOK_EVENT_CHANNEL_CAPACITY, PluginNotice, PluginSessionHub, PluginSubscription,
-    SubscriberCommand, SymbolsAnswer,
+    SubscriberCommand, SymbolsAnswer, SymbolsRefused,
 };
 pub use process_end::may_still_run;
 pub use quantick_sources::plugin::{

@@ -6,8 +6,13 @@ use tokio::sync::oneshot;
 use super::{HubActor, HubControl, PluginSessionHub};
 use crate::PluginError;
 
-/// The markets a plugin answered with, or its own words for why it could not.
-pub type SymbolsAnswer = Result<Vec<PluginSymbolInfoWire>, String>;
+/// Why a plugin could not list its markets, in its own words.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct SymbolsRefused(pub String);
+
+/// The markets a plugin answered with, or its refusal.
+pub type SymbolsAnswer = Result<Vec<PluginSymbolInfoWire>, SymbolsRefused>;
 
 impl PluginSessionHub {
     /// Ask the plugin for the markets matching `query`. The receiver fails
@@ -64,7 +69,7 @@ impl HubActor {
         error: Option<String>,
     ) {
         if let Some(reply) = self.pending_symbols.remove(&request_id) {
-            let _ = reply.send(error.map_or(Ok(symbols), Err));
+            let _ = reply.send(error.map_or(Ok(symbols), |why| Err(SymbolsRefused(why))));
         }
     }
 }
