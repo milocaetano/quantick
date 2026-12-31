@@ -256,3 +256,114 @@ fn configure_installed_plugins_and_start_by_id() {
     // Clean up global table for other tests.
     configure_installed_plugins(std::iter::empty());
 }
+
+/// A kept chart whose new session does not reach back to the held print has a
+/// hole, however short; an automatic reconnect makes short ones common.
+#[test]
+fn a_session_that_opens_past_the_held_print_marks_the_hole() {
+    let print_at = |timestamp_ms: i64| quantick_engine::Trade {
+        agg_id: 1,
+        timestamp_ms,
+        price: Decimal::ONE,
+        quantity: Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    };
+    let prints = |at: &[i64]| -> Vec<_> { at.iter().map(|&ms| print_at(ms)).collect() };
+    for (case, first, marked) in [
+        (
+            "reaches",
+            FeedEvent::Backfilled(prints(&[9_000, 11_000])),
+            false,
+        ),
+        ("opens late", FeedEvent::Backfilled(prints(&[12_000])), true),
+        ("live only", FeedEvent::Live(print_at(12_000)), true),
+    ] {
+        let mut start = ChartStart::default();
+        start.resume(&ResumeSeam {
+            last_ms: 10_000,
+            held_at_last: 1,
+            last_id: None,
+            oldest_ms: 200,
+            oldest_id: None,
+        });
+        assert!(
+            start
+                .unverified(&FeedEvent::Backfilled(Vec::new()))
+                .is_none()
+        );
+        let hole = start.unverified(&first);
+        assert_eq!(hole.is_some(), marked, "{case}");
+        assert!(start.unverified(&first).is_none(), "{case}: judged once");
+    }
+}
+
+/// Through a plugin that sends live prints only: the seam is heard before the
+/// first of them, and the hole goes to the chart ahead of it.
+#[tokio::test]
+async fn a_resumed_plugin_with_live_prints_only_sends_the_hole_first() {
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind loopback");
+    let port = listener.local_addr().expect("local addr").port();
+    let secret = generate_secret_hex().expect("secret");
+    let secret_clone = secret.clone();
+    let peer = tokio::spawn(async move {
+        let stream = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("connect");
+        let (r, mut w) = stream.into_split();
+        let mut reader = BufReader::new(r);
+        let capabilities = PluginCapabilitiesWire::default();
+        let hello = hello::hello("venue", secret_clone, capabilities);
+        let mut line = serde_json::to_string(&hello).expect("encode hello");
+        line.push('\n');
+        w.write_all(line.as_bytes()).await.expect("write hello");
+        let mut incoming = String::new();
+        reader.read_line(&mut incoming).await.expect("read sub");
+        let trade = PluginToHostMsg::Trade {
+            symbol: "BTC".to_string(),
+            trade: PluginTradeWire {
+                timestamp_ms: 12_000,
+                price: Decimal::ONE,
+                quantity: Decimal::ONE,
+                side: PluginTradeSide::Buy,
+                trade_id: None,
+                deal_count: None,
+            },
+        };
+        let mut line = serde_json::to_string(&trade).expect("encode trade");
+        line.push('\n');
+        w.write_all(line.as_bytes()).await.expect("write trade");
+        // Held open until the host closes.
+        while reader.read_line(&mut incoming).await.is_ok_and(|n| n > 0) {}
+    });
+
+    let (stream, _) = listener.accept().await.expect("accept");
+    let wait = Duration::from_secs(3);
+    let (hello, transport) = connect_accepted_stream(stream, "venue", &secret, wait)
+        .await
+        .expect("handshake");
+    let hub = PluginSessionHub::from_transport(hello, transport, None);
+    let mut handle = spawn_with_hub("BTC", &hub);
+    let seam = ResumeSeam {
+        last_ms: 10_000,
+        held_at_last: 1,
+        last_id: None,
+        oldest_ms: 200,
+        oldest_id: None,
+    };
+    let resume = FeedCommand::ResumeAfter(seam);
+    handle.commands.send(resume).await.expect("resume");
+
+    let mut next = async || {
+        let event = timeout(Duration::from_secs(2), handle.events.recv()).await;
+        event.expect("an event").expect("open")
+    };
+    let hole = next().await;
+    let marked = matches!(&hole, FeedEvent::Continuity(mark) if mark.gap.is_some_and(
+        |gap| (gap.from_ms, gap.to_ms) == (10_000, 12_000)
+    ));
+    assert!(marked);
+    assert!(matches!(next().await, FeedEvent::Live(_)));
+    peer.abort();
+}

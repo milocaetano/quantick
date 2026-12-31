@@ -90,6 +90,17 @@ pub fn clean_up_unshown_strategies<S: TabShell>(tabs: &mut Arrangement<Tab<S>>, 
     }
 }
 
+/// Reconnect every tab whose data plugin died and whose wait is over.
+pub fn reconnect_dead_plugins<S: TabShell>(
+    tabs: &mut Arrangement<Tab<S>>,
+    config: &AppConfig,
+    now_ms: i64,
+) {
+    for tab in tabs.iter_mut() {
+        tab.reconnect_dead_plugin(config, now_ms, &mut S::spawn_live);
+    }
+}
+
 /// Observe the connection of every tab `include` names by position that is
 /// due: the ones nobody is looking at.
 pub fn observe_connections<S: TabShell>(

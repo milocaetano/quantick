@@ -28,10 +28,16 @@ use quantick_sources::sync::{
 };
 use quantick_sources::timing::FeedLatency;
 
+use crate::feed_retry::{Retry, Step};
+
 /// The attention a session whose event channel closed reports.
 pub const FEED_ENDED_HEADLINE: &str = "the feed ended - no more prints will arrive";
 /// What the trader does about it: a new session.
 pub const FEED_ENDED_NEXT_STEP: &str = "Reconnect to start a new feed session.";
+/// Said while quantick waits to reconnect a plugin that stopped.
+pub const PLUGIN_RETRY_HEADLINE: &str = "the plugin stopped; reconnecting";
+/// Said once quantick stops reconnecting a plugin that keeps stopping.
+pub const PLUGIN_GAVE_UP_HEADLINE: &str = "the plugin keeps stopping; no more automatic tries";
 
 /// Why a tab shows another contract than it was opened on: it rolled off one
 /// the venue no longer lists onto the one its feed config names next.
@@ -225,6 +231,8 @@ pub struct FeedState {
     connected_once: bool,
     /// The running session's event channel closed and the end was reported.
     ended_reported: bool,
+    /// Whether an ended plugin session is reconnected without a hand.
+    retry: Retry,
     /// When new entries paused on this link, kept across attaches.
     sync_watch: SyncWatch,
     /// Wall clock when the newest live print or book event of this session
@@ -267,6 +275,7 @@ impl FeedState {
             auto_roll: AutoRoll::default(),
             connected_once: false,
             ended_reported: false,
+            retry: Retry::default(),
             sync_watch: SyncWatch::default(),
             latest_arrival_ms: None,
         };
@@ -291,6 +300,7 @@ impl FeedState {
         self.book.channel_closed_reported = false;
         self.book.session_asked = false;
         self.ended_reported = false;
+        self.retry.attach(self.live_trades);
         self.drain_time.clear();
         self.drain_prints.clear();
         self.latest_arrival_ms = None;
@@ -320,6 +330,7 @@ impl FeedState {
     /// market switch or a reload threw away.
     pub fn forget_timeline(&mut self) {
         self.seams.forget();
+        self.retry.forget();
         self.feed_integrity = FeedIntegrity::default();
     }
 
@@ -351,6 +362,7 @@ impl FeedState {
                 FeedNotice::Connected => {
                     // A contract that streams is listed: rolls wait for a hand.
                     self.auto_roll.disarm();
+                    self.retry.said(false);
                     self.set_connection(FeedConnectionState::Connected, now_ms);
                     FeedNotice::Clear
                 }
@@ -366,6 +378,9 @@ impl FeedState {
                     notice
                 }
             };
+            if matches!(next, FeedNotice::Attention { .. }) {
+                self.retry.said(true);
+            }
             self.notice = next;
         }
     }
@@ -397,6 +412,29 @@ impl FeedState {
                 None
             }
         }
+    }
+
+    /// Whether to press Reconnect now for a data plugin's ended session, as
+    /// of `now_ms`: after a wait the chart says it is reconnecting through.
+    pub(crate) fn plugin_reconnect_due(&mut self, now_ms: i64) -> bool {
+        if !self.ended() {
+            return false;
+        }
+        let lived_ms = now_ms.saturating_sub(self.feed_attached_ms);
+        match self.retry.step(now_ms, self.live_trades, lived_ms) {
+            Step::Nothing => {}
+            Step::Scheduled => {
+                let headline = PLUGIN_RETRY_HEADLINE.to_owned();
+                self.notice = FeedNotice::Reconnecting { headline };
+                self.set_connection(FeedConnectionState::Reconnecting, now_ms);
+            }
+            Step::GaveUp => {
+                let headline = PLUGIN_GAVE_UP_HEADLINE;
+                self.notice = FeedNotice::attention(headline, FEED_ENDED_NEXT_STEP);
+            }
+            Step::Press => return true,
+        }
+        false
     }
 
     /// A saved workspace opened this tab on `symbol`: it may roll itself off
