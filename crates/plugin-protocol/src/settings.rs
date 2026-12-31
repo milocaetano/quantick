@@ -190,6 +190,12 @@ impl Secret {
     pub fn expose(&self) -> &[u8] {
         &self.0
     }
+
+    /// One more copy, wiped on drop like this one.
+    #[must_use]
+    pub fn copy(&self) -> Self {
+        Self(self.0.clone())
+    }
 }
 
 /// What one start of a plugin's process is handed.
@@ -200,6 +206,19 @@ pub struct ChildSettings {
     /// Secrets the process inherits from Quantick's own environment: not set
     /// again, only kept out of the log.
     pub inherited: Vec<Secret>,
+}
+
+impl ChildSettings {
+    /// The same, handed to one more start.
+    #[must_use]
+    pub fn copy(&self) -> Self {
+        let secrets = self.secrets.iter();
+        Self {
+            env: self.env.clone(),
+            secrets: secrets.map(|(name, s)| (name.clone(), s.copy())).collect(),
+            inherited: self.inherited.iter().map(Secret::copy).collect(),
+        }
+    }
 }
 
 #[cfg(test)]

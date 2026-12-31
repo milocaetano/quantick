@@ -146,15 +146,6 @@ impl AppConfig {
             feed.validate_icons()?;
             self.validate_heat_profiles(feed)?;
             feed.sync.validate(&feed.id)?;
-            let idle_range = 1..=quantick_sources::reconnect::MAX_IDLE_TIMEOUT_SECS;
-            if !idle_range.contains(&feed.idle_timeout_secs) {
-                return Err(StoreError::invalid(format!(
-                    "feed '{}' sets idle_timeout_secs to {} - it must be 1 to {}",
-                    feed.id,
-                    feed.idle_timeout_secs,
-                    idle_range.end()
-                )));
-            }
             for (symbol, preset) in &feed.symbol_bubble_presets {
                 if !feed
                     .symbols

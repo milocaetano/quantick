@@ -4,12 +4,12 @@
 //! owner exists, and nothing else in a default build reads a `QUANTICK_*` from
 //! the process environment. What it captures is operator configuration a
 //! trader is told about in `README.md` and `docs/`: the config file, the
-//! opening market, the log format, the Binance book depth, and the folders for
+//! opening market, the log format, and the folders for
 //! replays, deal recordings, indicator scripts, the paper journal and the
 //! bubble presets. Each is handed down typed — `main` passes the config path,
 //! the selection and the log format; the folders are [`install`]ed once for the
-//! stores that resolve them; the book depth goes to the feed crate. The
-//! parsing is the headless document [`LaunchEnv`]; this file declares its
+//! stores that resolve them. The parsing is
+//! the headless document [`LaunchEnv`]; this file declares its
 //! names and owns the process-wide install and the native window.
 //!
 //! Capture, demo, automation and fault hooks are not configuration and are not
@@ -87,8 +87,6 @@ impl LaunchConfig {
 }
 
 quantick_feed::hooks::declare_hooks![
-    /// Binance REST depth size
-    "QUANTICK_BOOK_DEPTH",
     /// `=<bubbles.toml>`: bubble preset override without touching tracked config
     "QUANTICK_BUBBLES",
     /// `=<toml>`: full feed/symbol config override (use a scratchpad toml; **never** edit the

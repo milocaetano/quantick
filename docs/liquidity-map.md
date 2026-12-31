@@ -68,7 +68,7 @@ The in-memory safety budgets are 500,000 liquidity runs, 1,000,000 aggression re
 
 | Variable | Default | Behavior |
 | --- | --- | --- |
-| `QUANTICK_BOOK_DEPTH` | `1000` | Binance snapshot depth per side. Numeric values are clamped to `1`–`5000`; a missing or invalid value uses the default. Hyperliquid's public L2 coverage is fixed by the venue at up to 20 levels per side. |
+| `QUANTICK_BOOK_DEPTH` | `1000` | Read by a plugin that takes a book depth: snapshot levels per side, clamped by the plugin (the shipped Binance one: `1`–`5000`); a missing or invalid value uses the default. |
 | `QUANTICK_BOOK_AUTOSTART` | unset | Set to `1` to show the L2 map on startup without clicking the chart toggle (development/ops convenience; same code path as the toggle; read only by a `--features harness` build). Capture itself needs no flag — it runs for every depth-capable feed. |
 | `QUANTICK_LOG_FORMAT` | `text` | Set to `json` for newline-delimited JSON diagnostic logs on stderr and in the run's log file. A Windows release build has no console, so its stderr shows only when redirected. |
 | `RUST_LOG` | `quantick=info` | Standard tracing filter; for example, use `quantick=debug` for deeper diagnostics. |

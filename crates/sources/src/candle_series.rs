@@ -20,7 +20,7 @@ use crate::ohlcv::OhlcvSlice;
 
 pub mod seam;
 
-/// How many candles one request asks the venue for: one Binance page.
+/// How many candles one request asks the venue for: one large venue's page.
 pub const CANDLE_PAGE_BARS: usize = 1_000;
 
 /// How close to its oldest bar a pane may scroll before the page behind it

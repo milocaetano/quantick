@@ -126,7 +126,7 @@ pub fn real_book(source: &str, unit: &str) -> Vec<[Vec<u32>; 2]> {
         .collect()
 }
 
-/// Binance BTCUSDT perpetual, 200 levels a side, counted in thousandths of
+/// A BTCUSDT perpetual, 200 levels a side, counted in thousandths of
 /// a coin.
 pub fn btc_books() -> Vec<[Vec<u32>; 2]> {
     real_book(

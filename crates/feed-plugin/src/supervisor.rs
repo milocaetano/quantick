@@ -116,11 +116,17 @@ fn data_folder_path(plugin_id: &str, install_dir: &Path, home: Option<&Path>) ->
     Some(home.join("plugin-data").join(plugin_id))
 }
 
-/// [`data_folder_path`], made; `None` too when it cannot be.
-fn data_folder(plugin_id: &str, install_dir: &Path) -> Option<PathBuf> {
+/// Where a start of this run is told the plugin keeps its files; not made.
+#[must_use]
+pub fn plugin_data_path(plugin_id: &str, install_dir: &Path) -> Option<PathBuf> {
     // The plugin runs in its own folder, where a relative path names another one.
     let home = DATA_HOME.get().map(PathBuf::as_path);
-    let dir = std::path::absolute(data_folder_path(plugin_id, install_dir, home)?).ok()?;
+    std::path::absolute(data_folder_path(plugin_id, install_dir, home)?).ok()
+}
+
+/// [`plugin_data_path`], made; `None` too when it cannot be.
+fn data_folder(plugin_id: &str, install_dir: &Path) -> Option<PathBuf> {
+    let dir = plugin_data_path(plugin_id, install_dir)?;
     if let Err(error) = fs::create_dir_all(&dir) {
         warn!(plugin_id, %error, "could not make the plugin's data folder");
         return None;

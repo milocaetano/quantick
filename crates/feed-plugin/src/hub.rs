@@ -142,10 +142,11 @@ enum HubControl {
     Unsubscribe {
         sub_id: u64,
     },
+    Stop,
 }
 
 /// Book events a subscriber may queue before the hub falls back to re-sending
-/// a whole image: the built-in feeds' depth (`feed::binance`) and the UI's
+/// a whole image: the feed host's depth channel and the UI's
 /// per-frame drain are sized for this, so a frame stall at a full-book venue's
 /// few thousand updates a second does not cut a gap.
 pub const BOOK_EVENT_CHANNEL_CAPACITY: usize = 8_192;
@@ -427,6 +428,13 @@ impl PluginSessionHub {
         &self.plugin_id
     }
 
+    /// End the session, subscribers and all; returns once the process has
+    /// exited, or was killed and waited for as long as a kill is.
+    pub async fn stop(&self) {
+        let _ = self.control_tx.send(HubControl::Stop).await;
+        self.control_tx.closed().await;
+    }
+
     /// Whether the underlying hub task has exited.
     #[must_use]
     pub fn is_closed(&self) -> bool {
@@ -607,6 +615,10 @@ impl HubActor {
             HubControl::Command { sub_id, command } => {
                 self.handle_subscriber_command(sub_id, command).await;
                 true
+            }
+            HubControl::Stop => {
+                self.shutdown_session().await;
+                false
             }
             HubControl::Unsubscribe { sub_id } => {
                 let Some(sub) = self.subscribers.remove(&sub_id) else {

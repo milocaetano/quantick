@@ -47,7 +47,9 @@ Quantick), use the plugin folder.
 ## Settings
 
 A program plugin declares what its user sets, one `[[settings]]` entry each, and
-Quantick keeps the values. No screen or call sets them yet.
+Quantick keeps the values. The calls `plugin.settings.read` and
+`plugin.settings.set` read and set them. No screen does yet, so until one does
+nobody can set a plugin that declares a secret or sends orders.
 
 | Key | Meaning |
 | --- | --- |
@@ -85,6 +87,32 @@ verbatim, and one inherited under a secret's `env`; an escaped or encoded form
 is not caught, nor one shorter than 4 bytes. A system without a credential
 store keeps no secret. Quantick has no action that removes a plugin: delete its
 `quantick/...` entries in the Credential Manager.
+
+`plugin.settings.read` answers each setting with its source (saved, inherited,
+default or unset) and value, and of a secret only whether a start gets one. An
+inherited variable's value is never answered, and of a plugin that declares a
+secret or sends orders only the trader's own hand is told values and sets
+anything. Both calls go by the manifest the plugin was on with at launch.
+`plugin.settings.set` changes several at once, `set`, `clear`, `secrets` and
+`clear_secrets` naming each key once. A key or value the plugin does not take
+changes nothing. Secrets are written first, then the values file in one write,
+then cleared secrets are removed. A new destination's secrets are read by
+nothing until the file is written; with the same destination, a secret stored
+before a failure stays. A failure that saved something says `partly saved` and
+is journaled by key; nothing is restarted after a failure, and a typed secret
+counts as changed, so sending the change again applies it.
+
+A market-data plugin is then stopped, and the tabs on it reconnect once its
+stop is over (the process exited, or was killed; one that survives a kill may
+still run), keeping their charts with the gap marked. A plugin that sends orders
+is never restarted: what its first start of a run was handed is given to every
+later one, market data included, until Quantick is started again. That stands
+even when the credential store could not be read then; a plugin not yet started
+in the run takes a change at its first start. A tab playing
+a recording is left alone, and nothing is started for a plugin nothing uses.
+`reenter_secrets` names those a new destination needs again; `clear_secrets`
+removes the one of the destination in use, and of the one being left when the
+same call changes it.
 
 A program plugin first seen on a computer is not started until the user turns it
 on in the Plugins panel; one [shipped with quantick](README.md#shipped-with-quantick)

@@ -70,8 +70,6 @@ pub struct LaunchEnv {
     /// `QUANTICK_DEFAULT_FEED` and `QUANTICK_DEFAULT_SYMBOL`, raw.
     feed: Option<OsString>,
     symbol: Option<OsString>,
-    /// `QUANTICK_BOOK_DEPTH`, raw; the feed crate parses and clamps it.
-    pub book_depth: Option<String>,
     pub control_access: ControlAccessLaunch,
     pub paths: OperatorPaths,
 }
@@ -87,7 +85,6 @@ impl LaunchEnv {
         } else {
             LogFormat::Text
         };
-        let book_depth = text("QUANTICK_BOOK_DEPTH");
         let control_access = match text("QUANTICK_CONTROL_ACCESS").as_deref() {
             Some("1") => ControlAccessLaunch::Observer,
             Some("screenshot") => ControlAccessLaunch::Screenshot,
@@ -102,7 +99,6 @@ impl LaunchEnv {
             config_path: lookup("QUANTICK_CONFIG").map(PathBuf::from),
             feed: lookup("QUANTICK_DEFAULT_FEED"),
             symbol: lookup("QUANTICK_DEFAULT_SYMBOL"),
-            book_depth,
             control_access,
             paths: OperatorPaths {
                 data_dir: lookup("QUANTICK_DATA_DIR"),

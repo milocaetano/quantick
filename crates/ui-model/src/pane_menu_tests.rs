@@ -11,7 +11,7 @@ use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_layers::LayerState;
 use quantick_orderflow::HeatmapConfig;
 use quantick_session::series::PaneSeries;
-use quantick_sources::config::starting_capabilities;
+use quantick_session::tab::test_support::shipped_capabilities;
 use quantick_stores::pane_style::PanePresentation;
 use quantick_workspace::layout_document::SavedOrigin;
 
@@ -90,7 +90,7 @@ impl Pane {
 }
 
 fn capabilities() -> FeedCapabilities {
-    starting_capabilities("binance")
+    shipped_capabilities()
 }
 
 fn labels(entries: &[Entry]) -> Vec<String> {

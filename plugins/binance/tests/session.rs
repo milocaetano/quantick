@@ -1,8 +1,7 @@
 //! The plugin between a scripted venue and a scripted quantick, both on
 //! loopback. `golden/<case>.venue.json` is what the venue says (a print is
 //! `[id, price, quantity, time, buyer is maker]`, one list per connection);
-//! `golden/<case>.plugin.ndjson` is what the plugin then says, the same lines
-//! quantick's own side of the comparison reads.
+//! `golden/<case>.plugin.ndjson` is what the plugin then says.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
@@ -425,7 +424,7 @@ async fn an_older_page_starts_under_the_oldest_print_held() {
             panic!("one page: {frames:?}");
         };
         if request_id == 7 {
-            // What quantick's side of the comparison pages with.
+            // The older page is recorded too.
             matches_said("older", &frames);
         }
         let ids: Vec<u64> = (trades.iter())
@@ -449,7 +448,8 @@ async fn a_refused_older_page_is_waited_out_or_answered_empty() {
     for (symbol, status, code, times, expected) in [
         ("BTCUSDT", "429 Too Many Requests", -1003, 1, (100, false)),
         ("BTCUSDT", "500 Internal Server Error", -1000, 9, (0, false)),
-        ("BTCUSDT.p", "400 Bad Request", -4166, 9, (0, true)),
+        // Refused twice: once to the opening, once to the page asked.
+        ("BTCUSDT.p", "400 Bad Request", -4166, 2, (0, true)),
     ] {
         let refuse = json!({"below": 3_001, "status": status, "times": times,
             "body": {"code": code, "msg": "no"}});
@@ -483,6 +483,63 @@ async fn a_refused_older_page_is_waited_out_or_answered_empty() {
             }
             other => panic!("{status}: {other:?}"),
         }
+        if exhausted {
+            // The boundary is known: the venue, which would answer a second
+            // ask with a page, is not asked.
+            host.say(HostToPluginMsg::LoadOlder {
+                request_id: 2,
+                symbol: symbol.to_owned(),
+                before_ms: 1_700_000_003_001,
+                count: 100,
+            })
+            .await;
+            let again = host.heard(QUIET).await;
+            assert!(
+                matches!(again.as_slice(), [PluginToHostMsg::HistoryPrepended {
+                    trades, exhausted: true, ..
+                }] if trades.is_empty()),
+                "{again:?}"
+            );
+        }
+    }
+}
+
+/// Across reconnects a print the session holds is not sent again, one it has
+/// never seen is, one too old to check stays off the tape, and each disorder is
+/// labelled. A hole the venue does not return by id stays marked.
+#[tokio::test]
+async fn reconnects_never_repeat_a_print_and_label_every_disorder() {
+    let row = |id: i64| json!([id, "81200.10", "0.001", id * 1_000, false]);
+    let rows: Vec<Value> = (1_000..2_000).map(row).collect();
+    let window = quantick_plugin_binance::admission::RECONNECT_ID_WINDOW as i64;
+    let newest = 999 + window + 1;
+    let trades = json!([
+        [row(1_999), row(2_001), row(2_000), row(2_001)],
+        [row(2_000), row(newest), row(999), row(newest + 1)],
+    ]);
+    for symbol in ["BTCUSDT", "BTCUSDT.p"] {
+        let script = json!({"rows": rows, "newest": 1_999, "trades": trades});
+        let mut host = Host::start(script).await;
+        host.tape(symbol).await;
+        let frames = host.heard(QUIET).await;
+        let heard = prints(&frames);
+        assert_eq!(heard.len(), 1_004, "{symbol}");
+        let after = [2_001, 2_000, newest, newest + 1].map(|id| id.to_string());
+        assert_eq!(heard[1_000..], after, "{symbol}");
+        let (mut missing, mut disordered) = (0, 0);
+        for frame in &frames {
+            if let PluginToHostMsg::TapeGap {
+                missing_messages,
+                non_monotonic,
+                ..
+            } = frame
+            {
+                missing += missing_messages.unwrap();
+                disordered += u32::from(*non_monotonic);
+            }
+        }
+        assert_eq!(missing, 1 + (newest - 2_002) as u64, "{symbol}");
+        assert_eq!(disordered, 4, "{symbol}");
     }
 }
 

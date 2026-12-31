@@ -554,7 +554,7 @@ fn a_sample_fills_only_the_whitelisted_placeholders() {
         (
             "feed",
             r#"{"feed": {feed_id}}"#,
-            Ok(json!({ "feed": "binance" })),
+            Ok(json!({ "feed": "acme" })),
         ),
         (
             "unknown name",

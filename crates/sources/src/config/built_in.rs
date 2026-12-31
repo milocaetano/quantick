@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use quantick_plugin_protocol::{
     PLUGIN_MANIFEST_SCHEMA_V1, PLUGIN_RECOVERY_HINT, PluginCapabilitiesWire, PluginCapabilityKind,
-    PluginFeed, PluginManifest,
+    PluginManifest,
 };
 
 use crate::history_reach::CAMPAIGN_PAGE_PRINTS;
@@ -16,10 +16,6 @@ pub const METATRADER: &str = "metatrader";
 
 /// The look every crypto venue opens on.
 pub const CRYPTO_LOOK: &str = "Crypto default";
-
-/// What a public venue's reader is told to try.
-const NETWORK_HINT: &str =
-    "Check this machine's internet connection, then reconnect, or pick another feed.";
 
 /// What every key of a manifest defaults to.
 fn manifest(id: &str, name: &str, chip: char) -> PluginManifest {
@@ -49,37 +45,6 @@ fn manifest(id: &str, name: &str, chip: char) -> PluginManifest {
     }
 }
 
-/// A public crypto venue. Every print is an execution with its real size.
-fn crypto(id: &str, name: &str, chip: char) -> PluginManifest {
-    PluginManifest {
-        recovery_hint: NETWORK_HINT.to_owned(),
-        opening_look: Some(CRYPTO_LOOK.to_owned()),
-        may_count_deals: false,
-        starting_capabilities: PluginCapabilitiesWire {
-            book_capture: true,
-            history_paging: true,
-            traded_volume: true,
-            ohlcv_history: true,
-            ohlcv_aggressor_split: true,
-            native_candle_intervals: true,
-            ..PluginCapabilitiesWire::default()
-        },
-        ..manifest(id, name, chip)
-    }
-}
-
-/// USD-M perpetuals share their names with Spot, so theirs carry the suffix.
-fn crypto_perpetuals(id: &str, name: &str, chip: char) -> PluginManifest {
-    let mut facts = crypto(id, name, chip);
-    facts.feeds = vec![PluginFeed {
-        id: id.to_owned(),
-        name: name.to_owned(),
-        symbol_suffix: Some(crate::perpetual::SUFFIX.to_owned()),
-        ..PluginFeed::default()
-    }];
-    facts
-}
-
 /// The bridge streams the terminal's Depth of Market; whether a session really
 /// has one is learned at hello. Candle history starts off: here it means "a
 /// block is in hand", which only the bridge's own push makes true, and a
@@ -107,13 +72,7 @@ fn metatrader() -> PluginManifest {
     }
 }
 
-static BUILT_IN: LazyLock<[PluginManifest; 3]> = LazyLock::new(|| {
-    [
-        crypto("binance", "Binance", 'B'),
-        crypto_perpetuals("binance-futures", "Binance Futures", 'B'),
-        metatrader(),
-    ]
-});
+static BUILT_IN: LazyLock<[PluginManifest; 1]> = LazyLock::new(|| [metatrader()]);
 
 /// A plugin nothing is known of: bridged, its chip a `P`.
 static UNKNOWN: LazyLock<PluginManifest> = LazyLock::new(|| PluginManifest {

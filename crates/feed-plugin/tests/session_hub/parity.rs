@@ -321,7 +321,7 @@ async fn a_lost_book_is_not_live_until_a_whole_one_arrives() {
 async fn a_tab_that_joins_gets_the_references_of_the_day_the_tape_is_in() {
     let (hub, mut peer, mut tab) = tab().await;
     let quote = format!(
-        r#"{{"type":"quote_reference","symbol":"BTC","timestamp_ms":{DAY},"day_open":"8","tick_size":"0.01"}}"#
+        r#"{{"type":"quote_reference","symbol":"BTC","timestamp_ms":{DAY},"day_open":"8","tick_size":"0.01000000"}}"#
     );
     say(&mut peer, &quote).await;
     let open = Some(DayReference::daily_open(DAY, Decimal::new(8, 0)));

@@ -19,7 +19,7 @@ Top to bottom, with examples; the table is the authority:
 - **Commands and window models** (7 and 6): for example `ui-model`, `control-handlers`.
 - **The tab and the call types** (5): `session`, `control-wire`.
 - **Charts, saved state and feeds** (4 and 3): for example `stores`, `chart`, `feed`.
-- **Parts they build on** (2 and 1): for example `sim`, `indicators`, `feed-binance`.
+- **Parts they build on** (2 and 1): for example `sim`, `indicators`, `feed-mt5`.
 - **Base** (0): for example `engine`, `orderbook`, `control`.
 
 ## Where a feature goes

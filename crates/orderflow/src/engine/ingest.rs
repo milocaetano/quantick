@@ -120,8 +120,8 @@ impl BookEngine {
                 if let Some(step) = price_step.filter(|step| *step > Decimal::ZERO) {
                     self.venue_price_step = Some(step);
                 }
-                // Read once: the helper walks every level on both sides (a full Binance
-                // snapshot is five thousand a side); a snapshot with no levels keeps the last price.
+                // Read once: the helper walks every level on both sides (a full venue
+                // snapshot can be five thousand a side); a snapshot with no levels keeps the last price.
                 self.reference_price = snapshot_reference_price(&snapshot).or(self.reference_price);
                 // Size the bucket before the capture's first snapshot: from the stated tick,
                 // else the asset price; skipped once the user picks a base by hand.

@@ -119,7 +119,7 @@ fn a_malformed_addition_costs_only_its_own_feeds_additions() {
 fn an_addition_refused_for_a_declared_feed_does_not_come_back_with_the_plugins() {
     let home = home(
         "plugin-added-refused",
-        "binance = [\"NEWUSDT\"]\nbinance-futures = [\"not-canonical\"]\n\
+        "binance = [\"NEWUSDT\"]\nbinance-futures = [\" ETHUSDT.p \"]\n\
          example-tape = [\"AAAH9\"]",
     );
     let config = launch(&home, "");

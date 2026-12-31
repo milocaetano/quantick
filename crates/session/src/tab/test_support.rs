@@ -4,11 +4,11 @@
 //! the shell through the `test-support` feature; the ready-made tabs, which
 //! need this crate's scratch directory, stay in its own tests.
 
-use quantick_sources::config::starting_capabilities;
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 #[cfg(test)]
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -36,6 +36,7 @@ use quantick_sources::timing::FeedLatency;
 #[cfg(test)]
 use quantick_stores::bubble_asset_store::AssetBubblesStore;
 use quantick_stores::config::{AppConfig, FeedConfig};
+use quantick_stores::plugins::PluginRegistry;
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 
@@ -296,9 +297,7 @@ impl TabShell for TestShell {
     }
     fn reading(port: &FakePort) -> FeedReading {
         FeedReading {
-            capabilities: port
-                .capabilities
-                .unwrap_or_else(|| starting_capabilities("binance")),
+            capabilities: port.capabilities.unwrap_or_else(shipped_capabilities),
             latency: port.latency,
             playback: port.playback,
         }
@@ -354,9 +353,31 @@ impl quantick_alerts::delivery::AlertSink for Silent {
     }
 }
 
+/// `config` as a launch with quantick's shipped plugins loads it, keeping its
+/// own feeds only.
+pub fn with_shipped_plugins(mut config: AppConfig) -> AppConfig {
+    static SHIPPED: OnceLock<PluginRegistry> = OnceLock::new();
+    let shipped = SHIPPED.get_or_init(|| {
+        PluginRegistry::discover(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins"))
+    });
+    let own: Vec<String> = config.feeds.iter().map(|feed| feed.id.clone()).collect();
+    config.register_installed_plugins(shipped);
+    config.feeds.retain(|feed| own.contains(&feed.id));
+    config
+}
+
+/// What the shipped `binance` feed can do before it says otherwise: trades,
+/// book, paging and candles.
+pub fn shipped_capabilities() -> FeedCapabilities {
+    let config = test_config();
+    // Its one feed.
+    let feed = &config.feeds[0];
+    feed.manifest().starting_capabilities.into()
+}
+
 /// A one-feed config on `binance` with symbols `TESTUSDT` and `ETHUSDT`.
 pub fn test_config() -> AppConfig {
-    AppConfig::with_feeds(
+    with_shipped_plugins(AppConfig::with_feeds(
         "binance",
         "TESTUSDT",
         vec![FeedConfig::new(
@@ -365,7 +386,7 @@ pub fn test_config() -> AppConfig {
             "binance",
             &["TESTUSDT", "ETHUSDT"],
         )],
-    )
+    ))
 }
 
 /// A test tab.

@@ -3,7 +3,7 @@
 //! on the owner it names, a choice naming a gone drawing writes nothing, and
 //! what only the app can carry out comes back in the outcome.
 
-use quantick_sources::config::starting_capabilities;
+use quantick_session::tab::test_support::shipped_capabilities;
 use std::path::PathBuf;
 
 use super::*;
@@ -147,7 +147,7 @@ impl Pane {
             drawings_key: self.drawings_key.as_ref(),
             trades: self.price_view.trades(),
         };
-        menu_read(pane, market, None, starting_capabilities("binance"), style)
+        menu_read(pane, market, None, shipped_capabilities(), style)
     }
 
     fn drawing(&self) -> &quantick_drawings::Drawing<DrawingTool> {

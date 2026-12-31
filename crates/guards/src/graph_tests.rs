@@ -124,12 +124,12 @@ fn a_feed_may_not_reach_past_the_domain_or_another_feed() {
             ("indicators", &edge("engine")),
             ("alerts", &edge("indicators")),
             (
-                "feed-binance",
+                "feed-plugin",
                 &format!("{}{}", edge("engine"), edge("orderbook")),
             ),
             (
                 "feed-mt5",
-                &format!("{}{}", edge("alerts"), edge("feed-binance")),
+                &format!("{}{}", edge("alerts"), edge("feed-plugin")),
             ),
             ("ui-egui", ""),
         ],
@@ -149,7 +149,7 @@ fn a_feed_may_not_reach_past_the_domain_or_another_feed() {
     );
     assert!(
         lines.iter().any(|line| line.contains("`alerts`"))
-            && lines.iter().any(|line| line.contains("`feed-binance`")),
+            && lines.iter().any(|line| line.contains("`feed-plugin`")),
         "each forbidden edge is named: {lines:#?}"
     );
 }

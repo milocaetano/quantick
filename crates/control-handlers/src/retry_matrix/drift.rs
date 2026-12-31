@@ -304,7 +304,7 @@ fn probe_facts() -> SampleFacts {
         chart_anchors: serde_json::json!([older, newer]),
         chart_corners: serde_json::json!([older, newer, corner]),
         level_anchors: serde_json::json!([older, corner]),
-        feed_id: Value::from("binance"),
+        feed_id: Value::from("acme"),
     }
 }
 

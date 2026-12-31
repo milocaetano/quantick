@@ -127,3 +127,7 @@ pub async fn run(symbol: String, source: BookSource, out: Outbound) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "book_feed_tests.rs"]
+mod book_feed_tests;

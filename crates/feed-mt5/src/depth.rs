@@ -4,7 +4,7 @@
 //! ids, no incremental messages, no sequencing at all. `OnBookEvent` fires and
 //! `MarketBookGet` hands back the entire visible DOM. The bridge forwards those
 //! images verbatim (see [`crate::protocol::Book`]) and this module turns them
-//! into the same [`DepthEvent`] stream Binance produces, so everything
+//! into the same [`DepthEvent`] stream every venue produces, so everything
 //! downstream — order book, run-length liquidity history, heatmap projection —
 //! is shared rather than forked per venue.
 //!

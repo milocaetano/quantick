@@ -39,7 +39,7 @@ pub const CONFIG_PROVIDERS: [&str; 5] = [
 /// What the provider `id` can do before a session says otherwise.
 ///
 /// The UI asks the capability, never the provider name: a feature gate
-/// written as "is this Binance?" has to be found and edited every time a
+/// written as "is this venue X?" has to be found and edited every time a
 /// venue is added, and silently withholds a feature the new venue supports.
 ///
 /// This is the answer for the provider as such; a running feed may narrow
@@ -126,7 +126,7 @@ pub struct FeedCapabilities {
     /// moves when that answer changes — a daily block arrived, or, while
     /// none usable is held, the minutes standing in for it did.
     pub ohlcv_daily_generation: u64,
-    /// Its candles carry the venue's own aggressor split (Binance's taker-buy
+    /// Its candles carry the venue's own aggressor split (a venue's taker-buy
     /// volume). False where each side of a candle carries half its volume —
     /// MetaTrader — or where the split is not known, so a bar
     /// summarising candles says its buy, sell and delta were not measured.
@@ -134,7 +134,7 @@ pub struct FeedCapabilities {
     /// Serves its own candles at every interval a time pane is cut at,
     /// paged by a request's right-hand edge: the session keeps one series per
     /// interval and reaches back as the pane scrolls, instead of folding one
-    /// base. Binance; never MetaTrader, whose bridge pushes
+    /// base. Never MetaTrader, whose bridge pushes
     /// one block, nor a recording.
     pub native_candle_intervals: bool,
     /// There is a transport behind it to be up or down, and to reconnect. False

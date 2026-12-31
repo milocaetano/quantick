@@ -34,7 +34,7 @@ fn bubble_persistence_is_reachable_in_the_real_panel_after_the_l2_section() {
                     commands,
                     notices: quantick_feed::silent_notices(),
                     capabilities: quantick_feed::fixed_capabilities(
-                        quantick_sources::config::starting_capabilities("binance"),
+                        quantick_session::tab::test_support::shipped_capabilities(),
                     ),
                     latency: quantick_feed::unsplit_latency(),
                     replay: None,
