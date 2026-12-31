@@ -2,7 +2,7 @@
 //!
 //! Owns discovery, installation, enable/disable state, and uninstallation of
 //! plugins under a caller-supplied plugins root directory: out-of-process
-//! providers and folders of scripts. It also switches the built-in providers.
+//! providers and folders of scripts. It also switches the built-in MetaTrader.
 //! A second root, read only, holds what quantick ships ([`set_shipped_root`]):
 //! a folder there is on unless switched off, its switch is kept in the user's
 //! root, and the user's own folder of the same id is used in its place.

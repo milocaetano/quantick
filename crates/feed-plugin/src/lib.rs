@@ -63,37 +63,3 @@ pub fn parse_plugin_line(line: &str) -> Result<PluginToHostMsg, serde_json::Erro
 pub fn encode_host_line(msg: &HostToPluginMsg) -> Result<String, serde_json::Error> {
     serde_json::to_string(msg)
 }
-
-/// Honest unconfigured-plugin notice helper when no installed manifest is
-/// available for a requested plugin feed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PluginHostPlaceholder {
-    symbol: String,
-}
-
-impl PluginHostPlaceholder {
-    /// Create an unconfigured notice helper for `symbol`.
-    #[must_use]
-    pub fn new(symbol: impl Into<String>) -> Self {
-        Self {
-            symbol: symbol.into(),
-        }
-    }
-
-    /// The symbol this placeholder was created for.
-    #[must_use]
-    pub fn symbol(&self) -> &str {
-        &self.symbol
-    }
-
-    /// Honest operator-facing headline and next step when no installed plugin
-    /// manifest is configured.
-    #[must_use]
-    pub fn attention_message(&self) -> (String, String) {
-        (
-            format!("Provider plugin host for {} is not configured", self.symbol),
-            "Install and enable a provider plugin for this feed, or select a built-in venue."
-                .to_string(),
-        )
-    }
-}

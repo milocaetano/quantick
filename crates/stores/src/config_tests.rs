@@ -1076,21 +1076,6 @@ fn empty_feeds_are_rejected() {
     assert!(matches!(err, ConfigError::Invalid { .. }), "{err}");
 }
 
-#[test]
-fn unknown_provider_is_a_parse_error() {
-    let text = r#"
-            default_feed = "x"
-            default_symbol = "Y"
-            [[feeds]]
-            id = "x"
-            name = "X"
-            provider = "kraken"
-            symbols = ["Y"]
-        "#;
-    let err = parse(text, ConfigSource::Embedded, &AddedSymbols::default()).unwrap_err();
-    assert!(matches!(err, ConfigError::Parse { .. }), "{err}");
-}
-
 /// The declared opening layout and bar spec are read from the feed entry,
 /// in the same vocabulary `window menu > Workspace > Layout` and the BARS group speak.
 #[test]

@@ -137,16 +137,14 @@ fn a_plugin_manifest_offers_its_feeds_and_their_facts() {
     }
 }
 
-/// Each `provider` form a config writes: the id it reads as, or the refusal in
-/// the words quantick has always used.
+/// Each `provider` form a config writes: the id it reads as, or its refusal.
 #[test]
 fn each_provider_form_reads_as_an_id_or_keeps_its_refusal() {
     const NEEDS_ID: &str = "feed 'a' uses provider = \"plugin\" and must set plugin_id";
     const STRAY_ID: &str =
         "feed 'a' sets plugin_id, which is only valid when provider = \"plugin\"";
-    const UNKNOWN: &str = "unknown variant `kraken`, expected one of `binance`, \
-                           `binance-futures`, `hyperliquid`, `metatrader`, `plugin`";
-    let rows: [(&str, &str, Result<&str, &str>); 13] = [
+    const INVALID: &str = "invalid provider `Bad_ID`: ";
+    let rows: [(&str, &str, Result<&str, &str>); 14] = [
         ("binance", "", Ok("binance")),
         ("binance-futures", "", Ok("binance-futures")),
         ("hyperliquid", "", Ok("hyperliquid")),
@@ -159,7 +157,8 @@ fn each_provider_form_reads_as_an_id_or_keeps_its_refusal() {
         ("plugin", "Bad_ID", Err("feed 'a' has invalid plugin_id: ")),
         ("binance", "cedro-b3", Err(STRAY_ID)),
         ("binance", "binance", Err(STRAY_ID)),
-        ("kraken", "", Err(UNKNOWN)),
+        ("kraken", "", Ok("kraken")),
+        ("Bad_ID", "", Err(INVALID)),
     ];
     let added = std::path::Path::new("no-added-symbols.toml");
     for (provider, plugin_id, expected) in rows {
