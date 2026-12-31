@@ -177,6 +177,12 @@ impl PaperAccount {
             .map_or_else(LockMode::default, |lock| lock.mode(self.lock_at().asset))
     }
 
+    /// Whether the lock can still close this account's position by itself
+    /// ([`crate::trading_lock::TradingLock::closes`]).
+    pub(crate) fn lock_closes(&self) -> bool {
+        (self.trading_lock()).is_some_and(|lock| lock.closes(self.lock_at()))
+    }
+
     /// The lock this account answers to on its route, once the host handed
     /// one: a recording's own while one plays (`replay_lock.rs`).
     #[must_use]

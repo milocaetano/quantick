@@ -430,6 +430,9 @@ mod session_tests;
 #[path = "stay_tests.rs"]
 mod stay_tests;
 
+#[path = "unwatched_tests.rs"]
+mod unwatched_tests;
+
 #[test]
 fn a_demo_and_a_real_account_of_one_login_and_server_have_their_own_keys() {
     let key = |trade_mode| {
