@@ -70,6 +70,8 @@ pub enum EntryRefusal {
     Risk(RiskRefusal),
     Lock(Reason),
     ReverseWaits,
+    /// The selected exit plan cannot be used; the sentence says why.
+    Plan(String),
 }
 
 impl EntryRefusal {
@@ -80,6 +82,7 @@ impl EntryRefusal {
             Self::Risk(refusal) => refusal.sentence(),
             Self::Lock(refusal) => refusal.sentence.clone(),
             Self::ReverseWaits => REVERSE_WAITS.to_owned(),
+            Self::Plan(sentence) => sentence.clone(),
         }
     }
 }
@@ -346,6 +349,31 @@ impl PaperAccount {
         Ok(admit)
     }
 
+    /// The lock's word on `quantity`, where it lets no more than `held` go:
+    /// a close, which needs no question.
+    pub(super) fn lock_closing_only(
+        &self,
+        side: Side,
+        quantity: Decimal,
+        held: Decimal,
+        reference: Decimal,
+        bracket: &Bracket,
+    ) -> Option<Admit> {
+        let admit = self
+            .judge_new(side, quantity, reference, bracket, false)
+            .ok()?;
+        let asked = AskedEntry {
+            kind: QuestionKind::Entry,
+            side,
+            reference,
+            bracket,
+            except: None,
+            flat_only: false,
+        };
+        let admit = self.beside_entry(admit, asked).ok()?;
+        (admit.quantity <= held).then_some(admit)
+    }
+
     /// [`Self::lock_entry`] for an order only looked at: no question is built.
     fn judge_new(
         &self,
@@ -370,7 +398,10 @@ impl PaperAccount {
         env: &AccountEnv,
     ) -> Option<(Decimal, Bracket)> {
         let (state, resting) = self.risk_sized(side, price, ticket, env);
-        if state.blocks_entry(self.lock_mode()) {
+        let size = (state.derived_quantity()).or_else(|| env.form.quantity.as_ref().ok().copied());
+        // What is shown here rests, so reducing does not excuse its plan.
+        let unusable = self.exit_refusal(side, price, size, true, env).is_some();
+        if unusable || state.blocks_entry(self.lock_mode()) {
             return None;
         }
         let (quantity, bracket) = match state.derived_quantity() {

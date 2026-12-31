@@ -285,7 +285,7 @@ fn tab_paper_snapshot(tab_id: u64, tab: &dyn SessionTab) -> TabPaperSnapshot {
         armed_strategy_refusal: account
             .selected_order_strategy()
             .and_then(|strategy| strategy.validate().err())
-            .map(|error| error.advice().to_owned()),
+            .map(|error| error.advice()),
         ruler_ticks: desk.ruler_ticks(),
         tick_size: canonical_decimal(account.tick()),
         risk_state: risk_state.code().to_owned(),

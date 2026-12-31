@@ -230,8 +230,8 @@ impl SizeRefusal {
     pub fn advice(self) -> &'static str {
         match self {
             Self::NoStop => {
-                "fixed risk needs a stop - roll the wheel over the chart, pick a saved \
-                 strategy, or type a stop offset"
+                "fixed risk needs a stop - roll the wheel over the chart, pick an \
+                 exit plan, or type a stop offset"
             }
             Self::PartWithoutStop => {
                 "every rung of the exit ladder needs a stop before its risk can be sized - \

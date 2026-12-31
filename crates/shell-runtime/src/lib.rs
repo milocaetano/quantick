@@ -48,6 +48,7 @@ mod plugin_secrets;
 pub mod replay_home;
 pub mod scripts;
 pub mod startup_failure;
+pub mod status_model;
 pub mod store_home;
 pub mod strategy_anchors;
 pub mod strategy_describe;

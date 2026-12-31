@@ -138,6 +138,8 @@ fn line(dir: &ScratchDir, broker: bool, what: &'static str) -> Line {
             share_percent: Decimal::from(50),
             gain_ticks: Some(gain),
             loss_ticks: Some(loss),
+            gain_points: None,
+            loss_points: None,
         });
         let ladder = OrderStrategy {
             name: "halves".to_owned(),

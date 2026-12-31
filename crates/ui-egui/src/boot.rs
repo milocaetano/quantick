@@ -173,7 +173,7 @@ pub(crate) fn run() -> eframe::Result {
     launch.describe = describe;
     #[cfg(feature = "harness")]
     {
-        launch.window = startup.window.into_window_state();
+        launch.window = startup.window.into();
     }
     launch.control_access = crate::control::launch_access(launch.describe.available());
     let control_access = startup.env.control_access;

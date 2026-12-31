@@ -14,11 +14,15 @@ fn two_row() -> OrderStrategy {
                 share_percent: dec(50),
                 gain_ticks: Some(80),
                 loss_ticks: Some(40),
+                gain_points: None,
+                loss_points: None,
             },
             StrategyRow {
                 share_percent: dec(50),
                 gain_ticks: Some(20),
                 loss_ticks: Some(25),
+                gain_points: None,
+                loss_points: None,
             },
         ],
     }
@@ -75,16 +79,22 @@ fn the_last_row_takes_the_rounding_so_nothing_is_left_naked() {
                 share_percent: Decimal::new(3333, 2),
                 gain_ticks: Some(10),
                 loss_ticks: Some(10),
+                gain_points: None,
+                loss_points: None,
             },
             StrategyRow {
                 share_percent: Decimal::new(3333, 2),
                 gain_ticks: Some(20),
                 loss_ticks: Some(10),
+                gain_points: None,
+                loss_points: None,
             },
             StrategyRow {
                 share_percent: Decimal::new(3334, 2),
                 gain_ticks: Some(30),
                 loss_ticks: Some(10),
+                gain_points: None,
+                loss_points: None,
             },
         ],
     };
@@ -107,11 +117,15 @@ fn a_runner_row_may_carry_a_stop_and_no_target() {
                 share_percent: dec(50),
                 gain_ticks: Some(20),
                 loss_ticks: Some(20),
+                gain_points: None,
+                loss_points: None,
             },
             StrategyRow {
                 share_percent: dec(50),
                 gain_ticks: None,
                 loss_ticks: Some(20),
+                gain_points: None,
+                loss_points: None,
             },
         ],
     };
@@ -129,11 +143,11 @@ fn the_shares_must_add_up_and_say_so_when_they_do_not() {
     strategy.rows[1].share_percent = dec(40);
     assert_eq!(
         strategy.validate(),
-        Err(StrategyError::SharesDoNotSumToWhole)
+        Err(StrategyError::SharesDoNotSumToWhole(dec(90)))
     );
     assert_eq!(
         strategy.resolve(Side::Buy, dec(1000), dec(2), Decimal::ONE),
-        Err(StrategyError::SharesDoNotSumToWhole),
+        Err(StrategyError::SharesDoNotSumToWhole(dec(90))),
         "and resolving refuses for the same reason"
     );
 }
@@ -152,6 +166,8 @@ fn a_fifth_row_is_refused_before_it_reaches_the_simulator() {
         share_percent: dec(20),
         gain_ticks: Some(10),
         loss_ticks: Some(10),
+        gain_points: None,
+        loss_points: None,
     };
     let strategy = OrderStrategy {
         name: "five".to_owned(),
@@ -178,10 +194,15 @@ fn each_edit_changes_only_what_it_names() {
             row: 0,
             percent: Decimal::new(33_335, 3),
         },
-        StrategyEdit::SetTicks {
+        StrategyEdit::SetLeg {
             row: 1,
-            gain: None,
-            loss: Some(7),
+            leg: Leg::Target,
+            points: None,
+        },
+        StrategyEdit::SetLeg {
+            row: 1,
+            leg: Leg::Stop,
+            points: Some(dec(7)),
         },
     ];
     for edit in edits {
@@ -199,7 +220,8 @@ fn each_edit_changes_only_what_it_names() {
         "row 0 legs untouched"
     );
     assert_eq!(strategy.rows[1].gain_ticks, None);
-    assert_eq!(strategy.rows[1].loss_ticks, Some(7));
+    assert_eq!(strategy.rows[1].loss_points, Some(dec(7)));
+    assert_eq!(strategy.rows[1].loss_ticks, None, "never both");
     assert_eq!(
         strategy.rows[1].share_percent,
         dec(50),
@@ -210,11 +232,15 @@ fn each_edit_changes_only_what_it_names() {
 #[test]
 fn rows_are_added_up_to_the_limit_and_removed_by_index() {
     let mut strategy = two_row();
-    strategy.apply(StrategyEdit::AddRow).expect("third row");
+    strategy
+        .apply(StrategyEdit::AddRow(None))
+        .expect("third row");
     assert_eq!(strategy.rows.len(), 3);
-    strategy.apply(StrategyEdit::AddRow).expect("fourth row");
+    strategy
+        .apply(StrategyEdit::AddRow(None))
+        .expect("fourth row");
     assert_eq!(
-        strategy.apply(StrategyEdit::AddRow),
+        strategy.apply(StrategyEdit::AddRow(None)),
         Err(StrategyEditError::RowLimit)
     );
     assert_eq!(strategy.rows.len(), MAX_ROWS);
@@ -226,7 +252,11 @@ fn rows_are_added_up_to_the_limit_and_removed_by_index() {
 
 #[test]
 fn an_edit_outside_the_ladder_is_refused_and_changes_nothing() {
-    let ticks = |gain, loss| StrategyEdit::SetTicks { row: 0, gain, loss };
+    let stop = |points| StrategyEdit::SetLeg {
+        row: 0,
+        leg: Leg::Stop,
+        points: Some(points),
+    };
     let share = |percent| StrategyEdit::SetShare { row: 0, percent };
     let cases = [
         (
@@ -240,14 +270,14 @@ fn an_edit_outside_the_ladder_is_refused_and_changes_nothing() {
             StrategyEditError::ShareOutOfRange,
         ),
         (
-            "zero-tick gain",
-            ticks(Some(0), Some(5)),
-            StrategyEditError::TicksOutOfRange,
+            "a zero distance",
+            stop(Decimal::ZERO),
+            StrategyEditError::DistanceOutOfRange,
         ),
         (
-            "loss past the limit",
-            ticks(Some(5), Some(MAX_RUNG_TICKS + 1)),
-            StrategyEditError::TicksOutOfRange,
+            "a distance past the limit",
+            stop(MAX_LEG_POINTS + Decimal::ONE),
+            StrategyEditError::DistanceOutOfRange,
         ),
         (
             "share on a missing row",
@@ -258,11 +288,11 @@ fn an_edit_outside_the_ladder_is_refused_and_changes_nothing() {
             StrategyEditError::NoSuchRow,
         ),
         (
-            "ticks on a missing row",
-            StrategyEdit::SetTicks {
+            "a leg on a missing row",
+            StrategyEdit::SetLeg {
                 row: 2,
-                gain: Some(5),
-                loss: None,
+                leg: Leg::Target,
+                points: Some(dec(5)),
             },
             StrategyEditError::NoSuchRow,
         ),
@@ -280,7 +310,7 @@ fn an_edit_outside_the_ladder_is_refused_and_changes_nothing() {
     for edge in [
         share(Decimal::ZERO),
         share(Decimal::ONE_HUNDRED),
-        ticks(Some(1), Some(MAX_RUNG_TICKS)),
+        stop(MAX_LEG_POINTS),
     ] {
         assert_eq!(
             two_row().apply(edge.clone()),
@@ -288,4 +318,42 @@ fn an_edit_outside_the_ladder_is_refused_and_changes_nothing() {
             "{edge:?} is the edge, not past it"
         );
     }
+}
+
+#[test]
+fn a_points_plan_rests_as_many_points_away_on_any_tick() {
+    let mut points = OrderStrategy::starter(0, Some(Decimal::ONE));
+    for leg in [Leg::Stop, Leg::Target] {
+        let edit = StrategyEdit::leg_typed(0, leg, "100").expect("a number");
+        points.apply(edit).expect("in range");
+    }
+    let ticks = OrderStrategy::starter(0, None);
+    for tick in [1, 5] {
+        let levels = |plan: &OrderStrategy| {
+            let bracket = plan.resolve(Side::Buy, dec(1000), dec(1), dec(tick));
+            let bracket = bracket.expect("resolves");
+            let part = bracket.parts().next().expect("one exit");
+            (part.stop_loss, part.take_profit)
+        };
+        assert_eq!(levels(&points), (Some(dec(900)), Some(dec(1100))), "{tick}");
+        let away = 20 * tick;
+        let saved = (Some(dec(1000 - away)), Some(dec(1000 + away)));
+        assert_eq!(levels(&ticks), saved, "a tick plan is unmoved at {tick}");
+    }
+}
+
+#[test]
+fn a_box_reads_as_points_no_leg_or_nothing() {
+    let typed = |text| StrategyEdit::leg_typed(0, Leg::Stop, text);
+    let leg = |points| {
+        Some(StrategyEdit::SetLeg {
+            row: 0,
+            leg: Leg::Stop,
+            points,
+        })
+    };
+    assert_eq!(typed(" 12.5 "), leg(Some(Decimal::new(125, 1))));
+    assert_eq!(typed(""), leg(None));
+    assert_eq!(typed("-"), None);
+    assert_eq!(typed("0"), None);
 }

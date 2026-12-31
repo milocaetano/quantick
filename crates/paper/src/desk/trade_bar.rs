@@ -5,6 +5,7 @@
 //! by one rule.
 
 use quantick_engine::Side;
+use quantick_trading::EntryKind;
 use rust_decimal::Decimal;
 
 use super::Desk;
@@ -170,6 +171,7 @@ fn opening_block(
     standing: &Answer,
     locked: bool,
     sentence: impl FnOnce() -> String,
+    plan: Option<String>,
 ) -> Option<String> {
     if let Some(block) = account.entry_block() {
         Some(block.to_owned())
@@ -186,7 +188,7 @@ fn opening_block(
     } else if locked {
         Some(format!("the risk lock is on - {}", sentence()))
     } else {
-        None
+        plan
     }
 }
 
@@ -202,13 +204,40 @@ impl Desk {
         let position = account.venue().position();
         let (state, locked) = self.risk_report(account);
         let standing = account.entry_standing();
+        // A reversal opens the size held, the other way.
+        let broken = position.and_then(|open| {
+            let mark = account.mark_price().unwrap_or_default();
+            account.plan_error(open.side.opposite(), mark, open.quantity)
+        });
+        let locked = locked && broken.is_none();
+        let plan = broken.map(|error| account.plan_sentence(error));
         PositionActions {
-            reverse_block: opening_block(account, &standing, locked, || state.sentence())
+            reverse_block: opening_block(account, &standing, locked, || state.sentence(), plan)
                 .or_else(|| reverse_waits(account).map(str::to_owned)),
             exits: position.is_some(),
             breakeven: PositionActions::breakeven_stop(account).ok(),
             close_half: position.map(|open| (open.quantity / Decimal::TWO).normalize()),
         }
+    }
+
+    /// [`Self::trade_bar`] as the ticket's own pair wears it: armed for a
+    /// limit or stop, an unusable exit plan holds the reducing side too.
+    #[must_use]
+    pub fn ticket_bar(&self, account: &PaperAccount) -> TradeBar {
+        let mut bar = self.trade_bar(account, "");
+        let rests = self.ticket.order_type != EntryKind::Market;
+        let mark = account.mark_price().unwrap_or_default();
+        let quantity = self.ticket.quantity_preview().unwrap_or(Decimal::ONE);
+        let broken = |side| {
+            let env = self.account_env(account, side, mark);
+            account
+                .exit_refusal(side, mark, Some(quantity), true, &env)
+                .is_some()
+        };
+        if rests && bar.reducing.is_some_and(broken) {
+            bar.reducing = None;
+        }
+        bar
     }
 
     /// The TRADE group's words, from one risk read. `reverse_key` is the reverse
@@ -220,7 +249,21 @@ impl Desk {
             .derived_quantity()
             .or_else(|| self.ticket.quantity_preview());
         let standing = account.entry_standing();
-        let blocked = opening_block(account, &standing, locked, || state.sentence());
+        // The toolbar and keys send at the market; the ticket's limit and stop rest.
+        let plan = [Side::Buy, Side::Sell].into_iter().find_map(|side| {
+            let mark = account.mark_price().unwrap_or_default();
+            let env = self.account_env(account, side, mark);
+            account.exit_refusal(side, mark, quantity, false, &env)
+        });
+        // A plan that cannot be used leaves no stop to size a risk against.
+        let locked = locked && plan.is_none();
+        let blocked = opening_block(
+            account,
+            &standing,
+            locked,
+            || state.sentence(),
+            plan.clone(),
+        );
         let rule_locked = blocked.is_some()
             && account.entry_block().is_none()
             && account.ready()
@@ -233,7 +276,7 @@ impl Desk {
         // The trading lock's refusal alone lets a reducing press go: the broker,
         // the market, the kill switch and the risk lock hold it too.
         let lock_alone = blocked.is_some()
-            && opening_block(account, &Answer::Pass, locked, String::new).is_none();
+            && opening_block(account, &Answer::Pass, locked, String::new, None).is_none();
         let reduces = |side: Side| {
             let mark = account.mark_price().unwrap_or_default();
             let env = self.account_env(account, side, mark);
@@ -249,7 +292,7 @@ impl Desk {
         let texts = |side: Side| {
             let face = entry_face(side, quantity);
             let label = entry_label(side, quantity, position);
-            let details = self.ticket.entry_hover(side);
+            let details = self.entry_hover(account, side);
             let hover = if label == face {
                 format!("{warning}{details}")
             } else {

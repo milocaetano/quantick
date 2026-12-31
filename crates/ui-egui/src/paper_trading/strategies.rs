@@ -1,105 +1,247 @@
-//! Order strategies: the saved bracket presets and their editor.
+//! Exit plans: the ticket's selector with its card, and the plan editor.
 //!
-//! A strategy is a name and two offsets the ticket can arm, so the trader
-//! does not retype the same stop and target every session. The widgets are
-//! here; what a new strategy or a new row is, and what an armed strategy
-//! *does* to an order, is `quantick_paper`'s - the editor's window state is
-//! the desk's [`StrategyEditor`], and the list is the account's.
+//! The widgets are here; what a plan is and what it does to an order is
+//! `quantick_paper`'s - the editor's window state is the desk's
+//! [`StrategyEditor`], and the list is the account's.
 
 use eframe::egui;
+use quantick_paper::account::ExitChoice;
 use quantick_paper::desk::StrategyEditor;
+use quantick_paper::desk::ticket::Ticket;
 use quantick_paper::order_strategies::{
-    MAX_ROWS, MAX_RUNG_TICKS, NEW_RUNG_TICKS, OrderStrategy, StrategyEdit,
+    ExitLeg, Leg, MAX_ROWS, OrderStrategy, StrategyEdit, contracts, outcome_lines,
 };
 use quantick_shell_runtime::paper_account::PaperAccount as Account;
 use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive;
 
-use super::STRATEGY_NONE;
-use crate::paper_chrome::caption;
 use crate::theme;
 
-/// The ticket's strategy row: which named ladder the next order rests
-/// with, and the way into the editor that shapes them.
+/// Said instead of points while nothing has said what the tick is.
+const NO_TICK: &str = "points show after the first print";
+
+/// The ticket's "Exit plan" row, then the typed offsets (Manual) or the
+/// card of what the selected plan will do.
 ///
 /// Returns true when the selection changed, so the app can remember it.
-pub(super) fn draw_strategy_row(
+pub(super) fn draw_exit_row(
     ui: &mut egui::Ui,
     account: &mut Account,
+    ticket: &mut Ticket,
     editor: &mut StrategyEditor,
 ) -> bool {
     let palette = theme::get(ui.ctx());
-    let mut changed = false;
-    ui.horizontal_wrapped(|ui| {
-        ui.label(egui::RichText::new("Strategy").color(palette.text_muted()))
-            .on_hover_text(
-                "a named exit ladder: the order rests with its parts already drawn on \
-                 the chart. <None> rests a bare order you bracket by hand",
-            );
-        let selected = account.selected_order_strategy().map_or_else(
-            || STRATEGY_NONE.to_owned(),
-            |strategy| strategy.name.clone(),
-        );
-        let mut choice = account.selected_strategy();
+    let current = account.exit_choice();
+    let mut choice = current;
+    let mut edit = false;
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Exit plan").color(palette.text_muted()))
+            .on_hover_text("the stop and target the next entry rests with");
         egui::ComboBox::from_id_salt("paper_order_strategy")
-            .width(140.0)
-            .selected_text(selected)
+            .width((ui.available_width() - 8.0).max(120.0))
+            .selected_text(account.exit_name())
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut choice, None, STRATEGY_NONE);
-                for (index, strategy) in account.order_strategies().iter().enumerate() {
-                    ui.selectable_value(&mut choice, Some(index), &strategy.name);
+                for (exit, name, hint) in account.exit_choices() {
+                    let weak = egui::RichText::new(hint).small().weak();
+                    let entry = egui::Button::selectable(current == exit, name).right_text(weak);
+                    if ui.add(entry).clicked() {
+                        choice = exit;
+                    }
                 }
+                ui.separator();
+                let link = egui::RichText::new("Edit plans…").color(palette.accent());
+                edit |= ui.selectable_label(false, link).clicked();
             });
-        if choice != account.selected_strategy() {
-            account.select_strategy(choice);
-            changed = true;
-        }
-        if ui
-            .small_button("Edit…")
-            .on_hover_text("build and change the named exit ladders")
-            .clicked()
-        {
-            editor.open_on(
-                account.selected_strategy(),
-                account.order_strategies().len(),
-            );
-        }
     });
-    // The selected ladder, said in words: a trader must be able to read
-    // what the next click will place without aiming it first.
-    if let Some(strategy) = account.selected_order_strategy() {
-        ui.label(egui::RichText::new(strategy.summary()).color(palette.text_support()));
-        // An armed ladder that cannot resolve draws nothing on the
-        // chart, and a trader holding the modifier over a silent chart
-        // has no way to know why. The reason belongs here, beside the
-        // thing that is armed, in the colour the rest of this surface
-        // uses for "this will not do what you think".
-        if let Err(error) = strategy.validate() {
-            ui.label(
-                egui::RichText::new(format!("not armed - {}", error.advice()))
-                    .color(palette.amber()),
-            );
-        }
+    if choice != current {
+        account.choose_exit(choice);
     }
-    // The editor itself is drawn from the app's own frame, not from
-    // here: it is a window, and a window that lives inside a dock tab
-    // disappears the moment the trader looks at another panel.
-    changed
+    if edit {
+        editor.open_on(
+            account.selected_strategy(),
+            account.order_strategies().len(),
+        );
+    }
+    match account.exit_choice() {
+        ExitChoice::Manual => manual_offsets(ui, ticket),
+        ExitChoice::None => {}
+        ExitChoice::Plan(_) => plan_card(ui, account, ticket.quantity_preview()),
+    }
+    // The editor is a window, drawn from the app's frame: inside a dock tab it
+    // would vanish when the trader looks at another panel.
+    choice != current
 }
 
-/// The strategy editor: the list on the left, the open one's rows on the
-/// right, and one line saying why it cannot be used when it cannot.
-///
-/// A window rather than a panel, because building a ladder is a job the
-/// trader finishes and closes - it is not part of reading the chart.
+/// The typed stop and target, left as typed.
+fn manual_offsets(ui: &mut egui::Ui, ticket: &mut Ticket) {
+    let palette = theme::get(ui.ctx());
+    ui.horizontal_wrapped(|ui| {
+        for (label, hover, text) in [
+            (
+                "Stop",
+                "points on the losing side of the entry; empty places no stop",
+                &mut ticket.stop_offset_text,
+            ),
+            (
+                "Target",
+                "points on the winning side of the entry; empty places no target",
+                &mut ticket.profit_offset_text,
+            ),
+        ] {
+            ui.label(egui::RichText::new(label).color(palette.text_muted()))
+                .on_hover_text(hover);
+            ui.add(egui::TextEdit::singleline(text).desired_width(52.0));
+        }
+        ui.label(
+            egui::RichText::new("pts")
+                .color(palette.text_faint())
+                .small(),
+        );
+    });
+}
+
+fn card(palette: &theme::Palette, stroke: egui::Color32) -> egui::Frame {
+    egui::Frame::NONE
+        .fill(palette.control())
+        .stroke(egui::Stroke::new(1.0_f32, stroke))
+        .corner_radius(egui::CornerRadius::same(5))
+        .inner_margin(egui::Margin::symmetric(10, 8))
+}
+
+fn problem_card(ui: &mut egui::Ui, problem: &str, fix: &str) {
+    let palette = theme::get(ui.ctx());
+    card(&palette, palette.text_primary()).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.label(egui::RichText::new(problem).strong());
+        ui.label(fix);
+    });
+}
+
+/// Each exit of the selected plan at the ticket's quantity, read-only.
+fn plan_card(ui: &mut egui::Ui, account: &Account, quantity: Option<Decimal>) {
+    let palette = theme::get(ui.ctx());
+    let Some(plan) = account.selected_order_strategy() else {
+        return;
+    };
+    let legs = match account.plan_preview(plan, quantity.unwrap_or(Decimal::ONE)) {
+        Ok(legs) => legs,
+        Err(error) => return problem_card(ui, &error.problem(), &error.fix()),
+    };
+    if account.points_tick().is_none() {
+        ui.label(egui::RichText::new(NO_TICK).color(palette.text_support()));
+        return;
+    }
+    card(&palette, palette.border()).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        let column = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0;
+        egui::Grid::new("paper_exit_card")
+            .min_col_width(column)
+            .show(ui, |ui| {
+                for leg in &legs {
+                    let who = leg.who(legs.len());
+                    ui.label(egui::RichText::new(who).color(palette.text_muted()));
+                    distance(ui, "Stop", "No stop", leg.stop);
+                    distance(ui, "Target", "No target", leg.target);
+                    ui.end_row();
+                }
+            });
+    });
+}
+
+fn distance(ui: &mut egui::Ui, word: &str, none: &str, points: Option<Decimal>) {
+    ui.horizontal(|ui| match points {
+        Some(points) => {
+            ui.label(word);
+            ui.label(egui::RichText::new(format!("{points} pts")).monospace());
+        }
+        None => {
+            ui.label(egui::RichText::new(none).weak());
+        }
+    });
+}
+
+/// One height for every boxed field of the editor.
+const FIELD_HEIGHT: f32 = 24.0;
+
+/// An editor row: a box and its border.
+const ROW_HEIGHT: f32 = FIELD_HEIGHT + 6.0;
+
+/// One editor line of a fixed height, everything in it centred on that line.
+fn line(ui: &mut egui::Ui, height: f32, inside: impl FnOnce(&mut egui::Ui)) {
+    let size = egui::vec2(ui.available_width(), height);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(size, layout, |ui| {
+        ui.set_min_height(height);
+        inside(ui);
+    });
+}
+
+/// One column of a [`line`]: a rectangle of the line's own height, so what
+/// one column holds never moves the next.
+fn cell<R>(
+    ui: &mut egui::Ui,
+    width: f32,
+    direction: egui::Direction,
+    inside: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let size = egui::vec2(width, ui.max_rect().height());
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let cross = if direction == BOX {
+        egui::Align::Min
+    } else {
+        egui::Align::Center
+    };
+    let layout = egui::Layout::from_main_dir_and_cross_align(direction, cross);
+    inside(&mut ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout)))
+}
+
+// A cell of words is centred on the line; a box starts at its top and fills it.
+const WORDS: egui::Direction = egui::Direction::LeftToRight;
+const BOX: egui::Direction = egui::Direction::TopDown;
+
+/// The columns' widths: "Exit n", the share, a distance.
+const LABEL: f32 = 44.0;
+const SHARE: f32 = 92.0;
+const WIDE: f32 = 98.0;
+
+/// The editor's box: one height and padding, its content centred.
+fn field<R>(ui: &mut egui::Ui, inside: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let palette = theme::get(ui.ctx());
+    card(&palette, palette.border())
+        .inner_margin(egui::Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.set_height(FIELD_HEIGHT);
+                // A text box is its text's height, so the row centres it.
+                ui.spacing_mut().interact_size.y = 0.0;
+                inside(ui)
+            })
+            .inner
+        })
+        .inner
+}
+
+/// The text box inside a [`field`].
+fn boxed(text: &mut String) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text)
+        .frame(egui::Frame::NONE)
+        .margin(egui::Margin::ZERO)
+}
+
+/// The editor window's width, in points.
+const EDITOR_WIDTH: f32 = 560.0;
+/// The plan list's width.
+const LIST_WIDTH: f32 = 130.0;
+
+/// The "Exit plans" window: the plan list at the left, the open plan's name
+/// and exits at the right, and what it does at `quantity` below them.
 ///
 /// Returns true when anything changed, so the app can persist it.
 pub(super) fn draw_strategy_editor(
     ctx: &egui::Context,
     account: &mut Account,
     editor: &mut StrategyEditor,
+    quantity: Option<Decimal>,
 ) -> bool {
-    let palette = theme::get(ctx);
     if !editor.open {
         return false;
     }
@@ -107,170 +249,237 @@ pub(super) fn draw_strategy_editor(
         account.selected_strategy(),
         account.order_strategies().len(),
     );
-    let mut changed = false;
     let mut open = true;
-    let id = egui::Id::unique("Exit strategies");
-    crate::popup::centred(egui::Window::new("Exit strategies"), id, ctx)
+    let mut done = false;
+    let id = egui::Id::unique("Exit plans");
+    crate::popup::centred(egui::Window::new("Exit plans"), id, ctx)
         .open(&mut open)
-        .resizable(true)
-        .default_width(crate::popup::window_width(ctx, 520.0))
+        .resizable(false)
+        .collapsible(false)
         .show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
+            ui.set_width(crate::popup::window_width(ctx, EDITOR_WIDTH));
+            let row = ui.horizontal_top(|ui| {
+                ui.vertical(|ui| plan_list(ui, account, editor));
+                ui.add_space(8.0);
                 ui.vertical(|ui| {
-                    ui.set_min_width(150.0);
-                    ui.label(caption(&palette, "STRATEGIES"));
-                    for index in 0..account.order_strategies().len() {
-                        let selected = editor.editing == Some(index);
-                        let name = account.order_strategies()[index].name.clone();
-                        if ui.selectable_label(selected, name).clicked() {
-                            editor.editing = Some(index);
-                        }
-                    }
-                    ui.add_space(4.0);
-                    if ui
-                        .small_button("+ New")
-                        .on_hover_text("start a ladder from one whole-position rung")
-                        .clicked()
-                    {
-                        let fresh = OrderStrategy::starter(account.order_strategies().len());
-                        account.add_order_strategy(fresh);
-                        editor.added(account.order_strategies().len());
-                    }
-                    if let Some(index) = editor.editing {
-                        let name = account.order_strategies()[index].name.clone();
-                        let asking = egui::Id::unique(("strategy_delete", index));
-                        if ui
-                            .small_button("Delete")
-                            .on_hover_text("remove this strategy")
-                            .clicked()
-                        {
-                            crate::widgets::ask_delete(ui, asking, &name);
-                        }
-                        if crate::widgets::asked_delete(ui, asking, &name) {
-                            // The account keeps the selection on the strategy
-                            // it named, not on the slot that shifts under it.
-                            account.remove_order_strategy(index);
-                            editor.removed(index, account.order_strategies().len());
-                        }
-                    }
-                });
-                ui.separator();
-                ui.vertical(|ui| {
-                    // Structural edits and typed ones alike: held until
-                    // the window closes, so one word is one save.
-                    editor.dirty |= draw_strategy_rows(ui, account, editor.editing);
+                    // Held until the window closes, so one word is one save.
+                    editor.dirty |= draw_strategy_rows(ui, account, editor.editing, quantity);
                 });
             });
+            let rows = row.response.rect;
+            let rule = ui.visuals().widgets.noninteractive.bg_stroke;
+            (ui.painter()).vline(rows.left() + LIST_WIDTH + 8.0, rows.y_range(), rule);
+            ui.separator();
+            done = editor_footer(ui, account, editor);
         });
-    if !open {
-        // Closing is the save point: whatever was typed is what the
-        // trader meant, and it reaches disk once.
-        changed |= editor.close();
-    }
-    changed
+    // Closing is the save point: what was typed reaches disk once.
+    (!open || done) && editor.close()
 }
 
-/// The open strategy's name and rungs; every change is a [`StrategyEdit`].
-fn draw_strategy_rows(ui: &mut egui::Ui, account: &mut Account, editing: Option<usize>) -> bool {
+fn plan_list(ui: &mut egui::Ui, account: &mut Account, editor: &mut StrategyEditor) {
+    let palette = theme::get(ui.ctx());
+    ui.set_width(LIST_WIDTH);
+    ui.set_min_height(300.0);
+    ui.spacing_mut().button_padding = egui::vec2(10.0, 5.0);
+    ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
+        for (index, plan) in account.order_strategies().iter().enumerate() {
+            let selected = editor.editing == Some(index);
+            if ui.selectable_label(selected, &plan.name).clicked() {
+                editor.editing = Some(index);
+            }
+        }
+        if link(ui, "+ New plan", palette.accent()) {
+            let fresh =
+                OrderStrategy::starter(account.order_strategies().len(), account.points_tick());
+            account.add_order_strategy(fresh);
+            editor.added(account.order_strategies().len());
+        }
+    });
+}
+
+fn link(ui: &mut egui::Ui, label: &str, ink: egui::Color32) -> bool {
+    ui.add(egui::Button::new(egui::RichText::new(label).color(ink)).frame(false))
+        .clicked()
+}
+
+/// "Delete plan" and "Done"; answers whether Done was pressed.
+fn editor_footer(ui: &mut egui::Ui, account: &mut Account, editor: &mut StrategyEditor) -> bool {
+    let palette = theme::get(ui.ctx());
+    let mut done = false;
+    let mut asking = None;
+    line(ui, ROW_HEIGHT, |ui| {
+        if let Some(index) = editor.editing {
+            let name = account.order_strategies()[index].name.clone();
+            let id = egui::Id::unique(("strategy_delete", index));
+            if link(ui, "Delete plan", palette.text_muted()) {
+                crate::widgets::ask_delete(ui, id, &name);
+            }
+            asking = Some((id, index, name));
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let ink = egui::RichText::new("Done")
+                .color(palette.chip_ink())
+                .strong();
+            let button = egui::Button::new(ink)
+                .fill(palette.accent())
+                .min_size(egui::vec2(90.0, 28.0));
+            done = ui.add(button).clicked();
+        });
+    });
+    if let Some((id, index, name)) = asking
+        && crate::widgets::asked_delete(ui, id, &name)
+    {
+        // The account keeps the selection on the plan it named, not on
+        // the slot that shifts under it.
+        account.remove_order_strategy(index);
+        editor.removed(index, account.order_strategies().len());
+    }
+    done
+}
+
+/// One boxed number with its unit. Keeps the typed text while the box has the
+/// focus and shows the stored value otherwise; returns the text when typed.
+fn number_box(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    stored: String,
+    unit: &str,
+    empty: &str,
+) -> Option<String> {
+    let held = ui.memory(|memory| memory.has_focus(id));
+    let mut text = held
+        .then(|| ui.data(|data| data.get_temp::<String>(id)))
+        .flatten()
+        .unwrap_or(stored);
+    let response = field(ui, |ui| {
+        let edit = boxed(&mut text)
+            .id(id)
+            .font(egui::TextStyle::Monospace)
+            .hint_text(empty)
+            .desired_width(if unit.is_empty() { 80.0 } else { 58.0 });
+        let response = ui.add(edit);
+        ui.label(egui::RichText::new(unit).small().weak());
+        response
+    });
+    let typed = response.changed().then(|| text.clone());
+    ui.data_mut(|data| data.insert_temp(id, text));
+    typed
+}
+
+/// The open plan's name, exits and outcome; every change is a [`StrategyEdit`].
+fn draw_strategy_rows(
+    ui: &mut egui::Ui,
+    account: &mut Account,
+    editing: Option<usize>,
+    quantity: Option<Decimal>,
+) -> bool {
     let palette = theme::get(ui.ctx());
     let Some(index) = editing else {
         ui.label(
-            egui::RichText::new("No strategy yet - New starts one.").color(palette.text_support()),
+            egui::RichText::new("No plan yet - New plan starts one.").color(palette.text_support()),
         );
         return false;
     };
-    let Some(strategy) = account.order_strategy_mut(index) else {
+    let tick = account.points_tick();
+    let symbol = account.symbol().to_owned();
+    let Some(plan) = account.order_strategy_mut(index) else {
         return false;
     };
     let mut edits = Vec::new();
-    ui.horizontal_wrapped(|ui| {
-        ui.label(egui::RichText::new("Name").color(palette.text_muted()));
-        let mut name = strategy.name.clone();
-        if ui
-            .add(egui::TextEdit::singleline(&mut name).desired_width(200.0))
-            .changed()
-        {
+    line(ui, ROW_HEIGHT, |ui| {
+        cell(ui, LABEL, WORDS, |ui| {
+            ui.label(egui::RichText::new("Name").color(palette.text_muted()));
+        });
+        let mut name = plan.name.clone();
+        let typed = cell(ui, ui.available_width(), BOX, |ui| {
+            field(ui, |ui| {
+                ui.add(boxed(&mut name).desired_width(f32::INFINITY))
+            })
+        });
+        if typed.changed() {
             edits.push(StrategyEdit::Rename(name));
         }
     });
-    ui.add_space(4.0);
-    egui::Grid::new("strategy_rungs")
-        .spacing([12.0, 6.0])
-        .show(ui, |ui| {
-            for label in ["Qty %", "Gain (ticks)", "Loss (ticks)", ""] {
-                ui.label(label);
+    ui.add_space(6.0);
+    line(ui, 14.0, |ui| {
+        for (label, width) in [
+            ("", LABEL),
+            ("Close", SHARE),
+            ("Stop", WIDE),
+            ("Target", WIDE),
+        ] {
+            cell(ui, width, WORDS, |ui| {
+                ui.label(egui::RichText::new(label).small().weak());
+            });
+        }
+    });
+    for (row, rung) in plan.rows.iter().enumerate() {
+        let id = |column: &str| egui::Id::unique(("exit_box", index, row, column));
+        line(ui, ROW_HEIGHT, |ui| {
+            cell(ui, LABEL, WORDS, |ui| ui.label(format!("Exit {}", row + 1)));
+            let share = rung.share_percent.normalize().to_string();
+            let typed = cell(ui, SHARE, BOX, |ui| {
+                number_box(ui, id("close"), share, "%", "")
+            });
+            if let Some(text) = typed {
+                edits.extend(StrategyEdit::share_typed(row, &text));
             }
-            ui.end_row();
-            for (row, rung) in strategy.rows.iter().enumerate() {
-                let mut share = rung.share_percent.to_f64().unwrap_or_default();
-                let drag = egui::DragValue::new(&mut share)
-                    .speed(1.0)
-                    .range(0.0..=100.0);
-                if ui.add(drag.suffix("%")).changed() {
-                    let percent = Decimal::from_f64_retain(share).unwrap_or_default();
-                    edits.push(StrategyEdit::SetShare { row, percent });
-                }
-                let (mut gain, mut loss) = (rung.gain_ticks, rung.loss_ticks);
-                if ticks_field(ui, &mut gain, "how far the target sits")
-                    | ticks_field(ui, &mut loss, "how far the stop sits")
-                {
-                    edits.push(StrategyEdit::SetTicks { row, gain, loss });
-                }
-                if ui
-                    .small_button("−")
-                    .on_hover_text("remove this row")
-                    .clicked()
-                {
-                    edits.push(StrategyEdit::RemoveRow(row));
-                }
-                ui.end_row();
+            for (column, empty, leg, shown) in [
+                ("stop", "No stop", Leg::Stop, rung.stop_text(tick)),
+                ("target", "No target", Leg::Target, rung.target_text(tick)),
+            ] {
+                let typed = cell(ui, WIDE, BOX, |ui| {
+                    number_box(ui, id(column), shown.unwrap_or_default(), "pts", empty)
+                });
+                edits.extend(typed.and_then(|text| StrategyEdit::leg_typed(row, leg, &text)));
+            }
+            if link(ui, "×", palette.text_muted()) {
+                edits.push(StrategyEdit::RemoveRow(row));
             }
         });
-    if strategy.rows.len() < MAX_ROWS
-        && ui
-            .small_button("+ Row")
-            .on_hover_text("split the exit one more time")
-            .clicked()
-    {
-        edits.push(StrategyEdit::AddRow);
     }
-    // A refused edit is one the widgets' own ranges already prevent.
-    let changed = edits.into_iter().fold(false, |changed, edit| {
-        strategy.apply(edit).is_ok() | changed
-    });
-    // The verdict, in one line, beside the fields that caused it.
-    match strategy.validate() {
-        Ok(()) => {
-            ui.label(
-                egui::RichText::new("ready - the shares add up").color(palette.text_support()),
-            );
-        }
-        Err(error) => {
-            ui.label(egui::RichText::new(error.advice()).color(palette.amber()));
-        }
+    if plan.rows.len() < MAX_ROWS && link(ui, "+ Add exit", palette.accent()) {
+        edits.push(StrategyEdit::AddRow(tick));
     }
+    // A refused edit is a share past 100 or a distance past the cap.
+    let changed = edits
+        .into_iter()
+        .fold(false, |changed, edit| plan.apply(edit).is_ok() | changed);
+    ui.add_space(12.0);
+    let plan = plan.clone();
+    outcome_card(ui, account, &plan, &symbol, quantity);
     changed
 }
 
-/// One optional tick distance, with a box that empties to "no leg here".
-fn ticks_field(ui: &mut egui::Ui, ticks: &mut Option<u32>, hover: &str) -> bool {
-    ui.horizontal(|ui| {
-        let mut on = ticks.is_some();
-        let toggled = ui.checkbox(&mut on, "").on_hover_text(hover).changed();
-        if toggled {
-            *ticks = on.then_some(NEW_RUNG_TICKS);
+/// What the plan does at the ticket's quantity, or what is wrong with it.
+fn outcome_card(
+    ui: &mut egui::Ui,
+    account: &Account,
+    plan: &OrderStrategy,
+    symbol: &str,
+    quantity: Option<Decimal>,
+) {
+    let palette = theme::get(ui.ctx());
+    let quantity = quantity.unwrap_or(Decimal::ONE);
+    let legs: Vec<ExitLeg> = match account.plan_preview(plan, quantity) {
+        Ok(legs) => legs,
+        Err(error) => return problem_card(ui, &error.problem(), &error.fix()),
+    };
+    card(&palette, palette.border()).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        let head = format!("With {} on {symbol}", contracts(quantity));
+        ui.label(egui::RichText::new(head).small().weak());
+        if account.points_tick().is_none() {
+            ui.label(NO_TICK);
+            return;
         }
-        let mut value = ticks.unwrap_or(0);
-        let drag = egui::DragValue::new(&mut value)
-            .speed(1.0)
-            .range(1..=MAX_RUNG_TICKS);
-        let typed = ui.add_enabled(ticks.is_some(), drag).changed() && ticks.is_some();
-        if typed {
-            *ticks = Some(value);
+        for (words, figure) in outcome_lines(&legs) {
+            ui.horizontal(|ui| {
+                ui.label(words);
+                ui.label(egui::RichText::new(figure).monospace().strong());
+            });
         }
-        toggled || typed
-    })
-    .inner
+    });
 }
 
 #[cfg(test)]
