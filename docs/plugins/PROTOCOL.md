@@ -172,7 +172,8 @@ however the plugin folds them. A plugin sends either `deal_count` or
 The plugin holds the venue's connection, so these are its job:
 
 - **Reconnect.** The host is not told where the chart ends and needs no resume:
-  it drops the overlap itself after the trader reconnects. When the plugin
+  it drops the overlap itself after the trader reconnects, and marks a hole older
+  than the new backfill (no field asks to refill it). When the plugin
   reconnects on its own, send `notice` `reconnecting`, then `connected`, never
   send a print twice, and send a `tape_gap` for what it could not recover.
   Recovered prints go in `tape_backfill` before the live ones when the live
@@ -183,14 +184,15 @@ The plugin holds the venue's connection, so these are its job:
 - **Older pages.** To keep trades that share a millisecond, remember the venue id
   of the oldest print of each backfill and page sent. When `before_ms` is the
   time of one, page from that id and set `by_trade_id`; else answer with prints
-  strictly older and leave it out.
+  strictly older and leave it out. Leave it out too when tabs left two ids for
+  one time.
 - **Opening size.** `backfill_count` is what the host asks for, not a limit: a
   venue may open on more.
 - **One candle request at a time.** Queue the next; do not answer it empty.
   Slices go newest first, each strictly older than the one before.
 - **A tab that joins later** is not announced. It gets the tape, book and
-  capabilities the host kept, but not the references: repeat `quote_reference`
-  (`day_open`, `tick_size`) at least every 10 s.
+  capabilities and `last` price the host kept, but not the day reference or
+  decimals: repeat `quote_reference` (`day_open`, `tick_size`) at least every
+  10 s.
 - **Settings.** The plugin inherits quantick's environment: a venue that takes a
-  book depth reads `QUANTICK_BOOK_DEPTH` (`subscribe_book.depth` is not sent),
-  and one that opens on a fixed number of trades reads `QUANTICK_BACKFILL`.
+  book depth reads `QUANTICK_BOOK_DEPTH` (`subscribe_book.depth` is not sent).

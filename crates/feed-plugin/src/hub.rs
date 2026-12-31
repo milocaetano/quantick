@@ -1127,7 +1127,9 @@ impl HubActor {
                         }
                     }
                 }
-                let day_start = timestamp_ms.div_euclid(UTC_DAY_MS) * UTC_DAY_MS;
+                let day_start = timestamp_ms
+                    .div_euclid(UTC_DAY_MS)
+                    .saturating_mul(UTC_DAY_MS);
                 let positive = |price: &Decimal| *price > Decimal::ZERO && timestamp_ms > 0;
                 let settled = || {
                     let until = day_start.saturating_add(UTC_DAY_MS);
