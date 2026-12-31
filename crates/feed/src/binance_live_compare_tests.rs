@@ -10,6 +10,7 @@
 //! the built-in feeds alone, to read what they cost without the plugin.
 
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
 use quantick_engine::Trade;
 use rust_decimal::Decimal;
@@ -19,6 +20,7 @@ use crate::FeedHandle;
 
 type PrintKey = (i64, Decimal, Decimal, bool);
 type Levels = Vec<(Decimal, Decimal)>;
+type Best = (Option<(Decimal, Decimal)>, Option<(Decimal, Decimal)>);
 /// Levels a side compared: the two snapshots are taken at different moments,
 /// so the far edge of each book differs by construction.
 const COMPARED_LEVELS: usize = 100;
@@ -31,8 +33,9 @@ struct Seen {
     /// Arrival minus the venue's stamp, live prints and book images.
     trade_delay_ms: Vec<i64>,
     book_delay_ms: Vec<i64>,
-    /// The whole book after each event, by venue time.
-    books: BTreeMap<i64, (Levels, Levels)>,
+    /// The book after each event, by venue time: its best levels, and a hash
+    /// of the compared ones, so the harness holds little of what it measures.
+    books: BTreeMap<i64, (Best, u64)>,
     held: (BTreeMap<Decimal, Decimal>, BTreeMap<Decimal, Decimal>),
     gaps: usize,
     notices: Vec<String>,
@@ -114,7 +117,14 @@ impl Seen {
             |(price, quantity): (&Decimal, &Decimal)| (price.normalize(), quantity.normalize());
         let bids: Levels = (self.held.0.iter().rev().take(COMPARED_LEVELS).map(top)).collect();
         let asks: Levels = (self.held.1.iter().take(COMPARED_LEVELS).map(top)).collect();
-        self.books.insert(time, (bids, asks));
+        self.books.insert(time, {
+            let mut hasher = DefaultHasher::new();
+            (&bids, &asks).hash(&mut hasher);
+            (
+                (bids.first().copied(), asks.first().copied()),
+                hasher.finish(),
+            )
+        });
     }
 }
 
@@ -185,11 +195,7 @@ fn report(coin: &str, old: Seen, new: Seen) {
         .iter()
         .filter(|&&time| old.books.get(time) != new.books.get(time))
         .count();
-    let best = |books: &BTreeMap<i64, (Levels, Levels)>, time| {
-        books
-            .get(&time)
-            .map(|(b, a)| (b.first().copied(), a.first().copied()))
-    };
+    let best = |books: &BTreeMap<i64, (Best, u64)>, time| books.get(&time).map(|(b, _)| *b);
     let differing_best = shared
         .iter()
         .filter(|&&&time| best(&old.books, time) != best(&new.books, time))
@@ -261,6 +267,11 @@ fn built_in_side(symbol: &str) -> FeedHandle {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "connects to the public Binance venue and needs the built plugin"]
 async fn binance_both_sides_at_once() {
+    // The host says here when a tab's channel was full.
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(std::io::stdout)
+        .try_init();
     let var = |name: &str| std::env::var(name).ok();
     let dir = var("BN_PLUGIN_DIR").expect("the folder of the built plugin");
     let seconds = var("BN_SECONDS")
