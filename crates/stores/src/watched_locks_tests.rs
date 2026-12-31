@@ -75,11 +75,13 @@ fn the_text_and_the_inputs_read_back_as_they_were() {
         (vec![], None, false),
     ];
     for (locks, today, marked) in cases {
-        file.save(&locks, today.as_ref()).expect("saves");
+        file.save(&locks, today.as_ref(), Default::default())
+            .expect("saves");
         let kept = Kept {
             locks,
             today,
             lost: false,
+            held: Default::default(),
         };
         assert_eq!(WatchedLocksFile::open(&path).1, kept);
         let text = std::fs::read_to_string(&path).expect("written");
@@ -238,7 +240,7 @@ fn a_list_lost_while_a_lock_counted_says_so() {
             let dir = ScratchDir::new("watched-locks-lost");
             let path = dir.join(FILE);
             let file = WatchedLocksFile::open(&path).0;
-            file.save(&locks, None).expect("saves");
+            file.save(&locks, None, Default::default()).expect("saves");
             lose(&path);
             let kept = WatchedLocksFile::open(&path).1;
             assert!(kept.locks.is_empty(), "{name}");
@@ -258,7 +260,9 @@ fn a_newer_file_is_neither_read_nor_written() {
     let problem = file.problem().expect("it is said");
     assert!(problem.contains("a newer quantick wrote it"), "{problem}");
     for locks in [vec![lock("a.js")], vec![]] {
-        let refused = file.save(&locks, None).expect_err("not over it");
+        let refused = file
+            .save(&locks, None, Default::default())
+            .expect_err("not over it");
         assert_eq!(refused.to_string(), problem);
     }
     let kept = std::fs::read_to_string(&path).expect("still there");
@@ -272,7 +276,8 @@ fn a_damaged_file_is_set_aside_and_said() {
     std::fs::write(&path, "version = 1\n[[locks]]\nscript = 3\n").expect("writes");
     let (file, locks) = WatchedLocksFile::open(&path);
     assert!(locks.locks.is_empty() && file.problem().is_some());
-    file.save(&[lock("a.js")], None).expect("its place is free");
+    file.save(&[lock("a.js")], None, Default::default())
+        .expect("its place is free");
     let aside = dir.join("watched-locks.toml.unreadable-1");
     assert!(aside.exists());
 }
@@ -287,7 +292,7 @@ fn a_list_from_before_names_reads_and_is_the_same_lock() {
         ..counting("a.js")
     };
     let file = WatchedLocksFile::open(&path).0;
-    file.save(std::slice::from_ref(&unnamed), None)
+    file.save(std::slice::from_ref(&unnamed), None, Default::default())
         .expect("saves");
     let text = std::fs::read_to_string(&path).expect("written");
     assert!(

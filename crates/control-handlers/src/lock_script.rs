@@ -98,9 +98,17 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for CountInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<CountResult, ControlError> {
-        let CountInput { row, counts } = input;
+        let CountInput { row, counts, hold } = input;
+        if hold && !counts {
+            return Err(invalid("hold goes with counts: true".to_owned()));
+        }
         let locks = host.lend().locks;
-        (locks.count(&row, counts, by_agent(cx))).map_err(refused)?;
+        let changed = if hold {
+            locks.hold(&row, by_agent(cx))
+        } else {
+            locks.count(&row, counts, by_agent(cx))
+        };
+        changed.map_err(refused)?;
         Ok(CountResult {
             waits_until_next_session: locks.counting().waits(&row),
             row,
@@ -259,6 +267,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
             counts: saved.counts,
             waits_until_next_session: locks.counting().waits(&saved.id),
             standing: standing(locks, &saved.id),
+            held: locks.held(&saved.id),
         }));
         let kept: Vec<&Answered> = locks.watch.after(0).collect();
         let sequence = |answer: Option<&&Answered>| {
@@ -393,6 +402,7 @@ fn watched(
         counts: lock.counts,
         waits_until_next_session: locks.counting().waits(&lock.id),
         standing: standing(locks, &lock.id),
+        held: locks.held(&lock.id),
     }
 }
 

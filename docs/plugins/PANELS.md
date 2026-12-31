@@ -27,7 +27,7 @@ Every other `.js` file of the folder is a script of the library, named
 ```js
 screen({
   reads: ["trade.lock.script.answers"],
-  drawer(view) {                      // {width, unit, memo, data}
+  drawer(view) {                      // {width, unit, asset, memo, data}
     return { height: 40, shapes: [["text", 0, 0, view.width, "Hello", "text"]] };
   },
   press(id, value, view) {            // a press, or a new value
@@ -41,7 +41,9 @@ screen({
 `data` holds each answer under its call's name, or `{error}`. A read is a call
 that changes nothing and names no account or server; it gets no input. quantick
 reads at most once a second and after a press, and calls `drawer` when what it
-would be told has changed. `unit` is the height of a line of text.
+would be told has changed. `unit` is the height of a line of text. `asset` is
+the chart in view's, as the locks name it (`WIN*` where a family is
+configured), or null.
 
 ## Shapes
 
@@ -71,7 +73,7 @@ the panel. Only the first 2000 shapes and the first 8 reads are taken.
 ## Marks at the price axis
 
 ```js
-marks(view) {                          // {dark, memo, data}
+marks(view) {                          // {dark, asset, memo, data}
   return [{ id: "floor", price: 100, on: { shapes: [["box", ["end", -16], -1, 14, 2, "bad", 0]] } }];
 }
 ```
@@ -118,7 +120,12 @@ taken:
 
 Only for scripts of this folder and the user's own, never another plugin's. A
 change that loosens a day already traded waits, as it does from anywhere else,
-and so does ending a row that counts (switched off or removed). A fault or an
+and so does ending a row that counts (switched off or removed).
+
+`.count` with `hold: true` (and `counts: true`) ties the row until the session
+date ends: only a stricter change counts before then, and nothing releases it.
+`.answers` says `held` on the row. A held row that was removed is in
+`counting_today` and not among `locks`. A fault or an
 endless loop stops this panel alone, until its files change.
 
 ## Writing the locks behind it

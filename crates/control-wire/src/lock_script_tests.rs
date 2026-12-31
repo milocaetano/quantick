@@ -19,6 +19,7 @@ fn an_answer_with_a_meter_passes_the_gateway_check() {
         counts: false,
         waits_until_next_session: false,
         standing: None,
+        held: false,
     };
     let sent = serde_json::to_value(watched).expect("serializes");
     assert_eq!(sent["meter"], json!(["0", "2.5"]));
