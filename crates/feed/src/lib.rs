@@ -69,6 +69,7 @@ use quantick_sources::timing::FeedLatency;
 
 pub use metatrader::forced_latency_split;
 pub use port::FeedPort;
+pub use quantick_feed_plugin::set_data_home as set_plugin_data_home;
 pub use replay::{ReplayLink, ReplayOptions, ReplayRequest};
 
 /// Default number of recent trades to backfill so the chart opens populated,

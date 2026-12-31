@@ -112,7 +112,10 @@ jobs:
           $missing = $linked | Sort-Object -Unique | Where-Object { $_ -cnotin $notices }
           if ($missing) { throw "no licence text for: $($missing | Out-String)" }
       - name: Package the zip
-        # The app looks for bridge/mt5 and tools/mt5 beside its executable.
+        # The app looks for bridge/mt5, tools/mt5 and the shipped plugins beside
+        # its executable. build.py names those plugins.
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
         shell: pwsh
         run: |
           $out = $env:PACKAGE
@@ -131,6 +134,8 @@ jobs:
           $phosphor = Split-Path ($packages | Where-Object { $_.name -eq "egui-phosphor" }).manifest_path
           Copy-Item "$egui/fonts/*.txt" "$out/licenses/egui-fonts/"
           Copy-Item "$phosphor/LICENSE-*" "$out/licenses/egui-phosphor/"
+          python tools/release/build.py --package $out --about "$env:RUNNER_TEMP/about.toml"
+          if ($LASTEXITCODE -ne 0) { throw "a shipped plugin did not pack" }
           Compress-Archive -Path $out -DestinationPath "dist/$out.zip"
       - name: Build the installer
         shell: pwsh
@@ -159,17 +164,21 @@ jobs:
             "licenses\egui-phosphor\LICENSE-APACHE", "licenses\egui-phosphor\LICENSE-MIT"
           )
           $expected += Get-ChildItem bridge/mt5/*.py | ForEach-Object { "bridge\mt5\$($_.Name)" }
+          $plugins = @(python tools/release/build.py --list) -replace "/", "\"
+          $expected += $plugins
           $different = Compare-Object $expected @(Get-ChildItem $root -Recurse -File -Name)
           if ($different) { throw "the zip does not hold the expected files (=> extra, <= missing): $($different | Out-String)" }
           if (Get-ChildItem $root -Recurse -File -Filter *.pdb) { throw "the zip holds symbol files" }
 
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
-          foreach ($exe in "quantick-app.exe", "quantick-mcp.exe") {
+          $programs = @($plugins -like "*.exe")
+          foreach ($exe in @("quantick-app.exe", "quantick-mcp.exe") + $programs) {
             $imports = & $dumpbin /nologo /dependents "$root/$exe"
             if (-not ($imports -match "^\s*kernel32\.dll")) { throw "dumpbin listed no imports for $exe" }
             $runtime = $imports -match "^\s*(vcruntime|msvcp)"
             if ($runtime) { throw "$exe needs the VC++ runtime: $runtime" }
+            if ($programs -contains $exe) { continue }
             # A backtrace finds the symbols by the file name the executable records.
             $pdb = $exe.Replace("-", "_").Replace(".exe", ".pdb")
             $headers = & $dumpbin /nologo /headers "$root/$exe"
@@ -296,6 +305,8 @@ jobs:
           phosphor=$(jq -er '.packages[] | select(.name == "egui-phosphor").manifest_path' "$RUNNER_TEMP/metadata.json")
           cp "$(dirname "$egui")"/fonts/*.txt "$out/licenses/egui-fonts/"
           cp "$(dirname "$phosphor")"/LICENSE-* "$out/licenses/egui-phosphor/"
+          python3 tools/release/build.py --package "$out" --about "$RUNNER_TEMP/about.toml" \
+            --target x86_64-unknown-linux-gnu
           tar --owner=0 --group=0 -czf "dist/$out.tar.gz" "$out"
           cd dist
           sha256sum "$out.tar.gz" > "$out.tar.gz.sha256"
@@ -306,7 +317,7 @@ jobs:
           tar -xzf "dist/$PACKAGE.tar.gz" -C unpacked
           root="unpacked/$PACKAGE"
           export LC_ALL=C
-          sort > "$RUNNER_TEMP/expected" <<'FILES'
+          cat > "$RUNNER_TEMP/expected" <<'FILES'
           LICENSE
           README-linux.txt
           README.md
@@ -326,11 +337,15 @@ jobs:
           quantick-mcp
           quantick.example.toml
           FILES
+          plugins=$(python3 tools/release/build.py --list)
+          echo "$plugins" >> "$RUNNER_TEMP/expected"
+          sort -o "$RUNNER_TEMP/expected" "$RUNNER_TEMP/expected"
           find "$root" ! -type d -printf '%P\n' | sort > "$RUNNER_TEMP/found"
           diff "$RUNNER_TEMP/expected" "$RUNNER_TEMP/found" \
             || { echo "::error::the archive does not hold the expected files (> extra, < missing)"; exit 1; }
 
-          for exe in quantick-app quantick-mcp; do
+          programs=$(grep -vE '(plugin\.toml|THIRD-PARTY-NOTICES)$' <<< "$plugins")
+          for exe in quantick-app quantick-mcp $programs; do
             libraries=$(ldd "$root/$exe")
             echo "$exe links:"
             echo "$libraries"

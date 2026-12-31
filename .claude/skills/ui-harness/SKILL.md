@@ -34,6 +34,7 @@ Extend an existing hook with a defaulting struct field (`DrawingsDemo`, `FrvpDem
 1. **Own target dir with free space**: `CARGO_TARGET_DIR=D:\quantick-agent-target`, to avoid locking the user's exe.
    First check `Get-PSDrive -PSProvider FileSystem` for space; ENOSPC resembles a compile error.
 2. **Fresh exe, proven**: run `cargo build -p quantick-ui-egui --features harness` before capture; compare `LastWriteTime` to the last edit.
+   For the shipped plugins beside it: `python tools/release/build.py --debug --features harness`.
    Tests do not rebuild it.
 3. **Launch with PowerShell `Start-Process`**, `QUANTICK_DATA_DIR` at a scratch folder (else it writes the trader's `Documents/Quantick`), hooks set, `RUST_LOG=quantick=info`, stderr logged.
    Bash background jobs produce white captures.

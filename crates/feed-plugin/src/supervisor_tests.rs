@@ -51,7 +51,13 @@ fn an_installed_plugin_gets_a_data_folder_outside_its_own() {
     let shelf = std::path::Path::new("shelf");
     let installed = shelf.join("plugins").join("some-folder");
     let elsewhere = shelf.join("staging").join("example");
-    let found = super::data_folder_path("example", &installed);
+    let found = super::data_folder_path("example", &installed, None);
     assert_eq!(found, Some(shelf.join("plugin-data").join("example")));
-    assert_eq!(super::data_folder_path("example", &elsewhere), None);
+    assert_eq!(
+        super::data_folder_path("example", &elsewhere, Some(shelf)),
+        None
+    );
+    let shipped = std::path::Path::new("app").join("plugins").join("example");
+    let found = super::data_folder_path("example", &shipped, Some(shelf));
+    assert_eq!(found, Some(shelf.join("plugin-data").join("example")));
 }
