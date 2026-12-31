@@ -39,6 +39,9 @@ pub const EVENT_CAPACITY: usize = 4_096;
 /// How often the session sends `ping`. The caller sees each `pong`.
 pub const PING_INTERVAL: Duration = Duration::from_secs(2);
 
+/// Silence that ends a session, of orders or of market data.
+pub const SILENCE_LIMIT_MS: i64 = 30_000;
+
 /// How long an ending plugin is still heard: longer than [`end`] waits before it
 /// kills the plugin.
 const LAST_WORDS_TIMEOUT: Duration = Duration::from_secs(4);
@@ -409,7 +412,7 @@ fn event_of(line: &[u8]) -> SessionEvent {
 
 /// The `type` a refused line names. Only a word that could be one: a plugin may
 /// have put anything there, an account too.
-fn kind_of(line: &[u8]) -> Option<String> {
+pub(crate) fn kind_of(line: &[u8]) -> Option<String> {
     #[derive(serde::Deserialize)]
     struct Named {
         r#type: String,

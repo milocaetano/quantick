@@ -17,17 +17,20 @@
 //! - A late subscriber to a symbol already streaming hears the tape delivered so far
 //!   ([`crate::tape_cache`]).
 //! - A subscriber too slow for its prints is told the gap ([`crate::tape_out`]).
+//! - A line it cannot read is dropped, not the session: what it may have cost
+//!   is marked ([`crate::unread`], `lost`).
+//! - A plugin pinged and not heard for [`SILENCE_LIMIT_MS`] is ended.
 //! - Clean plugin shutdown when the last active subscriber drops.
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use quantick_engine::{Bar, DealSample, Side, Trade};
 use quantick_orderbook::{
-    BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent, DepthStatus,
+    BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent, DepthResyncReason, DepthStatus,
 };
 use quantick_sources::config::FeedCapabilities;
 use quantick_sources::day_reference::{DayReference, UTC_DAY_MS};
@@ -43,11 +46,16 @@ use tracing::{debug, warn};
 
 use crate::PluginError;
 use crate::deal_tally::DealTally;
+use crate::exec_session::PING_INTERVAL;
 use crate::supervisor::{
     PluginHello, SessionReader, SessionTransport, SessionWriter, SupervisedProcess,
 };
 use crate::tape_cache::TapeCache;
 use crate::tape_out::TapeOut;
+use crate::unread::{Health, Unread};
+use crate::{MAX_LINE_BYTES, parse_plugin_line};
+
+mod lost;
 
 /// Transport or operator notice emitted by a plugin session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -313,6 +321,15 @@ struct HubActor {
     pending_load_older: BTreeMap<u64, (u64, i64)>,
     next_request_id: u64,
     ever_had_subscriber: bool,
+    health: Health,
+    /// The newest print of each symbol handed to its tabs.
+    newest_print_ms: BTreeMap<String, i64>,
+    /// Symbols that lost a line, and the last print before it.
+    owed_gaps: BTreeMap<String, i64>,
+    /// How often each symbol's book was asked for again, until a whole one.
+    book_asks: BTreeMap<String, u8>,
+    /// The causes of dropped lines already told, by kind.
+    causes_told: BTreeSet<(bool, String)>,
 }
 
 impl PluginSessionHub {
@@ -369,6 +386,11 @@ impl PluginSessionHub {
             pending_load_older: BTreeMap::new(),
             next_request_id: 1,
             ever_had_subscriber: false,
+            health: Health::default(),
+            newest_print_ms: BTreeMap::new(),
+            owed_gaps: BTreeMap::new(),
+            book_asks: BTreeMap::new(),
+            causes_told: BTreeSet::new(),
         };
 
         tokio::spawn(actor.run(control_rx));
@@ -456,14 +478,20 @@ impl HubActor {
     async fn run(mut self, mut control_rx: mpsc::Receiver<HubControl>) {
         let mut catch_up = tokio::time::interval(Duration::from_millis(100));
         catch_up.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // The first one an interval from now: a session just opened is not asked.
+        let first = tokio::time::Instant::now() + PING_INTERVAL;
+        let mut pings = tokio::time::interval_at(first, PING_INTERVAL);
+        pings.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
-            tokio::select! {
+            let ends = tokio::select! {
                 _ = catch_up.tick() => {
                     self.retry_book_images();
                     for sub in self.subscribers.values_mut() {
                         sub.tape.mark_gap();
                     }
+                    None
                 }
+                _ = pings.tick() => self.ping().await,
                 control = control_rx.recv() => {
                     match control {
                         Some(msg) => {
@@ -476,24 +504,67 @@ impl HubActor {
                             break;
                         }
                     }
+                    None
                 }
-                incoming = self.reader.recv() => {
+                incoming = self.reader.recv_line() => {
                     match incoming {
-                        Ok(Some(msg)) => {
-                            self.handle_plugin_msg(msg);
-                        }
+                        Ok(Some(line)) => self.handle_line(&line).await,
                         Ok(None) => {
                             debug!(plugin_id = %self.plugin_id, "plugin transport reached EOF");
-                            self.handle_disconnect("plugin connection closed");
-                            break;
+                            Some("plugin connection closed".to_owned())
+                        }
+                        // The reader skips the rest of it, so the session goes on.
+                        Err(PluginError::FrameTooLarge { .. }) => {
+                            let bytes = format!("over {MAX_LINE_BYTES}");
+                            self.drop_line(Unread::ANY, bytes).await
                         }
                         Err(err) => {
                             warn!(plugin_id = %self.plugin_id, error = %err, "plugin transport error");
-                            self.handle_disconnect(&err.to_string());
-                            break;
+                            Some(err.to_string())
                         }
                     }
                 }
+            };
+            if let Some(reason) = ends {
+                let dropped = self.health.dropped;
+                warn!(plugin_id = %self.plugin_id, reason, dropped, "plugin session ended");
+                self.handle_disconnect(&reason);
+                break;
+            }
+        }
+    }
+
+    /// Ask the plugin for a `pong`, unless it has been quiet too long or has
+    /// stopped reading.
+    async fn ping(&mut self) -> Option<String> {
+        if let Some(reason) = self.health.pinged() {
+            return Some(reason);
+        }
+        let seq = self.allocate_request_id();
+        let msg = HostToPluginMsg::Ping { seq };
+        // A failed write is left to the reader, which sees the connection end.
+        match tokio::time::timeout(PING_INTERVAL, self.writer.send(&msg)).await {
+            Ok(_) => None,
+            Err(_) => Some("it stopped reading what quantick sends".to_owned()),
+        }
+    }
+
+    async fn handle_line(&mut self, line: &[u8]) -> Option<String> {
+        if line.trim_ascii().is_empty() {
+            return None;
+        }
+        let parsed = std::str::from_utf8(line)
+            .ok()
+            .and_then(|text| parse_plugin_line(text).ok());
+        match parsed {
+            Some(msg) => {
+                self.health.read();
+                self.handle_plugin_msg(msg);
+                None
+            }
+            None => {
+                let bytes = line.trim_ascii_end().len().to_string();
+                self.drop_line(Unread::of(line), bytes).await
             }
         }
     }
@@ -756,6 +827,7 @@ impl HubActor {
         match msg {
             PluginToHostMsg::Trade { symbol, trade } => {
                 let (reading, mut converted) = self.convert_prints(&symbol, &[trade]);
+                self.tell_owed_gap(&symbol, &converted);
                 self.tape_cache.live(&symbol, &converted);
                 if let Some(trade) = converted.pop() {
                     self.answer_venue_last(&symbol);
@@ -767,6 +839,7 @@ impl HubActor {
                     return;
                 }
                 let (reading, converted) = self.convert_prints(&symbol, &trades);
+                self.tell_owed_gap(&symbol, &converted);
                 self.tape_cache.live(&symbol, &converted);
                 self.answer_venue_last(&symbol);
                 self.deliver_prints(&symbol, reading, || FeedEvent::LiveBatch(converted.clone()));
@@ -778,6 +851,7 @@ impl HubActor {
                     return;
                 }
                 let (reading, converted) = self.convert_prints(&symbol, &trades);
+                self.tell_owed_gap(&symbol, &converted);
                 self.tape_cache.backfilled(&symbol, &converted);
                 self.deliver_prints(&symbol, reading, || {
                     FeedEvent::Backfilled(converted.clone())
@@ -788,16 +862,7 @@ impl HubActor {
                 from_ms,
                 to_ms,
             } => {
-                let gap = FeedGap { from_ms, to_ms };
-                self.tape_cache.gap(&symbol, gap);
-                let continuity = FeedContinuity::unrecorded(gap);
-                for sub in self
-                    .subscribers
-                    .values_mut()
-                    .filter(|sub| sub.symbol == symbol)
-                {
-                    sub.tape.send(&symbol, FeedEvent::Continuity(continuity));
-                }
+                self.tell_gap(&symbol, FeedGap { from_ms, to_ms });
             }
             PluginToHostMsg::BookSnapshot {
                 symbol,
@@ -806,6 +871,7 @@ impl HubActor {
                 bids,
                 asks,
             } => {
+                self.book_asks.remove(&symbol);
                 let update_id = self.next_book_sequence(&symbol, sequence);
                 let bid_levels = convert_book_levels(&bids);
                 let ask_levels = convert_book_levels(&asks);
@@ -1028,7 +1094,8 @@ impl HubActor {
             }
             PluginToHostMsg::Pong { seq } => {
                 for awaited in self.ended_tapes.values_mut() {
-                    awaited.take_if(|awaited| *awaited == seq);
+                    // A later `pong` answers it too: they come in order.
+                    awaited.take_if(|awaited| *awaited <= seq);
                 }
             }
             PluginToHostMsg::Hello { .. } | PluginToHostMsg::SymbolsList { .. } => {}
@@ -1074,6 +1141,8 @@ impl HubActor {
                 self.tape_refcounts.remove(symbol);
                 self.ended_tapes.insert(symbol.to_string(), None);
                 self.tape_cache.forget(symbol);
+                self.newest_print_ms.remove(symbol);
+                self.owed_gaps.remove(symbol);
                 let _ = self
                     .writer
                     .send(&HostToPluginMsg::UnsubscribeTape {
@@ -1090,6 +1159,7 @@ impl HubActor {
             if *count == 0 {
                 self.book_refcounts.remove(symbol);
                 self.cached_books.remove(symbol);
+                self.book_asks.remove(symbol);
                 let _ = self
                     .writer
                     .send(&HostToPluginMsg::UnsubscribeBook {
@@ -1109,19 +1179,11 @@ impl HubActor {
     }
 
     fn handle_disconnect(&mut self, reason: &str) {
-        for (_req_id, (sub_id, interval_ms)) in std::mem::take(&mut self.pending_ohlcv) {
-            if let Some(sub) = self.subscribers.get(&sub_id) {
-                sub.tape.pass(FeedEvent::OhlcvHistory {
-                    interval_ms,
-                    bars: Vec::new(),
-                    slice: OhlcvSlice::Last { complete: false },
-                });
-            }
-        }
-        for (_req_id, (sub_id, _)) in std::mem::take(&mut self.pending_load_older) {
-            if let Some(sub) = self.subscribers.get(&sub_id) {
-                sub.tape.pass(FeedEvent::HistoryPrepended(Vec::new()));
-            }
+        self.end_candles(None, None);
+        self.end_older_pages(None, None);
+        // No print will follow to give a gap owed its far side.
+        for symbol in std::mem::take(&mut self.owed_gaps).into_keys() {
+            self.tell_unbounded_loss(&symbol);
         }
         let notice = PluginNotice::Reconnecting {
             headline: format!("Plugin '{}' disconnected: {reason}", self.plugin_id),
