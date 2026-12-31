@@ -6,6 +6,7 @@ use quantick_feed_plugin::{
     HostToPluginMsg, PluginCapabilitiesWire, PluginNoticeLevel, PluginSessionHub, PluginToHostMsg,
     PluginTradeSide, PluginTradeWire, connect_accepted_stream, generate_secret_hex,
 };
+use quantick_sources::plugin::PluginFeed;
 use rust_decimal::Decimal;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -200,6 +201,27 @@ fn configure_installed_plugins_and_start_by_id() {
         "single_connection": true, "default_symbols": ["WINFUT"],
     }))
     .expect("the test manifest parses");
+
+    // A listed feed answers to its own id, served by the plugin that lists it.
+    let pair = PluginManifest {
+        id: "pair".to_owned(),
+        feeds: ["pair", "binance-futures"]
+            .map(|id| PluginFeed {
+                id: id.to_owned(),
+                name: id.to_owned(),
+                ..PluginFeed::default()
+            })
+            .to_vec(),
+        ..manifest.clone()
+    };
+    configure_installed_plugins([(pair, PathBuf::from("."))]);
+    for id in ["pair", "binance-futures"] {
+        let found = installed(id).map(|(one, _)| one.id);
+        assert_eq!(found.as_deref(), Some("pair"), "{id}");
+    }
+    let mut listed = start("binance-futures");
+    let notice = listed.notices.try_recv().expect("working notice");
+    assert!(matches!(notice, FeedNotice::Working { .. }), "{notice:?}");
 
     // One plugin under a built-in provider's id: the installed one starts.
     let shadow = PluginManifest {

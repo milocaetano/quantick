@@ -22,17 +22,15 @@ fn campaign_sizes_respect_the_transports_live_receive_loop() {
 /// Only USD-M holds its symbols to a grammar; the rest take any name.
 #[test]
 fn only_futures_symbols_must_carry_the_canonical_perpetual_suffix() {
-    use super::refused_symbol_grammar;
-    assert_eq!(refused_symbol_grammar("binance-futures", "BTCUSDT.p"), None);
+    let refused = |id: &str, symbol| provider_manifest(id).refused_symbol(id, symbol);
+    assert_eq!(refused("binance-futures", "BTCUSDT.p"), None);
     for symbol in ["BTCUSDT", "btcusdt.p", "BTCUSDT.P"] {
-        let refused = refused_symbol_grammar("binance-futures", symbol);
-        assert_eq!(refused, Some("canonical USD-M symbols such as BTCUSDT.p"));
+        assert_eq!(
+            refused("binance-futures", symbol).as_deref(),
+            Some("symbols of upper-case letters and digits ending in '.p'")
+        );
         for other in ["binance", "hyperliquid", "metatrader"] {
-            assert_eq!(
-                refused_symbol_grammar(other, symbol),
-                None,
-                "{other} {symbol}"
-            );
+            assert_eq!(refused(other, symbol), None, "{other} {symbol}");
         }
     }
 }

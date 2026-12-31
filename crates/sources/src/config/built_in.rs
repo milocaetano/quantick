@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use quantick_plugin_protocol::{
     PLUGIN_MANIFEST_SCHEMA_V1, PLUGIN_RECOVERY_HINT, PluginCapabilitiesWire, PluginCapabilityKind,
-    PluginManifest,
+    PluginFeed, PluginManifest,
 };
 
 use crate::history_reach::CAMPAIGN_PAGE_PRINTS;
@@ -67,6 +67,18 @@ fn crypto(id: &str, name: &str, chip: char) -> PluginManifest {
     }
 }
 
+/// USD-M perpetuals share their names with Spot, so theirs carry the suffix.
+fn crypto_perpetuals(id: &str, name: &str, chip: char) -> PluginManifest {
+    let mut facts = crypto(id, name, chip);
+    facts.feeds = vec![PluginFeed {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        symbol_suffix: Some(crate::perpetual::SUFFIX.to_owned()),
+        ..PluginFeed::default()
+    }];
+    facts
+}
+
 /// `recentTrades` is a short recovery window, not a pageable history: older
 /// trades are withheld, never made up out of the candles, which the venue does
 /// keep for months.
@@ -107,7 +119,7 @@ fn metatrader() -> PluginManifest {
 static BUILT_IN: LazyLock<[PluginManifest; 4]> = LazyLock::new(|| {
     [
         crypto("binance", "Binance", 'B'),
-        crypto("binance-futures", "Binance Futures", 'B'),
+        crypto_perpetuals("binance-futures", "Binance Futures", 'B'),
         hyperliquid(),
         metatrader(),
     ]

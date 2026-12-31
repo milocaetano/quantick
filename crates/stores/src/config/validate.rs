@@ -1,6 +1,6 @@
 //! Whole-config validation: ids, defaults, symbols, sections and the MetaTrader port map.
 
-use quantick_sources::config::{PLUGIN_PROVIDER, refused_symbol_grammar};
+use quantick_sources::config::PLUGIN_PROVIDER;
 use quantick_sources::plugin::validate_plugin_id;
 
 use super::{AppConfig, key_matches};
@@ -101,9 +101,9 @@ impl AppConfig {
             }
             // Symbols match the venue's names exactly, so padding is a silent mismatch.
             for symbol in &feed.symbols {
-                if let Some(grammar) = refused_symbol_grammar(&feed.provider, symbol) {
+                if let Some(takes) = feed.manifest().refused_symbol(&feed.provider, symbol) {
                     return Err(StoreError::invalid(format!(
-                        "feed '{}' requires {grammar}",
+                        "feed '{}' requires {takes}",
                         feed.id
                     )));
                 }

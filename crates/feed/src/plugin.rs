@@ -74,22 +74,25 @@ pub fn configure_installed_plugins(plugins: impl IntoIterator<Item = (PluginMani
     }
 }
 
-/// The manifest and folder of plugin `id`, when it is installed and enabled.
+/// The manifest and folder of the installed, enabled plugin that answers for
+/// provider `id`: the plugin of that id, else the first listing such a feed.
 pub(crate) fn installed(id: &str) -> Option<(PluginManifest, PathBuf)> {
     let guard = installed_plugins()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard.get(id).cloned()
+    let listed = || guard.values().find(|(manifest, _)| manifest.answers(id));
+    guard.get(id).or_else(listed).cloned()
 }
 
 /// Spawn a live [`FeedHandle`] for `symbol` backed by the installed plugin
 /// `manifest` in `install_dir`.
 ///
-/// Multiple calls with the same `plugin_id` reuse a single running
+/// The provider asked for may be one of its feeds, so the hub is keyed by
+/// `manifest.id`. Multiple calls for one plugin reuse a single running
 /// [`PluginSessionHub`] (and single child process) until the last tab closes.
 #[must_use]
 pub fn spawn(
-    plugin_id: &str,
+    _provider: &str,
     symbol: &str,
     manifest: &PluginManifest,
     install_dir: &Path,
@@ -106,7 +109,7 @@ pub fn spawn(
         manifest.name
     )));
 
-    let slot = hub_slot_for(plugin_id);
+    let slot = hub_slot_for(&manifest.id);
     let manifest_owned = manifest.clone();
     let install_dir_owned = install_dir.to_path_buf();
     let symbol_owned = symbol.to_string();

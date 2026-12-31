@@ -462,7 +462,7 @@ fn futures_is_selectable_without_changing_spot_startup_and_refuses_bad_aliases()
         assert!(
             error
                 .to_string()
-                .contains("requires canonical USD-M symbols"),
+                .contains("requires symbols of upper-case letters and digits ending in '.p'"),
             "{error}"
         );
     }

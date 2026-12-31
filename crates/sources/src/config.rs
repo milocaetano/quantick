@@ -36,15 +36,6 @@ pub const CONFIG_PROVIDERS: [&str; 5] = [
     PLUGIN_PROVIDER,
 ];
 
-/// What a config refusal asks for when `provider` would not take `symbol`.
-/// One provider has a grammar of its own: Binance's USD-M perpetuals carry the
-/// `.p` display suffix (`BTCUSDT.p`).
-#[must_use]
-pub fn refused_symbol_grammar(provider: &str, symbol: &str) -> Option<&'static str> {
-    (provider == "binance-futures" && !crate::perpetual::is_canonical(symbol))
-        .then_some("canonical USD-M symbols such as BTCUSDT.p")
-}
-
 /// What the provider `id` can do before a session says otherwise.
 ///
 /// The UI asks the capability, never the provider name: a feature gate
