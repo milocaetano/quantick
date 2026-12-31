@@ -110,7 +110,7 @@ fn sums_base_runs_and_emits_one_visual_transition() {
         run(BookSide::Ask, "101", "6", 100, None),
     ];
     let grouping = EffectiveGrouping::resolve(DisplayGrouping::Multiple(2), Decimal::ONE, dec("5"));
-    let grouped = sweep_grouped_runs(&runs, [&coverage(100, None)], grouping, window());
+    let grouped = sweep_grouped_runs(runs, [&coverage(100, None)], grouping, window());
 
     assert_eq!(
         grouped.runs,
@@ -159,7 +159,7 @@ fn a_new_peak_under_an_unchanged_sum_splits_the_run_without_a_transition() {
         run(BookSide::Ask, "101", "5", 500, None),
     ];
     let grouping = EffectiveGrouping::resolve(DisplayGrouping::Multiple(2), Decimal::ONE, dec("5"));
-    let grouped = sweep_grouped_runs(&runs, [&coverage(100, None)], grouping, window());
+    let grouped = sweep_grouped_runs(runs, [&coverage(100, None)], grouping, window());
 
     let shape: Vec<_> = grouped
         .runs
@@ -184,7 +184,7 @@ fn partially_visible_range_keeps_offscreen_base_quantity() {
     ];
     let grouping = EffectiveGrouping::resolve(DisplayGrouping::Multiple(2), Decimal::ONE, dec("1"));
     let grouped = sweep_grouped_runs(
-        &runs,
+        runs,
         [&coverage(100, None)],
         grouping,
         GroupingWindow {
@@ -248,7 +248,7 @@ fn a_range_reports_only_the_reduction_it_observed() {
         run(BookSide::Bid, "100", "4", 500, None),
     ];
     let grouping = EffectiveGrouping::resolve(DisplayGrouping::Multiple(2), Decimal::ONE, dec("5"));
-    let grouped = sweep_grouped_runs(&runs, [&coverage(100, None)], grouping, window());
+    let grouped = sweep_grouped_runs(runs, [&coverage(100, None)], grouping, window());
     assert_eq!(
         grouped.transitions,
         [LiquidityTransition {
@@ -297,7 +297,7 @@ fn a_clipped_range_is_dated_by_its_last_change() {
         let grouping =
             EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), Decimal::ONE, dec("5"));
         let mut dated: Vec<(Decimal, i64, i64)> =
-            sweep_grouped_runs(&runs, [&coverage(100, None)], grouping, clipping)
+            sweep_grouped_runs(runs, [&coverage(100, None)], grouping, clipping)
                 .runs
                 .iter()
                 .map(|run| (run.price_bucket, run.start_ms, run.since_ms))

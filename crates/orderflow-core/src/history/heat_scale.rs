@@ -230,9 +230,9 @@ impl HeatScale {
 /// each run's, or with `once_per_level` each price and size once. Read
 /// twice, first for those prices, so the sample is allocated once: it is
 /// measured on the book's own path.
-fn near_touch<'a, I>(once_per_level: bool, read: impl Fn() -> I) -> Vec<Decimal>
+fn near_touch<I>(once_per_level: bool, read: impl Fn() -> I) -> Vec<Decimal>
 where
-    I: Iterator<Item = &'a LiquidityRun>,
+    I: Iterator<Item = LiquidityRun>,
 {
     let resting = || read().filter(|run| run.quantity > Decimal::ZERO);
     let mut prices: [BTreeSet<Decimal>; 2] = Default::default();
