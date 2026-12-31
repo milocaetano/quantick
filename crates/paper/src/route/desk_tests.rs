@@ -947,6 +947,8 @@ fn a_broker_route_counts_ticks_in_the_instrument_tick() {
             share_percent: Decimal::ONE_HUNDRED,
             gain_ticks: Some(10),
             loss_ticks: Some(10),
+            gain_points: None,
+            loss_points: None,
         }],
     };
     let (_desk, mut tabs, _script) = armed(TradeMode::Real);

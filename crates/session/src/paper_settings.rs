@@ -21,7 +21,7 @@ use std::path::Path;
 use quantick_paper::PaperAccount;
 use quantick_paper::account::ExitChoice;
 use quantick_paper::desk::CmdTradingSettings;
-use quantick_paper::order_strategies::OrderStrategy;
+use quantick_paper::order_strategies::{OrderStrategy, distinct_names};
 use quantick_paper::pnl::PnlSettings;
 use quantick_paper::report::session_edit::JournalScope;
 use quantick_paper::risk_sizing::{
@@ -33,6 +33,7 @@ use quantick_paper::trading_lock::MarkDisplay;
 use rust_decimal::Decimal;
 
 use super::TabPaper;
+use crate::exit_plan_store;
 
 /// One change the ticket, the dock or a capability made to a setting that
 /// every tab shares.
@@ -80,6 +81,8 @@ pub enum SharedSettings {
         selected: Option<String>,
         /// The selector says None rather than Manual.
         no_exits: bool,
+        /// The plans' own file could not be read.
+        unread: bool,
         steps: BTreeMap<String, Decimal>,
     },
     /// How the trading lock's marks draw.
@@ -99,14 +102,20 @@ impl SharedSettings {
                 book: account.instrument_money().clone(),
                 pnl: account.pnl_settings().clone(),
             },
-            SharedChange::OrderStrategies => Self::Strategies {
-                strategies: account.order_strategies().to_vec(),
-                selected: (account.selected_order_strategy()).map(|pick| pick.name.clone()),
-                no_exits: account.exit_choice() == ExitChoice::None,
-                steps: (paper.ruler_steps().iter())
-                    .map(|(symbol, step)| (symbol.clone(), step.normalize()))
-                    .collect(),
-            },
+            SharedChange::OrderStrategies => {
+                let mut strategies = account.order_strategies().to_vec();
+                distinct_names(&mut strategies);
+                let pick = account.selected_strategy();
+                Self::Strategies {
+                    selected: pick.map(|index| strategies[index].name.clone()),
+                    strategies,
+                    no_exits: account.exit_choice() == ExitChoice::None,
+                    unread: account.plans_unread(),
+                    steps: (paper.ruler_steps().iter())
+                        .map(|(symbol, step)| (symbol.clone(), step.normalize()))
+                        .collect(),
+                }
+            }
             SharedChange::LockMark => Self::LockMark(account.lock_mark()),
         }
     }
@@ -131,9 +140,11 @@ impl SharedSettings {
                 strategies,
                 selected,
                 no_exits,
+                unread,
                 steps,
             } => {
                 let account: &mut PaperAccount = paper.account.borrow_mut();
+                account.set_plans_unread(*unread);
                 account.set_order_strategies(strategies.clone(), selected.as_deref());
                 if *no_exits {
                     account.choose_exit(ExitChoice::None);
@@ -159,9 +170,16 @@ impl SharedSettings {
         for paper in tabs {
             self.apply(paper);
         }
-        let mut state = quantick_paper::state::load(sidecar);
-        self.record(&mut state);
-        quantick_paper::state::save(sidecar, &state);
+        // Only a change to the plans reads or writes their own file.
+        if matches!(self, Self::Strategies { .. }) {
+            let mut state = exit_plan_store::load(sidecar);
+            self.record(&mut state);
+            exit_plan_store::save(sidecar, &state);
+        } else {
+            let mut state = quantick_paper::state::load(sidecar);
+            self.record(&mut state);
+            quantick_paper::state::save(sidecar, &state);
+        }
     }
 
     /// Write this setting into the sidecar's fields, leaving the rest alone.
@@ -199,6 +217,7 @@ impl SharedSettings {
                 selected,
                 no_exits,
                 steps,
+                ..
             } => {
                 state.exit_plan_none = no_exits.then_some(true);
                 state.order_strategies = Some(strategies.clone());
@@ -259,6 +278,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             state.order_strategies.clone().unwrap_or_default(),
             state.selected_order_strategy.as_deref(),
         );
+        account.set_plans_unread(state.plans_unread);
         if state.exit_plan_none == Some(true) && account.selected_strategy().is_none() {
             account.choose_exit(ExitChoice::None);
         }

@@ -229,7 +229,7 @@ fn a_selection_naming_a_missing_strategy_selects_nothing() {
     let dir = ScratchDir::new("account-missing-strategy");
     let mut account = account(&dir, "STRATX");
     account.set_order_strategies(
-        vec![OrderStrategy::starter(0)],
+        vec![OrderStrategy::starter(0, None)],
         Some("a strategy that was deleted"),
     );
     assert!(account.selected_order_strategy().is_none());

@@ -76,9 +76,12 @@ pub struct PaperState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_order_strategy: Option<String>,
     /// Whether the exit selector says None. Absent: a named plan, else the
-    /// typed offsets.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// typed offsets. Kept in the plans' own file, never in this one.
+    #[serde(skip)]
     pub exit_plan_none: Option<bool>,
+    /// The plans' own file exists and could not be read. Never written.
+    #[serde(skip)]
+    pub plans_unread: bool,
     /// How far one wheel notch walks the aim's ruler, in points, per
     /// instrument.
     ///

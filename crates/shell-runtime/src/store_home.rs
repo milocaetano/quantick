@@ -98,7 +98,7 @@ pub type TraderFiles = (bool, fn(&str) -> PathBuf);
 pub fn load_paper_state(path: &Path) -> quantick_paper::state::PaperState {
     use quantick_paper::state;
     quantick_stores::versioned_store::keep_if_newer(path, "Paper settings", state::FORMAT_VERSION);
-    state::load(path)
+    quantick_session::exit_plan_store::load(path)
 }
 
 /// The declared instrument money, the catalog (the shipped `instruments`

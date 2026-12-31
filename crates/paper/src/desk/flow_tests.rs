@@ -117,11 +117,15 @@ fn halves() -> OrderStrategy {
                 share_percent: Decimal::from(50),
                 gain_ticks: Some(8),
                 loss_ticks: Some(4),
+                gain_points: None,
+                loss_points: None,
             },
             StrategyRow {
                 share_percent: Decimal::from(50),
                 gain_ticks: Some(2),
                 loss_ticks: Some(5),
+                gain_points: None,
+                loss_points: None,
             },
         ],
     }
@@ -450,6 +454,8 @@ fn an_unusable_ladder_projects_nothing_and_has_a_reason() {
         share_percent: Decimal::ZERO,
         gain_ticks: Some(20),
         loss_ticks: Some(20),
+        gain_points: None,
+        loss_points: None,
     });
     let error = broken.validate().expect_err("a zero share is not a share");
     assert!(!error.advice().is_empty());
@@ -1008,6 +1014,8 @@ fn the_wheel_and_a_saved_ladder_size_one_entry_alike() {
                 share_percent: Decimal::ONE_HUNDRED,
                 gain_ticks: Some(10),
                 loss_ticks: Some(10),
+                gain_points: None,
+                loss_points: None,
             }],
         }],
         Some("one rung"),

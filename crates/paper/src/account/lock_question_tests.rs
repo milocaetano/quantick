@@ -1126,6 +1126,8 @@ fn an_unusable_exit_plan_holds_a_reversal_unless_it_only_closes() {
                 share_percent: Decimal::from(80),
                 gain_ticks: Some(2),
                 loss_ticks: Some(2),
+                gain_points: None,
+                loss_points: None,
             }],
         });
         account.choose_exit(crate::account::ExitChoice::Plan(0));

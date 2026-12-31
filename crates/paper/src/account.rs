@@ -260,6 +260,8 @@ pub struct PaperAccount {
     /// Which strategy the ticket is set to; `None` is the bare order the
     /// trader brackets by hand.
     exit: ExitChoice,
+    /// The saved plans' own file could not be read this session.
+    plans_unread: bool,
     /// The finest precision this instrument's prints have actually shown,
     /// as a number of decimal places.
     /// Taken from the tape, not one print: `78112.57000000` has raw scale eight and
@@ -446,6 +448,7 @@ impl PaperAccount {
             session_source: history::SessionSource::Live,
             strategies: Vec::new(),
             exit: ExitChoice::Manual,
+            plans_unread: false,
             tick_scale: 0,
             price_tick: None,
             prices: crate::format::Prices::default(),

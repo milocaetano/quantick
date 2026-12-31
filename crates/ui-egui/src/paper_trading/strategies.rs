@@ -9,7 +9,7 @@ use quantick_paper::account::ExitChoice;
 use quantick_paper::desk::StrategyEditor;
 use quantick_paper::desk::ticket::Ticket;
 use quantick_paper::order_strategies::{
-    ExitLeg, MAX_ROWS, OrderStrategy, StrategyEdit, contracts, outcome_lines, points_text,
+    ExitLeg, Leg, MAX_ROWS, OrderStrategy, StrategyEdit, contracts, outcome_lines,
 };
 use quantick_shell_runtime::paper_account::PaperAccount as Account;
 use rust_decimal::Decimal;
@@ -187,17 +187,23 @@ fn line(ui: &mut egui::Ui, height: f32, inside: impl FnOnce(&mut egui::Ui)) {
 fn cell<R>(
     ui: &mut egui::Ui,
     width: f32,
-    layout: egui::Layout,
+    direction: egui::Direction,
     inside: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     let size = egui::vec2(width, ui.max_rect().height());
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let cross = if direction == BOX {
+        egui::Align::Min
+    } else {
+        egui::Align::Center
+    };
+    let layout = egui::Layout::from_main_dir_and_cross_align(direction, cross);
     inside(&mut ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout)))
 }
 
 // A cell of words is centred on the line; a box starts at its top and fills it.
-const WORDS: egui::Layout = egui::Layout::left_to_right(egui::Align::Center);
-const BOX: egui::Layout = egui::Layout::top_down(egui::Align::Min);
+const WORDS: egui::Direction = egui::Direction::LeftToRight;
+const BOX: egui::Direction = egui::Direction::TopDown;
 
 /// The columns' widths: "Exit n", the share, a distance.
 const LABEL: f32 = 44.0;
@@ -290,7 +296,8 @@ fn plan_list(ui: &mut egui::Ui, account: &mut Account, editor: &mut StrategyEdit
             }
         }
         if link(ui, "+ New plan", palette.accent()) {
-            let fresh = OrderStrategy::starter(account.order_strategies().len());
+            let fresh =
+                OrderStrategy::starter(account.order_strategies().len(), account.points_tick());
             account.add_order_strategy(fresh);
             editor.added(account.order_strategies().len());
         }
@@ -424,28 +431,22 @@ fn draw_strategy_rows(
             if let Some(text) = typed {
                 edits.extend(StrategyEdit::share_typed(row, &text));
             }
-            let [stop, target] = [
-                ("stop", "No stop", rung.loss_ticks),
-                ("target", "No target", rung.gain_ticks),
-            ]
-            .map(|(column, empty, ticks)| {
-                let shown = tick.zip(ticks).map(|(tick, t)| points_text(t, tick));
-                cell(ui, WIDE, BOX, |ui| {
-                    if tick.is_none() {
-                        ui.disable();
-                    }
+            for (column, empty, leg, shown) in [
+                ("stop", "No stop", Leg::Stop, rung.stop_text(tick)),
+                ("target", "No target", Leg::Target, rung.target_text(tick)),
+            ] {
+                let typed = cell(ui, WIDE, BOX, |ui| {
                     number_box(ui, id(column), shown.unwrap_or_default(), "pts", empty)
-                })
-            });
-            let typed = |tick| StrategyEdit::levels_typed(row, rung, stop, target, tick);
-            edits.extend(tick.and_then(typed));
+                });
+                edits.extend(typed.and_then(|text| StrategyEdit::leg_typed(row, leg, &text)));
+            }
             if link(ui, "×", palette.text_muted()) {
                 edits.push(StrategyEdit::RemoveRow(row));
             }
         });
     }
     if plan.rows.len() < MAX_ROWS && link(ui, "+ Add exit", palette.accent()) {
-        edits.push(StrategyEdit::AddRow);
+        edits.push(StrategyEdit::AddRow(tick));
     }
     // A refused edit is a share past 100 or a distance past the cap.
     let changed = edits

@@ -36,9 +36,29 @@ impl PaperAccount {
         self.exit
     }
 
-    /// The selector's word for the choice.
+    /// The selector's own words, saying so when the saved plans were not read.
     #[must_use]
     pub fn exit_name(&self) -> String {
+        let name = self.choice_name();
+        if self.plans_unread {
+            format!("{name} - saved plans not read")
+        } else {
+            name
+        }
+    }
+
+    /// Whether the saved plans' own file could not be read.
+    #[must_use]
+    pub fn plans_unread(&self) -> bool {
+        self.plans_unread
+    }
+
+    pub fn set_plans_unread(&mut self, unread: bool) {
+        self.plans_unread = unread;
+    }
+
+    /// The selector's word for the choice.
+    fn choice_name(&self) -> String {
         match self.exit {
             ExitChoice::Manual => "Manual".to_owned(),
             ExitChoice::None => "None".to_owned(),

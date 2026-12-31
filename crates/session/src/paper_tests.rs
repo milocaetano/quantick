@@ -523,6 +523,8 @@ fn a_resting_call_without_levels_is_refused_under_an_unusable_plan() {
             share_percent: Decimal::from(80),
             gain_ticks: Some(2),
             loss_ticks: Some(2),
+            gain_points: None,
+            loss_points: None,
         }],
     });
     paper.account.choose_exit(ExitChoice::Plan(0));

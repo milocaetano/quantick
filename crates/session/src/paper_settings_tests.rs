@@ -110,6 +110,8 @@ fn a_new_tab_inherits_every_shared_setting_including_the_ruler_steps() {
                 share_percent: Decimal::from(100),
                 gain_ticks: Some(8),
                 loss_ticks: Some(4),
+                gain_points: None,
+                loss_points: None,
             }],
         }]),
         selected_order_strategy: Some("scalp".to_owned()),

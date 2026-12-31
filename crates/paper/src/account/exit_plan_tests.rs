@@ -14,6 +14,8 @@ fn plan(share: i64) -> OrderStrategy {
             share_percent: Decimal::from(share),
             gain_ticks: Some(20),
             loss_ticks: Some(20),
+            gain_points: None,
+            loss_points: None,
         }],
     }
 }

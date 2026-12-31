@@ -395,8 +395,9 @@ plan, listed exit by exit in a card below. The aim projects the same
 resolution before the click.
 
 A plan is rows of (close %, stop, target); an empty side is no leg. Distances
-show and take points of the open instrument, snapped to its tick, and are
-stored in ticks. The risk per trade sizes the entry and the plan divides it;
+typed in the editor are stored as points: the same on the simulator and a
+broker, snapped to the route's tick. A plan saved in ticks keeps its ticks
+until a distance is typed. The risk per trade sizes the entry and the plan divides it;
 the last row takes the rounding.
 
 A plan that cannot be used (shares not 100%, say) refuses whatever would open
@@ -406,8 +407,10 @@ the ruler's levels and an order naming its own levels go.
 
 The editor is a window (`Edit plans…` in the selector, or
 `QUANTICK_PAPER_STRATEGY_EDITOR=1`). Plans and the selection are app-wide and
-kept in the paper-state sidecar; a name the file no longer has selects
-`Manual`.
+kept beside each other: tick plans in `paper-state.toml`, plans with points
+and the selection in `exit-plans.toml`, which older builds do not read. A
+damaged `exit-plans.toml` is set aside, and the selector says the saved plans
+were not read. A name neither file has selects `Manual`.
 
 ### The ruler: how far, decided before the click
 

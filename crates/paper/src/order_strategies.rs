@@ -1,9 +1,9 @@
 //! Named exit strategies: the ladder a trader keeps, not the one they retype.
 //!
 //! A strategy is a short list of rows (a share of the quantity, a gain and a loss
-//! in ticks) that resolves into a [`Bracket`] once an entry names its side, price
+//! in points, or in ticks for a plan saved before) that resolves into a [`Bracket`] once an entry names its side, price
 //! and size. The chart's projection and the ticket's placement both call this one
-//! resolution, so they cannot disagree. Ticks only: money enters via `crate::risk_sizing`.
+//! resolution, so they cannot disagree. Distances only: money enters via `crate::risk_sizing`.
 
 use quantick_engine::Side;
 use quantick_engine::display::display_decimal;
@@ -30,11 +30,45 @@ pub struct StrategyRow {
     /// Distance to the stop, in ticks; `None` leaves the rung unstopped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loss_ticks: Option<u32>,
+    /// Distance to the target as typed in points: the same on every route,
+    /// whatever its tick. A leg holds points or ticks, never both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gain_points: Option<Decimal>,
+    /// The stop's distance in points; see [`Self::gain_points`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loss_points: Option<Decimal>,
 }
 
 impl StrategyRow {
     fn is_bare(&self) -> bool {
-        self.gain_ticks.is_none() && self.loss_ticks.is_none()
+        let gain = self.gain_ticks.is_none() && self.gain_points.is_none();
+        gain && self.loss_ticks.is_none() && self.loss_points.is_none()
+    }
+
+    /// The stop's distance in points, written out; `None` for no stop, and
+    /// for a tick leg while the tick is unknown.
+    #[must_use]
+    pub fn stop_text(&self, tick: Option<Decimal>) -> Option<String> {
+        leg_text(self.loss_points, self.loss_ticks, tick)
+    }
+
+    /// [`Self::stop_text`], the target's.
+    #[must_use]
+    pub fn target_text(&self, tick: Option<Decimal>) -> Option<String> {
+        leg_text(self.gain_points, self.gain_ticks, tick)
+    }
+
+    /// A rung at the starting distance: in points when the tick is known.
+    fn starting(share_percent: Decimal, tick: Option<Decimal>) -> Self {
+        let points = tick.map(|tick| tick.saturating_mul(Decimal::from(NEW_RUNG_TICKS)));
+        let ticks = tick.is_none().then_some(NEW_RUNG_TICKS);
+        Self {
+            share_percent,
+            gain_ticks: ticks,
+            loss_ticks: ticks,
+            gain_points: points,
+            loss_points: points,
+        }
     }
 }
 
@@ -109,7 +143,38 @@ impl StrategyError {
     }
 }
 
+fn leg_text(points: Option<Decimal>, ticks: Option<u32>, tick: Option<Decimal>) -> Option<String> {
+    match points {
+        Some(points) => Some(points.normalize().to_string()),
+        None => Some(points_text(ticks?, tick?)),
+    }
+}
+
+/// Give every points plan a name no other plan has: the two kinds are kept in
+/// two files and told apart by name. A tick plan is never renamed.
+pub fn distinct_names(plans: &mut [OrderStrategy]) {
+    let mut taken: Vec<String> = (plans.iter().filter(|plan| !plan.holds_points()))
+        .map(|plan| plan.name.clone())
+        .collect();
+    for plan in plans.iter_mut().filter(|plan| plan.holds_points()) {
+        let base = plan.name.clone();
+        let mut next = 2;
+        while taken.contains(&plan.name) {
+            plan.name = format!("{base} {next}");
+            next += 1;
+        }
+        taken.push(plan.name.clone());
+    }
+}
+
 impl OrderStrategy {
+    /// Whether any leg is kept in points.
+    #[must_use]
+    pub fn holds_points(&self) -> bool {
+        let points = |row: &StrategyRow| row.gain_points.is_some() || row.loss_points.is_some();
+        self.rows.iter().any(points)
+    }
+
     /// Check the strategy as written, without needing an order.
     ///
     /// # Errors
@@ -178,22 +243,33 @@ impl OrderStrategy {
             }
             parts.push(ExitPart {
                 quantity: Some(share),
-                stop_loss: row
-                    .loss_ticks
-                    .map(|ticks| offset(side, entry, tick, ticks, true)),
-                take_profit: row
-                    .gain_ticks
-                    .map(|ticks| offset(side, entry, tick, ticks, false)),
+                stop_loss: distance(row.loss_points, row.loss_ticks, tick)
+                    .map(|away| offset(side, entry, away, true)),
+                take_profit: distance(row.gain_points, row.gain_ticks, tick)
+                    .map(|away| offset(side, entry, away, false)),
             });
         }
         Bracket::ladder(&parts).map_err(StrategyError::Ladder)
     }
 }
 
-/// A level `ticks` away from `entry`, on the losing side for a stop and the
+/// A leg's distance from the entry in price: its points snapped to `tick`,
+/// never to nothing, else its ticks. The one place a distance meets a tick.
+fn distance(points: Option<Decimal>, ticks: Option<u32>, tick: Decimal) -> Option<Decimal> {
+    let steps = match points {
+        Some(points) => points.checked_div(tick).map_or(Decimal::ONE, |steps| {
+            steps
+                .round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero)
+                .max(Decimal::ONE)
+        }),
+        None => Decimal::from(ticks?),
+    };
+    Some(tick.saturating_mul(steps))
+}
+
+/// A level `distance` away from `entry`, on the losing side for a stop and the
 /// winning side for a target.
-fn offset(side: Side, entry: Decimal, tick: Decimal, ticks: u32, losing: bool) -> Decimal {
-    let distance = tick.saturating_mul(Decimal::from(ticks));
+fn offset(side: Side, entry: Decimal, distance: Decimal, losing: bool) -> Decimal {
     let away = match (side, losing) {
         (Side::Buy, true) | (Side::Sell, false) => false,
         (Side::Buy, false) | (Side::Sell, true) => true,
@@ -213,14 +289,10 @@ impl OrderStrategy {
     /// `existing` is how many strategies the list holds already, which
     /// names this one.
     #[must_use]
-    pub fn starter(existing: usize) -> Self {
+    pub fn starter(existing: usize, tick: Option<Decimal>) -> Self {
         Self {
             name: format!("Plan {}", existing + 1),
-            rows: vec![StrategyRow {
-                share_percent: Decimal::ONE_HUNDRED,
-                gain_ticks: Some(NEW_RUNG_TICKS),
-                loss_ticks: Some(NEW_RUNG_TICKS),
-            }],
+            rows: vec![StrategyRow::starting(Decimal::ONE_HUNDRED, tick)],
         }
     }
 
@@ -232,7 +304,7 @@ impl OrderStrategy {
     /// With the shares at 100% the last row gives half of its share to the new
     /// one; with no row to halve (a strategy with no shares) the new row takes
     /// the whole of it.
-    pub fn push_row(&mut self) {
+    pub fn push_row(&mut self, tick: Option<Decimal>) {
         let assigned: Decimal = self.rows.iter().map(|row| row.share_percent).sum();
         let share = match self.rows.last_mut() {
             Some(last) if assigned >= Decimal::ONE_HUNDRED => {
@@ -242,31 +314,36 @@ impl OrderStrategy {
             }
             _ => Decimal::ONE_HUNDRED - assigned,
         };
-        self.rows.push(StrategyRow {
-            share_percent: share,
-            gain_ticks: Some(NEW_RUNG_TICKS),
-            loss_ticks: Some(NEW_RUNG_TICKS),
-        });
+        self.rows.push(StrategyRow::starting(share, tick));
     }
 
     /// The plan as the selector's list hints it: `stop / target` in points
     /// for one exit, else how many there are.
     #[must_use]
     pub fn hint(&self, tick: Option<Decimal>) -> String {
-        match (self.rows.as_slice(), tick) {
-            ([row], Some(tick)) => {
-                let points = |ticks: Option<u32>| {
-                    ticks.map_or_else(|| "-".to_owned(), |t| points_text(t, tick))
-                };
-                format!("{} / {}", points(row.loss_ticks), points(row.gain_ticks))
+        match self.rows.as_slice() {
+            [row] if tick.is_some() || self.holds_points() => {
+                let dash = |text: Option<String>| text.unwrap_or_else(|| "-".to_owned());
+                let (stop, target) = (row.stop_text(tick), row.target_text(tick));
+                format!("{} / {}", dash(stop), dash(target))
             }
-            ([_], None) => String::new(),
-            (rows, _) => format!("{} exits", rows.len()),
+            [_] => String::new(),
+            rows => format!("{} exits", rows.len()),
         }
     }
 }
 
 pub const MAX_RUNG_TICKS: u32 = 100_000;
+
+/// The widest a leg typed in points may be.
+pub const MAX_LEG_POINTS: Decimal = Decimal::from_parts(1_000_000_000, 0, 0, false, 0);
+
+/// Which of a rung's two levels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leg {
+    Stop,
+    Target,
+}
 
 /// One change to a strategy's name or rows: the editor sends these, and
 /// [`OrderStrategy::apply`] decides each, so any other caller edits a ladder
@@ -279,34 +356,30 @@ pub enum StrategyEdit {
         row: usize,
         percent: Decimal,
     },
-    /// A row's target and stop distances; `None` removes that leg.
-    SetTicks {
+    /// One leg's distance in points, replacing its ticks; `None` removes it.
+    SetLeg {
         row: usize,
-        gain: Option<u32>,
-        loss: Option<u32>,
+        leg: Leg,
+        points: Option<Decimal>,
     },
-    /// Split the exit once more, as [`OrderStrategy::push_row`] does.
-    AddRow,
+    /// Split the exit once more, as [`OrderStrategy::push_row`] does, at the
+    /// instrument's tick when it is known.
+    AddRow(Option<Decimal>),
     RemoveRow(usize),
 }
 
 impl StrategyEdit {
-    /// The edit a row's typed stop and target make; `None` when neither was
-    /// typed. An empty box clears its leg.
-    pub fn levels_typed(
-        row: usize,
-        rung: &StrategyRow,
-        stop: Option<String>,
-        target: Option<String>,
-        tick: Decimal,
-    ) -> Option<Self> {
-        let typed = |text: Option<String>| text.and_then(|text| ticks_typed(&text, tick));
-        let (loss, gain) = (typed(stop), typed(target));
-        (loss.is_some() || gain.is_some()).then(|| Self::SetTicks {
-            row,
-            gain: gain.unwrap_or(rung.gain_ticks),
-            loss: loss.unwrap_or(rung.loss_ticks),
-        })
+    /// A points box as typed: empty is no leg, a positive number its points,
+    /// and anything else (a half-typed value) nothing to change.
+    #[must_use]
+    pub fn leg_typed(row: usize, leg: Leg, text: &str) -> Option<Self> {
+        let text = text.trim();
+        let points = if text.is_empty() {
+            None
+        } else {
+            Some(text.parse().ok().filter(|points| *points > Decimal::ZERO)?)
+        };
+        Some(Self::SetLeg { row, leg, points })
     }
 
     /// A share as typed: empty is none of the position; `None` for what is no number.
@@ -342,8 +415,8 @@ pub enum StrategyEditError {
     RowLimit,
     /// A share outside 0–100%.
     ShareOutOfRange,
-    /// A distance outside 1–[`MAX_RUNG_TICKS`] ticks.
-    TicksOutOfRange,
+    /// A distance of zero or less, or past [`MAX_LEG_POINTS`].
+    DistanceOutOfRange,
 }
 
 impl OrderStrategy {
@@ -363,21 +436,23 @@ impl OrderStrategy {
                 }
                 self.row_mut(row)?.share_percent = percent.round_dp(2);
             }
-            StrategyEdit::SetTicks { row, gain, loss } => {
-                let valid =
-                    |ticks: Option<u32>| ticks.is_none_or(|t| (1..=MAX_RUNG_TICKS).contains(&t));
-                if !valid(gain) || !valid(loss) {
-                    return Err(StrategyEditError::TicksOutOfRange);
+            StrategyEdit::SetLeg { row, leg, points } => {
+                let valid = |p: Decimal| p > Decimal::ZERO && p <= MAX_LEG_POINTS;
+                if !points.is_none_or(valid) {
+                    return Err(StrategyEditError::DistanceOutOfRange);
                 }
                 let row = self.row_mut(row)?;
-                row.gain_ticks = gain;
-                row.loss_ticks = loss;
+                let (ticks, held) = match leg {
+                    Leg::Stop => (&mut row.loss_ticks, &mut row.loss_points),
+                    Leg::Target => (&mut row.gain_ticks, &mut row.gain_points),
+                };
+                (*ticks, *held) = (None, points);
             }
-            StrategyEdit::AddRow => {
+            StrategyEdit::AddRow(tick) => {
                 if self.rows.len() >= MAX_ROWS {
                     return Err(StrategyEditError::RowLimit);
                 }
-                self.push_row();
+                self.push_row(tick);
             }
             StrategyEdit::RemoveRow(row) => {
                 if row >= self.rows.len() {
@@ -410,18 +485,6 @@ pub fn ticks_of(points: Decimal, tick: Decimal) -> u32 {
         steps.round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero)
     });
     u32::try_from(ticks).map_or(MAX_RUNG_TICKS, |t| t.clamp(1, MAX_RUNG_TICKS))
-}
-
-/// A points box as typed: empty is no leg, a positive number its ticks, and
-/// anything else (a half-typed value) nothing to change.
-#[must_use]
-pub fn ticks_typed(text: &str, tick: Decimal) -> Option<Option<u32>> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Some(None);
-    }
-    let points: Decimal = text.parse().ok()?;
-    (points > Decimal::ZERO).then(|| Some(ticks_of(points, tick)))
 }
 
 /// One exit of a resolved order: what it closes, and how far its stop and
