@@ -498,6 +498,11 @@ fn a_fold_is_never_written() {
         let text = toml::to_string(&style).unwrap();
         assert!(!text.contains("fold ="), "{text}");
         let read: LiveLaneStyle = toml::from_str(&text).unwrap();
+        let kept = style.set_by_hand;
+        let read = LiveLaneStyle {
+            set_by_hand: kept,
+            ..read
+        };
         assert_eq!(read, style, "{view:?} round-trips");
     }
 }

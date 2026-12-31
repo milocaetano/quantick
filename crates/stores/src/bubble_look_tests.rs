@@ -625,3 +625,33 @@ fn a_presets_reload_keeps_a_tuned_assets_own_look_and_says_so() {
     let status = screen.look.status().expect("a status");
     assert!(status.contains("keeps its own settings"), "{status}");
 }
+
+/// The Tape's switch is the pane's, so once a hand set it there its drag mark
+/// stays with the pane across assets; a pane no hand touched takes the file's.
+#[test]
+fn a_tape_dragged_shut_follows_the_panes_switch_across_assets() {
+    let settings = |shut: bool| {
+        let mut settings = AssetBubbles::declared(&opening_look(), false);
+        settings.look.live_lane.shut_by_drag = shut;
+        settings
+    };
+    let marked = |screen: &Screen| screen.config.live_lane.shut_by_drag;
+    let mut screen = Screen::open(embedded());
+    screen.look.wear(&settings(true), false, &mut screen.config);
+    screen.config.live_lane.restore_enabled(false);
+    assert!(marked(&screen), "a restart reads the file's mark");
+
+    assert!(screen.config.live_lane.set_enabled(true));
+    assert!(screen.config.live_lane.set_enabled(false));
+    screen.look.wear(&settings(true), false, &mut screen.config);
+    assert!(!marked(&screen), "switched off by hand keeps no handle");
+
+    screen.config.live_lane.drag_close = None;
+    assert!(screen.config.live_lane.set_enabled(true));
+    screen.config.live_lane.drag_close = Some(LaneView::CandlesOnly);
+    assert!(screen.config.live_lane.release_drag_close());
+    screen
+        .look
+        .wear(&settings(false), false, &mut screen.config);
+    assert!(marked(&screen), "dragged shut keeps it on the next asset");
+}

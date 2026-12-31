@@ -178,7 +178,7 @@ impl LiveLaneStyle {
             return self.open_beside();
         }
         self.enabled = enabled;
-        self.shut_by_drag = false;
+        (self.shut_by_drag, self.set_by_hand) = (false, true);
         true
     }
 
@@ -201,7 +201,7 @@ impl LiveLaneStyle {
             return self.open_beside();
         }
         self.tape_only = tape_only;
-        self.shut_by_drag = false;
+        (self.shut_by_drag, self.set_by_hand) = (false, true);
         true
     }
 

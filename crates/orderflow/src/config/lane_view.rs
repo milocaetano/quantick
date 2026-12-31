@@ -152,7 +152,7 @@ impl LiveLaneStyle {
         }
         self.enabled = view != LaneView::CandlesOnly;
         self.tape_only = view == LaneView::TapeOnly;
-        self.shut_by_drag = false;
+        (self.shut_by_drag, self.set_by_hand) = (false, true);
         true
     }
 }

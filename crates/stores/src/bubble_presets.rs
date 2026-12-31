@@ -174,6 +174,7 @@ impl BubblePreset {
                 market_hold: LiveLaneStyle::default().market_hold,
                 old_tape_fold: LiveLaneStyle::default().old_tape_fold,
                 drag_close: None,
+                set_by_hand: false,
                 ..config.live_lane.clone()
             },
         }
@@ -221,6 +222,7 @@ impl BubblePreset {
             config.live_lane.market_hold,
             config.live_lane.drag_close,
         );
+        let hand = (config.live_lane.set_by_hand, config.live_lane.shut_by_drag);
         config.live_lane = self.live_lane.clone();
         config.live_lane.enabled = visibility.0;
         config.live_lane.show_depth = visibility.1;
@@ -228,6 +230,11 @@ impl BubblePreset {
         config.live_lane.fold_market_closed = visibility.3;
         config.live_lane.market_hold = visibility.4;
         config.live_lane.drag_close = visibility.5;
+        config.live_lane.set_by_hand = hand.0;
+        // The Tape's switch stays with the pane, and so does why it is off.
+        if hand.0 && !visibility.0 {
+            config.live_lane.shut_by_drag = hand.1;
+        }
         // Only the bubble look may carry an old file's closed tape out, once.
         config.live_lane.old_tape_fold = OldTapeFold::default();
     }
