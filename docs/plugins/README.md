@@ -65,6 +65,6 @@ Open each with the first plugin that needs it, then delete its line here.
 - A program that is neither market data nor orders.
 - A little saved data for scripts, kept over a reinstall. A program has [a folder of its own](PROTOCOL.md#data-folder).
 - A screen call beyond those [PANELS.md](PANELS.md#what-a-press-may-ask) lists. quantick decides which are allowed and what each may touch.
-- Settings declared in `plugin.toml`, their form, and their file outside the folder.
+- A form and calls for the [settings](PROTOCOL.md#settings) a manifest declares.
 - A notice naming a saved tab whose feed is gone (rule 5): only the log says it.
 - `replay` as a part, and the chart doors above.

@@ -22,6 +22,8 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+# The plugin's stderr lines, read back to see no secret is in them.
+tracing-subscriber = { workspace = true }
 
 [lints]
 workspace = true

@@ -61,3 +61,60 @@ fn an_installed_plugin_gets_a_data_folder_outside_its_own() {
     let found = super::data_folder_path("example", &shipped, Some(shelf));
     assert_eq!(found, Some(shelf.join("plugin-data").join("example")));
 }
+
+/// Keeps what is logged.
+#[derive(Clone, Default)]
+struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_secret_reaches_the_environment_and_never_the_arguments_or_the_log() {
+    use quantick_sources::plugin::{ChildSettings, Secret};
+
+    const CANARY: &str = "canary-9f3a-secret";
+    const INHERITED: &str = "canary-inherited";
+    let settings = ChildSettings {
+        env: vec![("SOME_USER".to_owned(), "trader".to_owned())],
+        secrets: vec![("SOME_PASSWORD".to_owned(), Secret::new(CANARY.into()))],
+        inherited: vec![Secret::new(INHERITED.into()), Secret::new("ab".into())],
+        config: None,
+    };
+    let mut command = std::process::Command::new("program");
+    let scrub = crate::child_settings::hand_over(settings, &mut command);
+
+    assert_eq!(command.get_args().count(), 0);
+    let held = command
+        .get_envs()
+        .find(|(name, _)| *name == "SOME_PASSWORD");
+    let held = held.and_then(|(_, value)| value).unwrap();
+    assert_eq!(held.to_str(), Some(CANARY));
+
+    // Whole, twice on a line, and straddling the read limit at each byte.
+    let limit = usize::try_from(super::STDERR_LINE_BYTES).unwrap();
+    let mut said = format!("login {CANARY} {INHERITED} {CANARY}\nabout\n");
+    for before in limit - CANARY.len() + 1..=limit {
+        said += &format!("{}{CANARY} tail\n", "x".repeat(before));
+    }
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .finish();
+    let _held = tracing::subscriber::set_default(subscriber);
+    super::relay_stderr("some".to_owned(), said.as_bytes(), scrub).await;
+
+    let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(logged.contains("login *** *** ***"), "{logged}");
+    assert!(logged.contains("about"), "a two-letter one blanks nothing");
+    assert!(!logged.contains("canar"), "{logged}");
+}

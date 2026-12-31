@@ -45,6 +45,7 @@ fn manifest(id: &str, name: &str, chip: char) -> PluginManifest {
         may_count_deals: true,
         starting_capabilities: PluginCapabilitiesWire::default(),
         feeds: Vec::new(),
+        settings: Vec::new(),
     }
 }
 

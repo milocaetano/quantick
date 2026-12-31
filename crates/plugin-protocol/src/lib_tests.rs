@@ -23,6 +23,7 @@ fn sample_manifest() -> PluginManifest {
         asset_families: vec!["WIN*".to_string(), "WDO*".to_string()],
         screen: Vec::new(),
         icon: String::new(),
+        settings: Vec::new(),
     }
 }
 

@@ -24,14 +24,17 @@ use quantick_sources::plugin::{
 };
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
-use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::io::{
+    AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, AsyncWriteExt as _, BufReader,
+};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::process::{ChildStderr, Command};
+use tokio::process::Command;
 use tokio::time::timeout;
 use tracing::{debug, info, warn};
 
 use crate::PluginError;
+use crate::child_settings::{self, Scrub};
 use crate::process_end::{Process, remember, within};
 
 /// Maximum accepted NDJSON line length (4 MiB) to protect against runaway
@@ -57,8 +60,9 @@ pub(crate) const SHUTDOWN_WRITE_TIMEOUT: Duration = Duration::from_millis(500);
 const STDERR_LINE_BYTES: u64 = 1_024;
 const STDERR_LINES_PER_SECOND: u32 = 20;
 
-/// Log what the plugin says on its stderr until that closes.
-async fn relay_stderr(plugin_id: String, stderr: ChildStderr) {
+/// Log what the plugin says on its stderr until that closes, without the
+/// secrets it was handed.
+async fn relay_stderr(plugin_id: String, stderr: impl AsyncRead + Unpin, scrub: Scrub) {
     let mut reader = BufReader::new(stderr);
     let mut part = Vec::new();
     let mut second = tokio::time::Instant::now();
@@ -71,12 +75,17 @@ async fn relay_stderr(plugin_id: String, stderr: ChildStderr) {
         }
         // The rest of a line too long is a part that starts none.
         let is_start = std::mem::replace(&mut starts, part.ends_with(b"\n"));
-        let text = String::from_utf8_lossy(&part);
-        let text = text.trim();
         if second.elapsed() >= Duration::from_secs(1) {
             (second, lines) = (tokio::time::Instant::now(), 0);
         }
-        if is_start && !text.is_empty() && lines < STDERR_LINES_PER_SECOND {
+        if !is_start || lines >= STDERR_LINES_PER_SECOND {
+            continue;
+        }
+        let cut = !starts && part.len() as u64 == STDERR_LINE_BYTES;
+        scrub.line(&mut part, cut);
+        let text = String::from_utf8_lossy(&part);
+        let text = text.trim();
+        if !text.is_empty() {
             lines += 1;
             info!(plugin_id = %plugin_id, said = ?text, "plugin stderr");
         }
@@ -530,6 +539,10 @@ impl SupervisedProcess {
         };
         let secret = generate_secret_hex()?;
         let data_dir = data_folder(&manifest.id, install_dir);
+        // After the program was checked: secrets go to no other.
+        let settings =
+            child_settings::for_start(manifest, data_dir.as_deref(), config_path.as_deref());
+        let config_path = settings.config.clone().or(config_path);
         // Not beside the program when it can be helped: a shipped folder is
         // read only.
         let secret_dir = data_dir.as_deref().unwrap_or(install_dir);
@@ -569,6 +582,8 @@ impl SupervisedProcess {
             None => cmd.env_remove(DATA_DIR_ENV),
         };
 
+        let scrub = child_settings::hand_over(settings, cmd.as_std_mut());
+
         cmd.current_dir(install_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -582,8 +597,11 @@ impl SupervisedProcess {
             source,
         })?;
 
+        // It holds a copy of every secret.
+        drop(cmd);
+
         if let Some(stderr) = child.stderr.take() {
-            tokio::spawn(relay_stderr(manifest.id.clone(), stderr));
+            tokio::spawn(relay_stderr(manifest.id.clone(), stderr, scrub));
         }
         let child = Box::new(child);
         let mut process = Self::of(&manifest.id, child, SHUTDOWN_GRACE_TIMEOUT, KILL_TIMEOUT);

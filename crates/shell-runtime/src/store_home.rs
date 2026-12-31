@@ -29,6 +29,7 @@ pub fn load_plugins(config: &mut AppConfig, home: Option<PathBuf>) {
     if let Some(home) = &home {
         quantick_feed::set_plugin_data_home(home.clone());
     }
+    crate::plugin_secrets::install();
     quantick_feed::plugin::configure_installed_plugins(
         config.load_installed_plugins_from_home(home),
     );

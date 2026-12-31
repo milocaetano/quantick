@@ -12,12 +12,17 @@ pub use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 pub mod execution;
+mod settings;
 
 pub use execution::{
     AccountName, EntryGate, ExecutionQuote, FLATTEN_ID_PREFIX, FlattenCancels, MarginMode,
     OrderKind, OrderPlace, OrderReport, OrderRole, OrderSide, OrderStatus,
     PLUGIN_EXECUTION_VERSION_V1, PluginExecution, PositionReport, ProtectPlace, RefusalReason,
     StopStyle, TradeMode,
+};
+pub use settings::{
+    ChildSettings, MAX_SECRET_BYTES, MIN_SECRET_BYTES, Secret, SettingKind, SettingSpec,
+    SettingValue,
 };
 
 /// A manifest, plugin id or order that breaks a rule of the protocol. Display is
@@ -173,6 +178,9 @@ pub struct PluginManifest {
     /// `default_symbols`. It answers for each id listed here as for its own.
     #[serde(default)]
     pub feeds: Vec<PluginFeed>,
+    /// What its user sets, one entry a setting.
+    #[serde(default)]
+    pub settings: Vec<SettingSpec>,
 }
 
 /// One feed a plugin offers.
@@ -406,7 +414,13 @@ impl PluginManifest {
                 }
             }
         }
-        Ok(())
+        if self.is_scripts() && !self.settings.is_empty() {
+            return Err(ProtocolError::new(format!(
+                "plugin '{}': only a program takes `settings`",
+                self.id
+            )));
+        }
+        settings::validate(&self.id, &self.settings)
     }
 }
 
