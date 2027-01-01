@@ -480,10 +480,6 @@ fn market_windows_main_window_close_asks_once_and_quits_keeping_every_window() {
             super::super::native_windows::tick(app, ctx, now)
         })
     };
-    let root_told = |output: &egui::FullOutput, command| {
-        let root = &output.viewport_output[&egui::ViewportId::ROOT];
-        root.commands.contains(&command)
-    };
     close_root(&mut app);
     let close = &app.chrome.window_menu.tab_workspace.close;
     let named = close.windows_question().expect("asked");
@@ -496,11 +492,11 @@ fn market_windows_main_window_close_asks_once_and_quits_keeping_every_window() {
     assert_eq!(app.runtime.tabs.windows().windows().len(), 2);
 
     close_root(&mut app);
-    let output = run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Enter)]);
-    // Without these two the process outlives its windows.
-    assert!(root_told(&output, egui::ViewportCommand::Close));
-    let output = close_root(&mut app);
-    assert!(!root_told(&output, egui::ViewportCommand::CancelClose));
+    let told = run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Enter)]);
+    let root = |told: &egui::FullOutput| told.viewport_output[&egui::ViewportId::ROOT].clone();
+    assert!(root(&told).commands.contains(&egui::ViewportCommand::Close));
+    let next = root(&close_root(&mut app)).commands;
+    assert!(!next.contains(&egui::ViewportCommand::CancelClose));
     assert_eq!(app.runtime.tabs.windows().windows().len(), 2);
     let saved = app.workspace_state().capture_workspace();
     let windows: Vec<_> = saved.tabs.iter().map(|tab| tab.window).collect();
