@@ -24,6 +24,17 @@ impl LockHandle {
         Self::new(lock)
     }
 
+    /// A recording's day passed local midnight: take back its cutoffs
+    /// ([`crate::kept_day::KeptDay::lift_cutoffs`]). Nothing on a live lock.
+    pub(crate) fn lift_cutoffs(&self) {
+        let mut lock = self.0.borrow_mut();
+        if lock.replay
+            && let Some(day) = lock.day.as_mut()
+        {
+            day.kept.lift_cutoffs();
+        }
+    }
+
     /// Take the rules of `host` as they stand now, as an edit takes them: at
     /// once on a quiet day, else from the recording's next session date.
     pub(crate) fn follow(&self, host: &Self) {
