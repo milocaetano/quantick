@@ -77,9 +77,7 @@ BRIDGE_CACHE_PATHS = [LEGACY_BRIDGE_CACHE_PATH]
 BROKER_CLOCK_QUESTION = {
     "key": "utc-offset-s",
     "label": "Broker clock",
-    "note": "quantick could not measure it — the market is closed. This is what "
-    "the times in the file will be written in, so it is stated, not measured. "
-    "B3 brokers run at -03:00.",
+    "note": "Not measured: market closed. B3 is -03:00.",
     "choices": [
         {"value": str(hours * 3600), "label": label}
         for hours, label in [
@@ -298,7 +296,7 @@ def server_utc_offset_s(mt5, symbol: str, override: int | None) -> int:
 
     refuse(
         "EXPORT_UTC_OFFSET_UNMEASURED",
-        "quantick does not know this broker's clock offset yet",
+        "The broker's clock offset is unknown",
         every_day=True,
         ask=BROKER_CLOCK_QUESTION,
         fix="connect this symbol live once so the clock offset is measured, "
@@ -416,13 +414,12 @@ def export_tape(
         code, message = mt5.last_error()
         refuse(
             "EXPORT_TAPE_FAILED",
-            "the terminal served no ticks for that day",
+            "No ticks for that day.",
             symbol=symbol,
             day=day,
             last_error_code=code,
             last_error_msg=message,
-            fix="the terminal served no ticks for this day; pick another day, "
-            "or open the symbol's chart once so the terminal downloads its history",
+            fix="Pick another day, or open its chart in MetaTrader once.",
         )
         raise SystemExit(4)
 

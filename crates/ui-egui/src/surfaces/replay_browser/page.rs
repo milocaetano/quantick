@@ -1,11 +1,12 @@
 //! The drawer's replay page: a market, its days, Play and Download.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_engine::civil::CivilDate;
-use quantick_feed::replay_desk::{CONTEXT_CHOICES, DayBeforeStage, Phase};
+use quantick_feed::replay_desk::{CONTEXT_CHOICES, DayBeforeStage, GetDataPanel, Phase};
 use quantick_paper::report::calendar::month_name;
 use quantick_replay::download_selection::{DayStatus, prints};
 use quantick_replay::{SessionEntry, clock::SPEEDS, format};
@@ -46,8 +47,9 @@ impl BrowserPaint<'_, '_> {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 self.draw_market(ui);
                 self.draw_calendar(ui);
-                self.draw_status(ui);
                 self.draw_actions(ui);
+                // Below the buttons, so that progress never moves them.
+                self.draw_status(ui);
                 self.draw_more(ui);
             });
     }
@@ -78,7 +80,7 @@ impl BrowserPaint<'_, '_> {
             .desired_width(f32::INFINITY);
         let response = ui.add(field);
         if response.changed() {
-            self.view.io.get_data.choose(&typed, None);
+            self.choose_market(&typed);
         }
         let mut picked = (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
             .then(|| typed.trim().to_owned());
@@ -110,72 +112,29 @@ impl BrowserPaint<'_, '_> {
     }
 
     fn draw_calendar(&mut self, ui: &mut egui::Ui) {
-        let palette = theme::get(ui.ctx());
         let mut look_up = false;
         let unserved = self.unserved();
         let panel = &mut self.view.io.get_data;
         let source = panel.source.label();
-        let shown = panel.month;
         let days = panel.shown_days();
+        // Nothing to pick from is no calendar, rather than an empty month.
+        if !days.is_empty() {
+            month_grid(ui, panel, &days, &source);
+        }
+        let symbol = panel.symbol.trim();
+        // One line of one height, whatever it says: Play stays put.
         ui.horizontal(|ui| {
-            if ui.small_button(icons::CARET_LEFT).clicked() {
-                panel.month = shown.offset_months(-1);
-            }
-            let (year, month, _) = shown.ymd();
-            ui.label(format!("{} {year}", month_name(month)));
-            if ui.small_button(icons::CARET_RIGHT).clicked() {
-                panel.month = shown.offset_months(1);
+            ui.set_min_height(ui.spacing().interact_size.y);
+            if unserved {
+                muted(ui, &format!("No download for {symbol}."));
+            } else if matches!(panel.phase, Phase::Probing) {
+                crate::loading::inline(ui, &format!("asking {source}"));
+            } else if !symbol.is_empty() && !panel.looked_up() && !panel.is_busy() {
+                look_up = ui.link(format!("Days from {source}")).clicked();
+            } else if days.is_empty() && !symbol.is_empty() && !panel.is_busy() {
+                muted(ui, "No days.");
             }
         });
-        egui::Grid::new("replay_calendar")
-            .num_columns(7)
-            .spacing([2.0, 2.0])
-            .show(ui, |ui| {
-                for name in ["M", "T", "W", "T", "F", "S", "S"] {
-                    muted(ui, name);
-                }
-                ui.end_row();
-                let first = panel.month;
-                for _ in 0..first.weekday() {
-                    ui.label("");
-                }
-                let end = first.offset_months(1).day_number();
-                for date in (first.day_number()..end).map(CivilDate::from_day_number) {
-                    let iso = date.iso();
-                    let number = format!("{:2}", date.ymd().2);
-                    if !days.contains(&iso) {
-                        ui.label(
-                            egui::RichText::new(number)
-                                .color(palette.text_muted())
-                                .weak(),
-                        );
-                    } else {
-                        let saved = panel.days.held.contains(&iso);
-                        let mut text = egui::RichText::new(number);
-                        if saved {
-                            text = text.color(palette.amber()).underline();
-                        }
-                        let picked = panel.days.selection.contains(&iso);
-                        let cell = ui.selectable_label(picked, text);
-                        let hover = if saved { "saved" } else { &source };
-                        if cell.on_hover_text(format!("{iso} · {hover}")).clicked() {
-                            let range = ui.input(|i| i.modifiers.shift);
-                            panel.days.selection.click(&iso, &days, range);
-                        }
-                    }
-                    if date.weekday() == 6 {
-                        ui.end_row();
-                    }
-                }
-            });
-        let symbol = panel.symbol.trim();
-        if unserved {
-            muted(ui, &format!("No download for {symbol}."));
-        } else if matches!(panel.phase, Phase::Probing) {
-            crate::loading::inline(ui, &format!("asking {source}"));
-        } else if !symbol.is_empty() && !panel.looked_up() && !panel.is_busy() {
-            look_up = ui.link(format!("Days from {source}")).clicked();
-        }
         if look_up {
             self.look_up();
         }
@@ -257,9 +216,6 @@ impl BrowserPaint<'_, '_> {
 
     fn draw_actions(&mut self, ui: &mut egui::Ui) {
         let palette = theme::get(ui.ctx());
-        if let Some(error) = &self.session.state().error {
-            ui.colored_label(palette.warn(), error);
-        }
         ui.horizontal(|ui| {
             muted(ui, "Start at");
             for speed in SPEEDS {
@@ -270,19 +226,17 @@ impl BrowserPaint<'_, '_> {
             }
         });
         if let Some(loading) = &self.session.state().loading {
-            crate::loading::inline(ui, &format!("loading {loading}"));
+            ui.horizontal(|ui| crate::loading::inline(ui, &format!("loading {loading}")));
             return;
         }
         let saved =
             (self.view.io.get_data.days.selection.only()).and_then(|day| on_disk(self, day));
-        match &saved {
-            Some((_, detail)) => muted(ui, detail),
-            None => {
-                if let Some(estimate) = self.view.io.get_data.estimate_line() {
-                    muted(ui, &estimate);
-                }
-            }
-        }
+        // The line is always there, so a pick never moves Play.
+        let line = match &saved {
+            Some((_, detail)) => Some(detail.clone()),
+            None => self.view.io.get_data.estimate_line(),
+        };
+        muted(ui, line.as_deref().unwrap_or(" "));
         let blocked = if self.unserved() {
             Some("No download")
         } else {
@@ -306,6 +260,9 @@ impl BrowserPaint<'_, '_> {
                 .on_disabled_hover_text(blocked.unwrap_or_default())
                 .clicked();
         });
+        if let Some(error) = &self.session.state().error {
+            ui.colored_label(palette.warn(), error);
+        }
         let folder = self.session.state().folder.clone();
         match saved {
             Some(path) if play => {
@@ -379,7 +336,7 @@ impl BrowserPaint<'_, '_> {
             }
         });
         if self.session.state().picker_pending {
-            crate::loading::inline(ui, "waiting for the folder dialog");
+            ui.horizontal(|ui| crate::loading::inline(ui, "waiting for the folder dialog"));
         }
     }
 
@@ -460,6 +417,61 @@ impl BrowserPaint<'_, '_> {
                 }
             });
     }
+}
+
+/// One month of `days`, the saved ones marked; a click picks.
+fn month_grid(ui: &mut egui::Ui, panel: &mut GetDataPanel, days: &BTreeSet<String>, source: &str) {
+    let palette = theme::get(ui.ctx());
+    let shown = panel.month;
+    ui.horizontal(|ui| {
+        if ui.small_button(icons::CARET_LEFT).clicked() {
+            panel.month = shown.offset_months(-1);
+        }
+        let (year, month, _) = shown.ymd();
+        ui.label(format!("{} {year}", month_name(month)));
+        if ui.small_button(icons::CARET_RIGHT).clicked() {
+            panel.month = shown.offset_months(1);
+        }
+    });
+    egui::Grid::new("replay_calendar")
+        .num_columns(7)
+        .spacing([2.0, 2.0])
+        .show(ui, |ui| {
+            for name in ["M", "T", "W", "T", "F", "S", "S"] {
+                muted(ui, name);
+            }
+            ui.end_row();
+            let first = panel.month;
+            for _ in 0..first.weekday() {
+                ui.label("");
+            }
+            let end = first.offset_months(1).day_number();
+            for date in (first.day_number()..end).map(CivilDate::from_day_number) {
+                let iso = date.iso();
+                let number = format!("{:>2}", date.ymd().2);
+                let mut text = egui::RichText::new(number).monospace();
+                if !days.contains(&iso) {
+                    // A button like its neighbours, so the columns line up.
+                    let cell = egui::Button::selectable(false, text.color(palette.text_muted()));
+                    ui.add_enabled(false, cell);
+                } else {
+                    let saved = panel.days.held.contains(&iso);
+                    if saved {
+                        text = text.color(palette.amber()).underline();
+                    }
+                    let picked = panel.days.selection.contains(&iso);
+                    let cell = ui.selectable_label(picked, text);
+                    let hover = if saved { "saved" } else { source };
+                    if cell.on_hover_text(format!("{iso} · {hover}")).clicked() {
+                        let range = ui.input(|i| i.modifiers.shift);
+                        panel.days.selection.click(&iso, days, range);
+                    }
+                }
+                if date.weekday() == 6 {
+                    ui.end_row();
+                }
+            }
+        });
 }
 
 /// An undated recording's row.

@@ -71,7 +71,7 @@ fn an_unmeasurable_clock_raises_the_control_that_answers_it() {
         !fix.contains("--utc-offset-s"),
         "no command-line flags in a window: {fix}"
     );
-    assert!(fix.contains("above"), "it points at the control: {fix}");
+    assert!(fix.contains("Pick the"), "it points at the control: {fix}");
 }
 
 #[test]
@@ -1002,7 +1002,7 @@ fn a_clock_refusal_in_a_queue_points_at_the_clock_control() {
     let DayStatus::Refused { fix: Some(fix), .. } = &statuses(&panel)[0] else {
         panic!("refused with a fix: {:?}", statuses(&panel));
     };
-    assert!(fix.contains("broker clock above"), "{fix}");
+    assert!(fix.contains("Pick the broker clock"), "{fix}");
     assert!(
         fix.contains("press Download again"),
         "a look-up would clear the picks: {fix}"

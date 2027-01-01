@@ -443,7 +443,7 @@ impl GetDataPanel {
             ReplayAnswer::Failed {
                 headline, fix, ask, ..
             } => {
-                let fix = self.raise_question(ask, fix, "look up the days again");
+                let fix = self.raise_question(ask, fix, "look up again");
                 self.phase = Phase::Failed { headline, fix };
                 None
             }
@@ -541,7 +541,7 @@ impl GetDataPanel {
         self.answer = self.answer.take().or(first);
         let what = ask.label.to_lowercase();
         self.ask = Some(ask);
-        Some(format!("Pick the {what} above, then {then}."))
+        Some(format!("Pick the {what}, then {then}."))
     }
 
     /// Start the oldest waiting day of a several-day download, once no job
