@@ -9,7 +9,7 @@ use quantick_feed::plugin::replay_provider;
 use quantick_feed::replay_desk::{CONTEXT_CHOICES, DayBeforeStage, GetDataPanel, Phase};
 use quantick_paper::report::calendar::month_name;
 use quantick_replay::download_selection::{DayStatus, prints};
-use quantick_replay::{SessionEntry, clock::SPEEDS, format};
+use quantick_replay::{Library, SessionEntry, clock::SPEEDS, format};
 use quantick_ui_model::replay_browser::Intent;
 
 use super::BrowserPaint;
@@ -132,9 +132,10 @@ impl BrowserPaint<'_, '_> {
         let panel = &mut self.view.io.get_data;
         let source = replay_provider(&panel.provider).1;
         let days = panel.has_days();
+        let library = self.session.state().library.as_ref();
         // Nothing to pick from is no calendar, rather than an empty month.
         if days {
-            month_grid(ui, panel, &source);
+            month_grid(ui, panel, &source, library);
         }
         let symbol = panel.symbol.trim();
         // One line of one height, whatever it says: Play stays put.
@@ -469,7 +470,12 @@ impl BrowserPaint<'_, '_> {
 }
 
 /// One month of the offered days, the saved ones marked; a click picks.
-fn month_grid(ui: &mut egui::Ui, panel: &mut GetDataPanel, source: &str) {
+fn month_grid(
+    ui: &mut egui::Ui,
+    panel: &mut GetDataPanel,
+    source: &str,
+    library: Option<&Library>,
+) {
     let palette = theme::get(ui.ctx());
     let shown = panel.month;
     ui.horizontal(|ui| {
@@ -508,9 +514,20 @@ fn month_grid(ui: &mut egui::Ui, panel: &mut GetDataPanel, source: &str) {
                     if saved {
                         text = text.color(palette.amber()).underline();
                     }
+                    let tape = library
+                        .filter(|_| saved)
+                        .and_then(|held| held.day(&panel.provider, panel.symbol.trim(), &iso));
+                    let holed = tape.is_some_and(|entry| entry.holed);
+                    if holed {
+                        text = text.color(palette.warn());
+                    }
                     let picked = panel.days.selection.contains(&iso);
                     let cell = ui.selectable_label(picked, text);
-                    let hover = if saved { "saved" } else { source };
+                    let hover = match (holed, saved) {
+                        (true, _) => "saved, with holes",
+                        (_, true) => "saved",
+                        _ => source,
+                    };
                     if cell.on_hover_text(format!("{iso} · {hover}")).clicked() {
                         let keys = ui.input(|i| i.modifiers);
                         let days = panel.shown_days();

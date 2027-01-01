@@ -334,3 +334,21 @@ fn epoch_millis_is_the_inverse_of_civil_parts() {
     let parsed = parse_file(text, ParseOptions::default()).unwrap();
     assert_eq!(parsed.trades[0].timestamp_ms, ms);
 }
+
+#[test]
+fn gap_lines_say_which_stretches_are_missing_or_that_none_is() {
+    type Gaps = Option<&'static [(i64, i64)]>;
+    let rows: [(&str, Gaps); 6] = [
+        ("", None),
+        ("# gap=\n", Some(&[])),
+        ("# gap=50,60\n# gap=10, 20\n", Some(&[(10, 20), (50, 60)])),
+        ("# gap=\n# gap=10,20\n", Some(&[(10, 20)])),
+        // A line that cannot be read is ignored, and never reads as complete.
+        ("# gap=\n# gap=20,10\n", None),
+        ("# gap=10\n# gap=30,40\n# gap=a,b\n", Some(&[(30, 40)])),
+    ];
+    for (lines, expected) in rows {
+        let header = parse_header(&format!("{lines}{CANONICAL_HEADER}\n")).expect(lines);
+        assert_eq!(header.gaps.as_deref(), expected, "{lines:?}");
+    }
+}

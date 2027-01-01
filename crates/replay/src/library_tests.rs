@@ -158,8 +158,9 @@ fn undeclared_timezone_and_unknown_day_come_back_as_notes() {
     let library = scan(scratch.path());
     let session = &library.sessions[0];
     assert!(session.date.is_none());
-    assert_eq!(session.notes.len(), 3, "{:?}", session.notes);
+    assert_eq!(session.notes.len(), 4, "{:?}", session.notes);
     assert!(session.notes.iter().any(|n| n.contains("UTC")));
+    assert!(session.notes.iter().any(|n| n == "holes not checked"));
     assert!(session.notes.iter().any(|n| n.contains("Note")));
     assert!(session.notes.iter().any(|n| n.contains("YYYYMMDD")));
 }
@@ -273,6 +274,7 @@ fn size_labels_scale_with_the_file() {
         notes: Vec::new(),
         provider: None,
         has_context: false,
+        holed: false,
     };
     assert_eq!(entry(512).size_label(), "512 B");
     assert_eq!(entry(2048).size_label(), "2 kB");
