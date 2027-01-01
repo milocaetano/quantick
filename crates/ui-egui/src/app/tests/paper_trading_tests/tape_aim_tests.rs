@@ -445,7 +445,10 @@ fn a_fold_rail_is_chrome_and_the_open_side_still_aims() {
     use quantick_orderflow::LaneFold;
     for fold in [LaneFold::Candles, LaneFold::Tape] {
         let mut h = tape_app(TapeMode::Chart);
-        (h.state_mut().active_tab_mut().tape_mut()).set_lane_fold(fold);
+        (h.state_mut().active_tab_mut().tape_mut()).edit_lane(|lane| {
+            lane.drag_close = Some(fold.view());
+            lane.release_drag_close()
+        });
         h.step();
         let chart = plot(h.state());
         let rail = match fold {

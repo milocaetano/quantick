@@ -173,6 +173,7 @@ fn set_setting<F>(pane: &mut PaneMenuWrite<'_, F>, id: &str, value: toml::Value)
     let mut settings = PaneWrite {
         view: pane.price_view,
         footprint: None,
+        lane: None,
     };
     pane_setting::set(&mut settings, id, &value, SETTABLE_SETTINGS).is_some()
 }

@@ -96,6 +96,7 @@ impl BubbleLook {
         let mut desired = config.clone();
         look.apply_to(&mut desired);
         desired.live_lane.tape_only = config.live_lane.tape_only;
+        desired.live_lane.shut_by_drag = config.live_lane.shut_by_drag;
         desired.set_heat_model(config.heat_model());
         desired.sanitize();
         if desired == *config && self.look_name == look.name {

@@ -41,7 +41,7 @@ pub(crate) fn painted_rail(pane: &ChartPane) -> Option<(LaneSide, egui::Rect)> {
 /// and its prices, or flush against the pane's left edge.
 fn stand(pane: &ChartPane, chart: egui::Rect, side: LaneSide) -> RailStand {
     let holds = RailHolds {
-        charts: 1,
+        charts: usize::from(lane(pane).is_some_and(LiveLaneStyle::dragged_shut)),
         flow: false,
     };
     let mut rail = Rail::at_edge(model_rect(chart), side == LaneSide::Tape, holds);

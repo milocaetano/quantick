@@ -120,9 +120,12 @@ impl LiveLaneStyle {
 
     /// Show `view`, the one write every door but a hand's goes through; answers
     /// whether the view changed. A view already showing writes nothing; moving
-    /// to candles only clears `tape_only`.
+    /// to candles only clears `tape_only`. A side dragged shut comes back at the
+    /// size it had.
     pub fn set_view(&mut self, view: LaneView) -> bool {
-        if view == LaneView::Beside {
+        if view == LaneView::Beside && self.shut_by_drag {
+            self.show_by_hand(view)
+        } else if view == LaneView::Beside {
             self.open_beside()
         } else {
             self.write_view(view)
@@ -149,6 +152,7 @@ impl LiveLaneStyle {
         }
         self.enabled = view != LaneView::CandlesOnly;
         self.tape_only = view == LaneView::TapeOnly;
+        (self.shut_by_drag, self.pane_set) = (false, true);
         true
     }
 }
