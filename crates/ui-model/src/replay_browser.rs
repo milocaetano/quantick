@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use quantick_control_wire::windows::{REPLAY_BROWSER, REPLAY_FORMAT_HELP};
 
-use quantick_replay::{Library, SessionEntry};
+use quantick_replay::{Library, ProblemKind, SessionEntry};
 
 #[derive(Debug, Default)]
 enum ScanSelection {
@@ -35,6 +35,37 @@ pub struct State {
     market_catalogue: Vec<String>,
     market_unserved: Vec<String>,
     scan_selection: ScanSelection,
+    /// The tab on screen.
+    stand: Stand,
+    /// The tab a download's Play was pressed in, then the one its file loads for.
+    wanted: Option<Stand>,
+    landed: Option<Stand>,
+}
+
+/// A chart tab, as far as a download's Play cares.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Stand {
+    pub tab: u64,
+    pub feed: String,
+    pub symbol: String,
+    /// The recording it plays.
+    pub replay: Option<PathBuf>,
+    /// Why a replay must not take this tab now.
+    pub held: Option<&'static str>,
+}
+
+impl Stand {
+    /// Why a Play pressed on `self` may no longer happen on `now`.
+    fn refusal(&self, now: &Self) -> Option<&'static str> {
+        if self.tab != now.tab {
+            Some("you changed tabs")
+        } else if (&self.feed, &self.symbol, &self.replay) != (&now.feed, &now.symbol, &now.replay)
+        {
+            Some("the chart's source changed")
+        } else {
+            now.held
+        }
+    }
 }
 
 impl Default for State {
@@ -58,6 +89,9 @@ impl Default for State {
             market_catalogue: Vec::new(),
             market_unserved: Vec::new(),
             scan_selection: ScanSelection::First,
+            stand: Stand::default(),
+            wanted: None,
+            landed: None,
         }
     }
 }
@@ -105,6 +139,49 @@ impl State {
             .collect();
         self.rebuild_offerings();
         true
+    }
+
+    /// The tab on screen, told every pass.
+    pub fn observe_stand(
+        &mut self,
+        tab: u64,
+        (feed, symbol): (&str, &str),
+        replay: Option<&Path>,
+        held: Option<&'static str>,
+    ) {
+        let now = &mut self.stand;
+        (now.tab, now.held) = (tab, held);
+        if now.feed != feed || now.symbol != symbol || now.replay.as_deref() != replay {
+            now.feed = feed.to_owned();
+            now.symbol = symbol.to_owned();
+            now.replay = replay.map(Path::to_owned);
+        }
+    }
+
+    /// Why the folder offers no day, as the calendar's line says it.
+    #[must_use]
+    pub fn folder_problem(&self) -> Option<&'static str> {
+        let Some(library) = &self.library else {
+            return self
+                .folder
+                .trim()
+                .is_empty()
+                .then_some("no replay folder set");
+        };
+        let mut about_folder = library.problems.iter().filter(|one| one.path.is_none());
+        about_folder.find_map(|one| match one.kind {
+            ProblemKind::FolderMissing => Some("the folder does not exist"),
+            ProblemKind::NotAFolder => Some("the folder is a file"),
+            ProblemKind::FolderUnreadable => Some("the folder cannot be read"),
+            ProblemKind::NoSessions => Some("the folder holds no recording"),
+            ProblemKind::ScanTruncated => Some("the folder scan stopped early"),
+            _ => None,
+        })
+    }
+
+    /// Say that the landed day stays unplayed.
+    fn keep_unplayed(&mut self, why: &str) {
+        self.error = Some(format!("Saved, not played: {why}."));
     }
 
     fn rebuild_offerings(&mut self) {
@@ -171,8 +248,22 @@ impl State {
         let Some(entry) = self.selected_entry() else {
             return Effects::default();
         };
-        let path = entry.path.clone();
-        self.loading = Some(entry.label());
+        let (path, label) = (entry.path.clone(), entry.label());
+        self.load(path, label)
+    }
+
+    /// Open `path`, listed by the last scan or not.
+    fn play(&mut self, path: PathBuf) -> Effects {
+        self.select_path(&path);
+        self.autoplay = true;
+        let listed = self.selected_entry().map(SessionEntry::label);
+        let label = listed.unwrap_or_else(|| path.display().to_string());
+        self.load(path, label)
+    }
+
+    fn load(&mut self, path: PathBuf, label: String) -> Effects {
+        self.landed = None;
+        self.loading = Some(label);
         self.error = None;
         Effects {
             local: Some(LocalEffect::Load {
@@ -223,6 +314,10 @@ pub enum Intent {
     LookUp(String),
     /// Play this recording now.
     Play(PathBuf),
+    /// Play was pressed on a day still to be downloaded.
+    WantPlay,
+    /// That day is on disk: play it if the tab still stands as it did.
+    Landed(PathBuf),
     SetSpeed(f32),
     SetAutoplay(bool),
     SetShowFormat(bool),
@@ -348,10 +443,19 @@ impl crate::Model for Model {
                     symbol,
                 });
             }
-            Intent::Play(path) => {
-                state.select_path(&path);
-                state.autoplay = true;
-                return state.load_selected();
+            Intent::Play(path) => return state.play(path),
+            Intent::WantPlay => state.wanted = Some(state.stand.clone()),
+            Intent::Landed(path) => {
+                let Some(pressed) = state.wanted.take() else {
+                    return Effects::default();
+                };
+                if let Some(why) = pressed.refusal(&state.stand) {
+                    state.keep_unplayed(why);
+                } else {
+                    let effects = state.play(path);
+                    state.landed = Some(pressed);
+                    return effects;
+                }
             }
             Intent::SetSpeed(speed) => state.speed = speed,
             Intent::SetAutoplay(autoplay) => state.autoplay = autoplay,
@@ -374,8 +478,14 @@ impl crate::Model for Model {
             Intent::LoadStarted | Intent::LookedUp => {}
             Intent::LoadCompleted(result) => {
                 state.loading = None;
+                let pressed = state.landed.take();
                 match result {
                     Ok(()) => {
+                        let refusal = pressed.and_then(|one| one.refusal(&state.stand));
+                        if let Some(why) = refusal {
+                            state.keep_unplayed(why);
+                            return Effects::default();
+                        }
                         state.browser_open = false;
                         state.error = None;
                         return Effects {

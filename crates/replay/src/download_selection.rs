@@ -1,7 +1,7 @@
 //! Which days the Get data calendar picked, and what downloading them means.
 //!
-//! A click toggles an offered day, a Shift+click adds every offered day from
-//! the last one clicked, and a several-day download is a queue: oldest first,
+//! A click picks an offered day alone, Ctrl+click toggles one, Shift+click adds
+//! every offered day from the last one clicked, and a several-day download is a queue: oldest first,
 //! one single-day request at a time, skipping days the folder already holds.
 //! [`DownloadDays`] is the tab's whole state; each row's request is built from
 //! a [`DayTemplate`] frozen when Download was clicked, so a mid-queue edit never
@@ -72,6 +72,15 @@ impl DaySelection {
             }
         }
         self.anchor = Some(day.to_owned());
+    }
+
+    /// A click as the calendar reads it: alone it picks `day` only, `toggle`
+    /// (Ctrl) adds or removes it, `extend` (Shift) takes the range.
+    pub fn press(&mut self, day: &str, offered: &BTreeSet<String>, toggle: bool, extend: bool) {
+        if !toggle && !extend && offered.contains(day) {
+            self.clear();
+        }
+        self.click(day, offered, extend);
     }
 
     /// Forget every pick and the anchor: another contract's days are not this

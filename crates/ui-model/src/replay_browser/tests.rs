@@ -486,3 +486,61 @@ fn the_offered_contracts_lead_with_the_chart_and_never_repeat() {
     let offered = view.offered_symbols;
     assert_eq!(offered, vec!["WINV26".to_owned(), "WINQ26".to_owned()]);
 }
+
+/// A downloaded day takes the tab only while the tab still stands as Play
+/// left it, both when it lands and when its file is handed over.
+#[test]
+fn a_landed_day_plays_only_where_play_was_pressed() {
+    type Change = (
+        u64,
+        &'static str,
+        Option<&'static str>,
+        Option<&'static str>,
+    );
+    const SAME: Change = (1, "WINJ26", None, None);
+    let rows: [(Change, Option<&str>); 6] = [
+        (SAME, None),
+        ((2, "WINJ26", None, None), Some("you changed tabs")),
+        (
+            (1, "WDOJ26", None, None),
+            Some("the chart's source changed"),
+        ),
+        (
+            (1, "WINJ26", Some("other.csv"), None),
+            Some("the chart's source changed"),
+        ),
+        (
+            (1, "WINJ26", None, Some("a position or order is open")),
+            Some("a position or order is open"),
+        ),
+        (
+            (1, "WINJ26", None, Some("a strategy is armed")),
+            Some("a strategy is armed"),
+        ),
+    ];
+    let observe = |state: &mut State, (tab, symbol, replay, held): Change| {
+        state.observe_stand(tab, ("mt5", symbol), replay.map(Path::new), held);
+    };
+    let path = PathBuf::from("recordings/WINJ26/2026-03-16.csv");
+    for (change, why) in rows {
+        for before_landing in [true, false] {
+            let mut state = State::default();
+            observe(&mut state, SAME);
+            Model::update(&mut state, Intent::WantPlay);
+            if before_landing {
+                observe(&mut state, change);
+            }
+            let landed = Model::update(&mut state, Intent::Landed(path.clone()));
+            let loads = !before_landing || why.is_none();
+            assert_eq!(landed.local.is_some(), loads, "{change:?}");
+            observe(&mut state, change);
+            let opened = loads && {
+                let done = Model::update(&mut state, Intent::LoadCompleted(Ok(())));
+                done.open_loaded.is_some()
+            };
+            assert_eq!(opened, why.is_none(), "{change:?} {before_landing}");
+            let line = why.map(|why| format!("Saved, not played: {why}."));
+            assert_eq!(state.error, line, "{change:?} {before_landing}");
+        }
+    }
+}

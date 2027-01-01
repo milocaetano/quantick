@@ -45,8 +45,7 @@ pub(crate) struct View {
     asked: Effects,
     /// Whether the page was drawn since the last pump.
     shown: bool,
-    /// The chart on screen, and whether this pass is another window's.
-    chart: u64,
+    /// Whether this pass is another window's.
     background: bool,
     /// The page took the chart's market, once.
     seeded: bool,
@@ -84,6 +83,8 @@ impl ReplayIo {
                 Intent::PickerStarted
             }
             LocalEffect::Load { path, day_before } => {
+                // Every play goes through here, and the newest one wins.
+                self.get_data.forget_play();
                 self.loader.start(path, day_before);
                 Intent::LoadStarted
             }
@@ -136,7 +137,7 @@ impl View {
             dispatch(session, &mut self.io, event);
         }
         if let Some(path) = play {
-            dispatch(session, &mut self.io, Intent::Play(path));
+            dispatch(session, &mut self.io, Intent::Landed(path));
         }
         if let Some(result) = self.io.loader.poll() {
             dispatch(
@@ -274,11 +275,6 @@ impl ReplayBrowserExt for ReplayBrowser {
     fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>) {
         self.view.pass_link = link.cloned();
         self.view.background = market.chart.is_none();
-        if let Some(chart) = market.chart
-            && std::mem::replace(&mut self.view.chart, chart) != chart
-        {
-            self.view.io.get_data.forget_play();
-        }
         self.model_state
             .observe_market(market.current, &market.catalogue, &market.unserved);
     }

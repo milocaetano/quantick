@@ -1,6 +1,5 @@
 //! The drawer's replay page: a market, its days, Play and Download.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use eframe::egui;
@@ -9,7 +8,7 @@ use quantick_engine::civil::CivilDate;
 use quantick_feed::replay_desk::{CONTEXT_CHOICES, DayBeforeStage, GetDataPanel, Phase};
 use quantick_paper::report::calendar::month_name;
 use quantick_replay::download_selection::{DayStatus, prints};
-use quantick_replay::{SessionEntry, clock::SPEEDS, format};
+use quantick_replay::{SessionDate, SessionEntry, clock::SPEEDS, format};
 use quantick_ui_model::replay_browser::Intent;
 
 use super::BrowserPaint;
@@ -20,8 +19,10 @@ use crate::theme::{self, supporting_label};
 fn on_disk(page: &BrowserPaint<'_, '_>, day: &str) -> Option<(PathBuf, String)> {
     let symbol = page.view.io.get_data.symbol.trim();
     let library = page.session.state().library.as_ref()?;
+    // Parsed once: this runs each frame.
+    let day = Some(SessionDate::parse(day)?);
     (library.sessions.iter())
-        .find(|entry| entry.symbol == symbol && entry.date.is_some_and(|date| date.label() == day))
+        .find(|entry| entry.symbol == symbol && entry.date == day)
         .map(|entry| (entry.path.clone(), entry.detail_line()))
 }
 
@@ -73,10 +74,8 @@ impl BrowserPaint<'_, '_> {
 
     fn draw_market(&mut self, ui: &mut egui::Ui) {
         let mut typed = self.view.io.get_data.symbol.clone();
-        let busy = self.view.io.get_data.is_busy();
         let field = egui::TextEdit::singleline(&mut typed)
             .hint_text("Market")
-            .interactive(!busy)
             .desired_width(f32::INFINITY);
         let response = ui.add(field);
         if response.changed() {
@@ -98,7 +97,7 @@ impl BrowserPaint<'_, '_> {
                     typed == *symbol,
                     egui::RichText::new(symbol).monospace(),
                 );
-                if ui.add_enabled(!busy, chip).on_hover_text(&source).clicked() {
+                if ui.add(chip).on_hover_text(&source).clicked() {
                     picked = Some(symbol.clone());
                 }
             }
@@ -112,14 +111,15 @@ impl BrowserPaint<'_, '_> {
     }
 
     fn draw_calendar(&mut self, ui: &mut egui::Ui) {
-        let mut look_up = false;
+        let (mut look_up, mut cancel) = (false, false);
         let unserved = self.unserved();
+        let problem = self.session.state().folder_problem();
         let panel = &mut self.view.io.get_data;
         let source = panel.source.label();
-        let days = panel.shown_days();
+        let days = panel.has_days();
         // Nothing to pick from is no calendar, rather than an empty month.
-        if !days.is_empty() {
-            month_grid(ui, panel, &days, &source);
+        if days {
+            month_grid(ui, panel, &source);
         }
         let symbol = panel.symbol.trim();
         // One line of one height, whatever it says: Play stays put.
@@ -129,12 +129,23 @@ impl BrowserPaint<'_, '_> {
                 muted(ui, &format!("No download for {symbol}."));
             } else if matches!(panel.phase, Phase::Probing) {
                 crate::loading::inline(ui, &format!("asking {source}"));
-            } else if !symbol.is_empty() && !panel.looked_up() && !panel.is_busy() {
+                cancel = ui.button("Cancel").clicked();
+                return;
+            }
+            if !symbol.is_empty() && !panel.looked_up() && !panel.is_busy() {
                 look_up = ui.link(format!("Days from {source}")).clicked();
-            } else if days.is_empty() && !symbol.is_empty() && !panel.is_busy() {
-                muted(ui, "No days.");
+            }
+            if !days && !symbol.is_empty() && !panel.is_busy() {
+                match problem {
+                    Some(why) => muted(ui, &format!("No days: {why}.")),
+                    None if panel.looked_up() => muted(ui, "No days."),
+                    None => {}
+                }
             }
         });
+        if cancel {
+            panel.cancel();
+        }
         if look_up {
             self.look_up();
         }
@@ -145,6 +156,12 @@ impl BrowserPaint<'_, '_> {
         let palette = theme::get(ui.ctx());
         let panel = &mut self.view.io.get_data;
         let mut cancel = false;
+        // A download left running for another market says whose it is.
+        let other = panel.other_market().map(str::to_owned);
+        let quiet = matches!(panel.phase, Phase::Idle) && panel.day_before_stage.is_none();
+        if let Some(market) = other.filter(|_| !quiet || panel.days.batch().is_some()) {
+            muted(ui, &market);
+        }
         match &panel.phase {
             Phase::Failed { headline, fix } => {
                 ui.colored_label(palette.warn(), headline);
@@ -265,11 +282,11 @@ impl BrowserPaint<'_, '_> {
         }
         let folder = self.session.state().folder.clone();
         match saved {
-            Some(path) if play => {
-                self.view.io.get_data.forget_play();
-                self.dispatch(Intent::Play(path));
+            Some(path) if play => self.dispatch(Intent::Play(path)),
+            _ if play => {
+                self.view.io.get_data.download_and_play(&folder);
+                self.dispatch(Intent::WantPlay);
             }
-            _ if play => self.view.io.get_data.download_and_play(&folder),
             _ if download => self.view.io.get_data.download(&folder),
             _ => {}
         }
@@ -340,20 +357,32 @@ impl BrowserPaint<'_, '_> {
         }
     }
 
-    /// Recordings no calendar can hold: their name says no date.
+    /// Recordings the calendar cannot reach: no date in the name, or a second
+    /// file of one market and day.
     fn draw_other_files(&mut self, ui: &mut egui::Ui) {
         let Some(library) = self.session.state().library.as_ref() else {
             return;
         };
-        let undated: Vec<(PathBuf, String)> = (library.sessions.iter())
-            .filter(|entry| entry.date.is_none())
-            .map(|entry| (entry.path.clone(), row(entry)))
-            .collect();
-        if undated.is_empty() {
+        // Sorted by market then day, so a day's second file follows its first.
+        let mut first: Option<&SessionEntry> = None;
+        let mut others: Vec<(PathBuf, String)> = Vec::new();
+        for entry in &library.sessions {
+            let day = |one: &SessionEntry| (one.symbol.clone(), one.date);
+            if entry.date.is_none() {
+                others.push((entry.path.clone(), row(entry)));
+            } else if first.is_some_and(|first| day(first) == day(entry)) {
+                let file = entry.path.file_name().unwrap_or_default();
+                let label = format!("{} · {}", row(entry), file.to_string_lossy());
+                others.push((entry.path.clone(), label));
+            } else {
+                first = Some(entry);
+            }
+        }
+        if others.is_empty() {
             return;
         }
         muted(ui, "Other files");
-        for (path, label) in undated {
+        for (path, label) in others {
             if ui.selectable_label(false, label).clicked() {
                 self.dispatch(Intent::Play(path));
             }
@@ -419,8 +448,8 @@ impl BrowserPaint<'_, '_> {
     }
 }
 
-/// One month of `days`, the saved ones marked; a click picks.
-fn month_grid(ui: &mut egui::Ui, panel: &mut GetDataPanel, days: &BTreeSet<String>, source: &str) {
+/// One month of the offered days, the saved ones marked; a click picks.
+fn month_grid(ui: &mut egui::Ui, panel: &mut GetDataPanel, source: &str) {
     let palette = theme::get(ui.ctx());
     let shown = panel.month;
     ui.horizontal(|ui| {
@@ -450,7 +479,7 @@ fn month_grid(ui: &mut egui::Ui, panel: &mut GetDataPanel, days: &BTreeSet<Strin
                 let iso = date.iso();
                 let number = format!("{:>2}", date.ymd().2);
                 let mut text = egui::RichText::new(number).monospace();
-                if !days.contains(&iso) {
+                if !panel.offers(&iso) {
                     // A button like its neighbours, so the columns line up.
                     let cell = egui::Button::selectable(false, text.color(palette.text_muted()));
                     ui.add_enabled(false, cell);
@@ -463,8 +492,9 @@ fn month_grid(ui: &mut egui::Ui, panel: &mut GetDataPanel, days: &BTreeSet<Strin
                     let cell = ui.selectable_label(picked, text);
                     let hover = if saved { "saved" } else { source };
                     if cell.on_hover_text(format!("{iso} · {hover}")).clicked() {
-                        let range = ui.input(|i| i.modifiers.shift);
-                        panel.days.selection.click(&iso, days, range);
+                        let keys = ui.input(|i| i.modifiers);
+                        let days = panel.shown_days();
+                        (panel.days.selection).press(&iso, &days, keys.command, keys.shift);
                     }
                 }
                 if date.weekday() == 6 {

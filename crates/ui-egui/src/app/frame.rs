@@ -408,8 +408,9 @@ impl QuantickApp {
     fn draw_replay_browser_stage(&mut self, ui: &mut egui::Ui, focused: bool) {
         let (asked, tabs, config) = (&mut self.chrome.windows, &self.runtime.tabs, &self.config);
         let chart = focused.then(|| tabs.active_id());
-        let action =
-            panels::draw_replay_browser(ui, &mut self.surfaces, tabs, config, asked, chart);
+        let surface = &mut self.chrome.title_bar.surface;
+        let surfaces = &mut self.surfaces;
+        let action = panels::draw_replay_browser(ui, surfaces, tabs, config, asked, chart, surface);
         frame_calls::settle_replay_browser(self, action);
     }
 
