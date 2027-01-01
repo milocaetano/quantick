@@ -12,6 +12,9 @@ bridged = true
 default_symbols = ["WIN$N", "WDO$N"]
 recovery_hint = "Check that MetaTrader 5 is running and logged in. The plugin starts the tick bridge itself unless that setting is off."
 
+[replay]
+command = ["quantick-plugin-metatrader", "replay"]
+
 [starting_capabilities]
 book_capture = true
 traded_volume = true

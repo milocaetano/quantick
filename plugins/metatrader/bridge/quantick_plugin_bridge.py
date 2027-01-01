@@ -3,9 +3,10 @@
 
     python quantick_plugin_bridge.py --exit-with PID --symbol WINQ26 --port 9100
     python quantick_plugin_bridge.py --exit-with PID query symbols
+    python quantick_plugin_bridge.py --exit-with PID export --symbol WINQ26 ...
 
 The first form is `quantick_bridge.py`, the second `quantick_plugin_query.py`,
-each with its own arguments. Either ends when process PID does, however it
+the third `../tools/export_session.py`, each with its own arguments. Each ends when process PID does, however it
 ends: a killed plugin leaves no bridge running.
 """
 from __future__ import annotations
@@ -61,6 +62,13 @@ def main(argv: list[str]) -> int:
         import quantick_plugin_query
 
         return quantick_plugin_query.main(argv[1:])
+    if argv[:1] == ["export"]:
+        tools = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools")
+        sys.path.insert(0, os.path.normpath(tools))
+        import export_session
+
+        sys.argv = [export_session.__file__, *argv[1:]]
+        return export_session.main()
     import quantick_bridge
 
     sys.argv = [quantick_bridge.__file__, *argv]
