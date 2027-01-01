@@ -414,7 +414,7 @@ fn replay_loaded_payload_opens_active_tab_and_clears_host_wait() {
     let instrument = root.join("WINJ26");
     std::fs::create_dir_all(&instrument).unwrap();
     std::fs::write(instrument.join("20260316.csv"),
-        "# quantick-replay 1\n# symbol=WINJ26\n# timezone=+00:00\nDate,Time,Price,Volume,Side\n2026-03-16,10:00:00.000,100,1,B\n").unwrap();
+        "# quantick-replay 1\n# symbol=WINJ26\n# timezone=+00:00\nDate,Time,Price,Volume,Side\n2026-03-17,10:00:00.000,100,1,B\n").unwrap();
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(50);
     let _second = open_second_tab(&mut app, &ctx, "ETHUSDT");
@@ -440,6 +440,27 @@ fn replay_loaded_payload_opens_active_tab_and_clears_host_wait() {
         |app: &QuantickApp| (app.active_tab().loading).is_active(LoadingTask::ReplaySession);
     let session = opened(&app).expect("opened");
     assert_eq!(session.symbol, "WINJ26");
+    // The replay's lock counts the recording's day, not its print's date.
+    {
+        use quantick_paper::trading_lock::{LockHandle, LockRules, TradingLock};
+        let tab = app.runtime.tabs.active_index();
+        let paper = &mut app.runtime.tabs.runtime_mut(tab).paper;
+        let account = paper.account_mut();
+        let mut account = account.borrow_mut();
+        account.set_trading_lock(LockHandle::new(TradingLock::new(
+            LockRules::default(),
+            None,
+        )));
+        account.seed(&quantick_engine::Trade {
+            agg_id: 0,
+            timestamp_ms: session.day_start_ms(),
+            price: rust_decimal::Decimal::from(100),
+            quantity: rust_decimal::Decimal::ONE,
+            side: quantick_engine::Side::Buy,
+        });
+        let lock = account.lock_on(quantick_paper::route::Route::Sim).expect("its own");
+        assert_eq!(lock.report().session_date.as_deref(), Some("2026-03-16"));
+    }
     assert!(
         app.runtime.tabs[0].link.replay.is_none(),
         "background tab receives no Open"

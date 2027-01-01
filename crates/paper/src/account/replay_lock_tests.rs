@@ -445,3 +445,51 @@ fn a_recording_waits_for_the_live_rules_and_never_for_the_live_day() {
         }
     }
 }
+
+/// 00:00 at -03:00 on 2025-12-04.
+const MIDNIGHT: i64 = OPEN + 900 * MINUTE;
+
+/// One losing close pauses entries for 15 minutes.
+fn pausing_at_once() -> LockRules {
+    let mut rules = pausing();
+    rules.pause.after_losses = 1;
+    rules
+}
+
+#[test]
+fn a_recorded_day_stays_one_day_across_local_midnight() {
+    let dated = |at| Some(CivilDate::from_ms(at, HOME));
+    let rows = [
+        ("named", dated(MIDNIGHT), MIDNIGHT - MINUTE, "2025-12-04"),
+        ("unnamed", None, MIDNIGHT - MINUTE, "2025-12-03"),
+        ("within one date", dated(OPEN), OPEN, "2025-12-03"),
+    ];
+    for (name, named, from, date) in rows {
+        let dir = ScratchDir::new("replay-midnight");
+        let mut account = chart(&dir, &host(pausing_at_once()), SessionSource::Replay);
+        account.set_recorded_day(Some((from, named)));
+        // The day joined in front keeps its own local date.
+        account.seed(&print(from - 1_440 * MINUTE, 1000));
+        let yesterday = CivilDate::from_ms(from - 1_440 * MINUTE, HOME).iso();
+        assert_eq!(day(&account).0.session_date, Some(yesterday), "{name}");
+        lose(&mut account, from, 10);
+        account.on_trade(&print(from + 2 * MINUTE, 990));
+        assert!(!buy(&mut account), "{name}: the loss still counts");
+        let (report, result, _) = day(&account);
+        assert_eq!(report.session_date.as_deref(), Some(date), "{name}");
+        assert_eq!(result, "-10", "{name}");
+    }
+}
+
+#[test]
+fn a_live_day_still_resets_at_local_midnight() {
+    let dir = ScratchDir::new("live-midnight");
+    let host = host(pausing_at_once());
+    // 23:59 on the live date.
+    tell(&host, LIVE + 899 * MINUTE);
+    let mut account = chart(&dir, &host, SessionSource::Live);
+    lose(&mut account, OPEN, 10);
+    assert!(!buy(&mut account), "paused");
+    tell(&host, LIVE + 901 * MINUTE);
+    assert!(buy(&mut account), "a new day");
+}
