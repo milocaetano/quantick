@@ -841,9 +841,10 @@ async fn report_missing_script(script: &str, roots: &[PathBuf], sup: &Supervisio
     let notice = FeedNotice::attention(
         "The MetaTrader bridge script was not found",
         format!(
-            "Looked for {script}{searched}. The Windows package has it in plugins/metatrader/bridge beside \
-             the app, a source checkout in plugins/metatrader/bridge at its root. Restore it and press \
-             {button}, or correct bridge_command in your configuration and restart quantick."
+            "Looked for {script}{searched}. The Windows package has it in \
+             plugins/metatrader/bridge beside the app, a source checkout at the same place under \
+             its root. Restore it and press {button}, or correct bridge_command in your \
+             configuration and restart quantick."
         ),
     );
     sup.latch.raise(Some(notice.clone()), None);
