@@ -17,6 +17,7 @@ mod bbo;
 mod heat_scale;
 mod ingest;
 mod openings;
+mod packed;
 mod print_gaps;
 mod queries;
 #[cfg(test)]
@@ -24,11 +25,15 @@ mod reconcile_tests;
 mod runs;
 mod settings;
 mod tape_range;
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod two_hours_tests;
 pub use bbo::{BboStep, BboTrail};
 pub use heat_scale::HeatScale;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixtures;
 pub use openings::{RecordedOpeningAnchors, RecordedOpenings};
+pub(crate) use packed::ClosedRuns;
 
 /// How far, relative to the larger of the two, a bucket's live total may move
 /// from its open run's quantity before a new run is cut. Every depth fact read
@@ -41,7 +46,7 @@ pub type RestingSide = BookSide;
 pub type AggressorSide = Side;
 
 /// One constant-quantity interval at one aggregated price bucket.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LiquidityRun {
     /// Synchronization generation. Runs never cross a generation boundary.
     pub generation: u64,
@@ -106,6 +111,25 @@ pub struct BookEviction {
     pub captured_from_ms: i64,
     /// The first instant whose book is still kept.
     pub retained_from_ms: i64,
+}
+
+/// How much book is held, and what keeps it from being more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BookHeld {
+    /// Market time from the oldest book held to the newest, gaps included.
+    pub span_ms: i64,
+    pub limit: HeldLimit,
+}
+
+/// What ends the held book at its old side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldLimit {
+    /// Nothing: it is held since the recording began.
+    Start,
+    /// [`CaptureConfig::retention_ms`].
+    Retention,
+    /// A run, print or byte cap, before retention.
+    Memory,
 }
 
 /// An interval across which the renderer must not connect liquidity runs.
@@ -262,7 +286,7 @@ type LevelKey = (SideKey, Decimal);
 /// `quantity_diverged`); smaller churn is absorbed into the open run, whose
 /// recorded quantity stays the value observed when it opened. Reductions read
 /// these runs, so they are exact only to that band ([`DEPTH_PRECISION`]).
-/// Closed runs are bounded; active levels are retained separately so a
+/// Closed runs are bounded and held packed (`packed`); active levels are retained separately so a
 /// capacity limit can never corrupt the current book view.
 #[derive(Debug, Clone)]
 pub struct LiquidityHistory<C: CaptureSettings = CaptureConfig> {
@@ -294,10 +318,13 @@ pub struct LiquidityHistory<C: CaptureSettings = CaptureConfig> {
     /// [`Self::book_eviction`]: where the recorded book began, and the first
     /// instant whose book retention or a cap has kept.
     book_eviction: Option<BookEviction>,
+    /// The latest instant a run or byte cap cut the book at, which tells its
+    /// cuts from retention's.
+    memory_cut_ms: Option<i64>,
     /// The print count cap leaves every print at or after this instant: the
     /// drawn tape's live half (`protect_prints_from`).
     protected_from_ms: Option<i64>,
-    archived: VecDeque<LiquidityRun>,
+    archived: ClosedRuns,
     active: BTreeMap<LevelKey, LiquidityRun>,
     /// Levels the book held on each side (bids, asks) when it was last
     /// reconciled: what tells a ladder that slid from one that thinned.
@@ -352,8 +379,9 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             runs_evicted_through_ms: None,
             truncated_through_ms: None,
             book_eviction: None,
+            memory_cut_ms: None,
             protected_from_ms: None,
-            archived: VecDeque::new(),
+            archived: ClosedRuns::default(),
             active: BTreeMap::new(),
             side_levels: (0, 0),
             aggressions: VecDeque::new(),
