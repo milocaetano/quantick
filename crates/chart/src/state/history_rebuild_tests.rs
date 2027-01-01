@@ -76,13 +76,17 @@ fn bars_made_beside_the_frame_are_the_ones_the_frame_would_make() {
     let mut displayed = ChartState::new(TICK.of(3));
     displayed.set_footprint_enabled(true);
     displayed.print_ranges_mut().want(true);
-    displayed.print_ranges_mut().note_gaps(&[(4_500, 5_500)], None);
+    displayed
+        .print_ranges_mut()
+        .note_gaps(&[(4_500, 5_500)], None);
     displayed.ingest_backfill(&(1..20).map(trade).collect::<Vec<_>>());
     for (case, gap_moves) in [("unchanged", false), ("a gap since", true)] {
         let rebuild = displayed.history_rebuild(Vec::new()).cut_by(TICK.of(2));
         let mut recut = rebuild.run(|| false).unwrap();
         if gap_moves {
-            displayed.print_ranges_mut().note_gaps(&[(8_500, 9_500)], None);
+            displayed
+                .print_ranges_mut()
+                .note_gaps(&[(8_500, 9_500)], None);
         }
         recut.advance_history_revision(&displayed);
         // A bar closed while the recut caught up.

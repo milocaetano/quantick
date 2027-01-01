@@ -44,8 +44,8 @@ impl ChartState {
         // Gaps marked while the recut ran.
         let ranges = displayed.print_ranges();
         let noted = self.print_ranges_mut();
-        let moved = noted.note_gaps(ranges.gaps(), ranges.whole_from_ms())
-            | noted.want(ranges.wanted());
+        let moved =
+            noted.note_gaps(ranges.gaps(), ranges.whole_from_ms()) | noted.want(ranges.wanted());
         // Bars made beside the frame still stand, unless a gap or the
         // demand for prints changed them.
         let made = self.replay.take().filter(|_| !moved);
@@ -92,8 +92,8 @@ impl HistoryRebuild {
             tape.extend_from_slice(chunk);
         }
         self.state.trades = tape;
-        let made = rebuild_until(&mut self.state, &mut cancelled)
-            && self.state.make_replay(cancelled);
+        let made =
+            rebuild_until(&mut self.state, &mut cancelled) && self.state.make_replay(cancelled);
         made.then_some(self.state)
     }
 }
