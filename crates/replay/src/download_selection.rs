@@ -19,8 +19,8 @@ use std::collections::BTreeSet;
 use std::ops::Bound;
 use std::path::PathBuf;
 
-use crate::Library;
 use crate::deals::grouped;
+use crate::{Library, SessionEntry};
 
 /// Roughly how many bytes one tick costs in the replay format, measured on a
 /// real B3 export (19,139,000 bytes for 389,622 prints). Sizes the estimate
@@ -126,15 +126,19 @@ impl DaySelection {
 /// The days of `symbol` whose tape the scanned folder holds, `YYYY-MM-DD`; the
 /// symbol is matched exactly.
 #[must_use]
-pub fn held_days(library: &Library, symbol: &str) -> BTreeSet<String> {
-    days_of(library, symbol, false)
+pub fn held_days(library: &Library, provider: &str, symbol: &str) -> BTreeSet<String> {
+    days_of(library, symbol, |held| held.is_of(provider))
 }
 
-fn days_of(library: &Library, symbol: &str, whole: bool) -> BTreeSet<String> {
+fn days_of(
+    library: &Library,
+    symbol: &str,
+    wanted: impl Fn(&SessionEntry) -> bool,
+) -> BTreeSet<String> {
     library
         .sessions
         .iter()
-        .filter(|held| held.symbol == symbol && (held.has_context || !whole))
+        .filter(|held| held.symbol == symbol && wanted(held))
         .filter_map(|held| held.date.map(|d| d.label()))
         .collect()
 }
@@ -143,12 +147,16 @@ fn days_of(library: &Library, symbol: &str, whole: bool) -> BTreeSet<String> {
 /// symbol rather than once per frame.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HeldDays {
-    /// The symbol these were read for; `None` until read, and after a rescan.
-    symbol: Option<String>,
+    /// The provider and symbol these were read for; `None` until read, and
+    /// after a rescan.
+    market: Option<(String, String)>,
     /// Days whose tape and run-up are both in the folder.
     whole: BTreeSet<String>,
     /// Days whose tape is in the folder, run-up or not.
     tapes: BTreeSet<String>,
+    /// Those in the folder a download writes to, where a replay looks for its
+    /// day before.
+    here: BTreeSet<String>,
 }
 
 impl HeldDays {
@@ -160,18 +168,23 @@ impl HeldDays {
 
     /// The folder was scanned again: read it afresh on the next refresh.
     pub fn rescanned(&mut self) {
-        self.symbol = None;
+        self.market = None;
     }
 
-    /// Read `library` for `symbol`, unless that is what is already held.
-    pub fn refresh(&mut self, library: Option<&Library>, symbol: &str) {
-        if self.symbol.as_deref() == Some(symbol) {
+    /// Read `library` for the market, unless that is what is already held.
+    pub fn refresh(&mut self, library: Option<&Library>, provider: &str, symbol: &str) {
+        let held = self.market.as_ref();
+        if held.is_some_and(|(whose, held)| whose == provider && held == symbol) {
             return;
         }
-        let read = |whole| library.map_or_else(BTreeSet::new, |l| days_of(l, symbol, whole));
-        self.whole = read(true);
-        self.tapes = read(false);
-        self.symbol = Some(symbol.to_owned());
+        let read = |wanted: &dyn Fn(&SessionEntry) -> bool| {
+            library.map_or_else(BTreeSet::new, |l| days_of(l, symbol, wanted))
+        };
+        self.whole = read(&|held| held.has_context && held.is_of(provider));
+        self.tapes = read(&|held| held.is_of(provider));
+        let own = Some(provider);
+        self.here = read(&|held| provider.is_empty() || held.provider.as_deref() == own);
+        self.market = Some((provider.to_owned(), symbol.to_owned()));
     }
 
     /// Whether the folder holds `day`'s tape, run-up or not: such a day is
@@ -622,7 +635,7 @@ impl DownloadDays {
         let earlier = day_before(offered?, self.selection.only()?)?;
         Some(DayBeforeTarget {
             day: earlier.to_owned(),
-            on_disk: self.held.contains(earlier),
+            on_disk: self.held.here.contains(earlier),
         })
     }
 

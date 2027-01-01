@@ -9,6 +9,7 @@ use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
 
+use quantick_orderflow::HeldLimit;
 use quantick_orderflow::duty_cycle::DutyReading;
 use quantick_orderflow::engine::OrderflowHealth;
 use quantick_orderflow::frame_stages::StageReading;
@@ -586,6 +587,16 @@ pub struct OrderflowHealthSnapshot {
     pub aggression_count: WireU64,
     #[schemars(extend("x-unit" = "bytes"))]
     pub history_bytes: WireU64,
+    /// Market time from the oldest book held to the newest, gaps included;
+    /// absent before any book.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub book_held_ms: Option<i64>,
+    /// What ends the held book at its old side: `start` (nothing, it is held
+    /// since capture began), `retention` or `memory`. Absent with
+    /// `book_held_ms`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub book_held_limit: Option<String>,
     pub projection_cells: WireU64,
     pub projection_aggressions: WireU64,
     pub projection_liquidity_events: WireU64,
@@ -627,6 +638,15 @@ pub fn orderflow_health(health: &OrderflowHealth) -> OrderflowHealthSnapshot {
         archived_runs: wire_usize(health.archived_runs),
         aggression_count: wire_usize(health.aggression_count),
         history_bytes: wire_usize(health.history_bytes),
+        book_held_ms: health.book_held.map(|held| held.span_ms),
+        book_held_limit: (health.book_held).map(|held| {
+            match held.limit {
+                HeldLimit::Start => "start",
+                HeldLimit::Retention => "retention",
+                HeldLimit::Memory => "memory",
+            }
+            .to_owned()
+        }),
         projection_cells: wire_usize(health.projection_cells),
         projection_aggressions: wire_usize(health.projection_aggressions),
         projection_liquidity_events: wire_usize(health.projection_liquidity_events),

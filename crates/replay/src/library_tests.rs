@@ -272,10 +272,37 @@ fn size_labels_scale_with_the_file() {
         side_source: None,
         has_quotes: false,
         notes: Vec::new(),
+        provider: None,
         has_context: false,
         holed: false,
     };
     assert_eq!(entry(512).size_label(), "512 B");
     assert_eq!(entry(2048).size_label(), "2 kB");
     assert_eq!(entry(15 * 1024 * 1024).size_label(), "15.0 MB");
+}
+
+#[test]
+fn saved_days_are_matched_by_provider_and_symbol() {
+    let scratch = ScratchDir::new("providers");
+    // The layout before providers had folders, then two providers of one symbol.
+    scratch.write("WINJ26/2026-03-16.csv", GOOD);
+    scratch.write("alpha/WINJ26/2026-03-16.csv", GOOD);
+    scratch.write("beta/WINJ26/2026-03-17.csv", GOOD);
+    let library = scan(scratch.path());
+    assert_eq!(library.sessions.len(), 3, "{:?}", library.problems);
+    for (provider, day, found) in [
+        ("alpha", "2026-03-16", Some("alpha/WINJ26/2026-03-16.csv")),
+        ("beta", "2026-03-16", Some("WINJ26/2026-03-16.csv")),
+        ("beta", "2026-03-17", Some("beta/WINJ26/2026-03-17.csv")),
+        ("alpha", "2026-03-17", None),
+        ("", "2026-03-17", Some("beta/WINJ26/2026-03-17.csv")),
+    ] {
+        let entry = library.day(provider, "WINJ26", day);
+        let expected = found.map(|file| scratch.path().join(file));
+        assert_eq!(
+            entry.map(|entry| &entry.path),
+            expected.as_ref(),
+            "{provider} {day}"
+        );
+    }
 }

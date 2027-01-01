@@ -15,7 +15,7 @@ fn book_health_names_the_ladder_only_while_one_is_published() {
     assert!(words.levels.ends_with("· 0 bid / 0 ask levels"));
     assert_eq!(
         words.retained,
-        "0 runs · 0.0 MiB retained · projection 0.0 ms"
+        "no book held · 0 runs · 0.0 MiB · projection 0.0 ms"
     );
     published.ladder = Some(Arc::new(BookLadder {
         best_bid: Some(level(100, 3)),

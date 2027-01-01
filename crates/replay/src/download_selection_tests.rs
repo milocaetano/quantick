@@ -140,6 +140,7 @@ fn library_of(tapes: &[(&str, &str)]) -> Library {
         side_source: None,
         has_quotes: false,
         notes: Vec::new(),
+        provider: None,
         has_context: true,
         holed: false,
     };
@@ -175,7 +176,7 @@ fn days_over(selection: DaySelection, library: &Library) -> DownloadDays {
         selection,
         ..DownloadDays::default()
     };
-    days.held.refresh(Some(library), "WINV26");
+    days.held.refresh(Some(library), "", "WINV26");
     days
 }
 
@@ -192,7 +193,7 @@ fn template(symbol: &str) -> DayTemplate {
 fn held_days_are_this_symbol_s_days_in_the_folder() {
     let library = library_of(&[("WINV26", "2026-08-03"), ("WINQ26", "2026-08-04")]);
     assert_eq!(
-        held_days(&library, "WINV26"),
+        held_days(&library, "", "WINV26"),
         set(&["2026-08-03"]),
         "another contract's tape is not this one's"
     );
@@ -370,15 +371,15 @@ fn every_day_is_asked_with_the_template_frozen_at_the_click() {
 #[test]
 fn the_held_days_are_read_once_per_scan_and_symbol() {
     let mut held = HeldDays::default();
-    held.refresh(Some(&library_of(&[("WINV26", "2026-07-29")])), "WINV26");
+    held.refresh(Some(&library_of(&[("WINV26", "2026-07-29")])), "", "WINV26");
     assert!(held.contains("2026-07-29"));
     // Same symbol, no rescan: the cache answers, not the library.
-    held.refresh(Some(&library_of(&[])), "WINV26");
+    held.refresh(Some(&library_of(&[])), "", "WINV26");
     assert!(held.contains("2026-07-29"), "not re-read every frame");
     held.rescanned();
-    held.refresh(Some(&library_of(&[])), "WINV26");
+    held.refresh(Some(&library_of(&[])), "", "WINV26");
     assert!(!held.contains("2026-07-29"), "a rescan is read afresh");
-    held.refresh(Some(&library_of(&[("WINQ26", "2026-07-30")])), "WINQ26");
+    held.refresh(Some(&library_of(&[("WINQ26", "2026-07-30")])), "", "WINQ26");
     assert!(held.contains("2026-07-30"), "so is another symbol");
 }
 
@@ -388,16 +389,16 @@ fn the_held_days_are_read_once_per_scan_and_symbol() {
 #[test]
 fn a_tape_is_held_with_or_without_its_run_up_and_says_which() {
     let mut held = HeldDays::default();
-    held.refresh(Some(&tapes_only(&[("WINV26", "2026-07-29")])), "WINV26");
+    held.refresh(Some(&tapes_only(&[("WINV26", "2026-07-29")])), "", "WINV26");
     assert!(held.contains("2026-07-29"), "a tape alone is held");
     assert!(!held.has_run_up("2026-07-29"));
 
     held.rescanned();
-    held.refresh(Some(&library_of(&[("WINV26", "2026-07-29")])), "WINV26");
+    held.refresh(Some(&library_of(&[("WINV26", "2026-07-29")])), "", "WINV26");
     assert!(held.contains("2026-07-29") && held.has_run_up("2026-07-29"));
 
     held.rescanned();
-    held.refresh(Some(&tapes_only(&[("WINV26", "2026-07-29")])), "WINV26");
+    held.refresh(Some(&tapes_only(&[("WINV26", "2026-07-29")])), "", "WINV26");
     assert!(
         held.contains("2026-07-29") && !held.has_run_up("2026-07-29"),
         "and each scan answers afresh"
@@ -559,4 +560,19 @@ fn a_plain_press_picks_one_day_while_ctrl_and_shift_pick_more() {
             "{day} ctrl {ctrl} shift {shift}"
         );
     }
+}
+
+#[test]
+fn a_day_before_counts_only_where_the_download_writes() {
+    // A copy with no provider folder is saved, yet no new day would join it.
+    let library = library_of(&[("WINV26", "2026-07-29")]);
+    let offered: BTreeSet<String> = ["2026-07-29", "2026-07-30"].map(String::from).into();
+    let mut days = DownloadDays::default();
+    days.held.refresh(Some(&library), "alpha", "WINV26");
+    days.selection.press("2026-07-30", &offered, false, false);
+    assert!(days.held.contains("2026-07-29"), "still listed as saved");
+    let target = days
+        .day_before_target(true, Some(&offered))
+        .expect("a day before");
+    assert!(!target.on_disk, "fetched into the provider's own folder");
 }

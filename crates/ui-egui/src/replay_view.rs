@@ -11,10 +11,10 @@ use quantick_ui_model::replay_browser::Intent;
 pub const TRANSPORT_HEIGHT: f32 = 30.0;
 const TRACK_HEIGHT: f32 = 6.0;
 pub struct MarketMenu<'a> {
-    pub current: Option<&'a str>,
-    pub catalogue: Vec<&'a str>,
-    /// Configured instruments no source downloads.
-    pub unserved: Vec<&'a str>,
+    /// The chart's market, as `(provider, symbol)`.
+    pub current: Option<(&'a str, &'a str)>,
+    /// The configured markets some provider downloads.
+    pub catalogue: Vec<(&'a str, &'a str)>,
     /// The chart on screen; `None` in a window without the focus.
     pub chart: Option<u64>,
 }

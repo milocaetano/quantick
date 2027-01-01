@@ -29,8 +29,14 @@ pub enum ReplayAnswer {
         symbol: String,
         days: Vec<ReplayDay>,
     },
-    /// Trades written so far.
-    Progress { trades: u64 },
+    /// Trades written so far, and bytes downloaded of how many, when known.
+    Progress {
+        trades: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bytes: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total_bytes: Option<u64>,
+    },
     /// The minute candles before the day are written.
     Context {
         /// Trading days served.
@@ -64,6 +70,9 @@ pub struct ReplayDay {
     /// The finest data the day has; `trades` is the only one.
     #[serde(default = "trades")]
     pub detail: String,
+    /// The size of its download, when the source knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
 }
 
 fn trades() -> String {
@@ -100,12 +109,42 @@ impl ReplayAsk {
     }
 }
 
+/// The most days, choices and characters of one text kept from an answer.
+pub const MAX_DAYS: usize = 20_000;
+const MAX_CHOICES: usize = 64;
+const MAX_TEXT: usize = 300;
+
+/// Cut `text` to its first [`MAX_TEXT`] characters.
+fn clip(text: &mut String) {
+    if let Some((end, _)) = text.char_indices().nth(MAX_TEXT) {
+        text.truncate(end);
+    }
+}
+
 impl ReplayAnswer {
-    /// A question quantick cannot pass back is dropped and the failure kept.
+    /// The command is not trusted: lists and texts are cut to a sane size, the
+    /// newest days kept. A question quantick cannot pass back is dropped and
+    /// the failure kept.
     #[must_use]
     pub fn checked(mut self) -> Self {
-        if let Self::Failed { ask, .. } = &mut self {
-            ask.take_if(|ask| !ask.is_askable());
+        match &mut self {
+            Self::Days { days, .. } => {
+                days.drain(..days.len().saturating_sub(MAX_DAYS));
+            }
+            Self::Failed {
+                headline, fix, ask, ..
+            } => {
+                ask.take_if(|ask| !ask.is_askable());
+                clip(headline);
+                fix.iter_mut().for_each(clip);
+                if let Some(ask) = ask {
+                    ask.choices.truncate(MAX_CHOICES);
+                    clip(&mut ask.label);
+                    clip(&mut ask.note);
+                    ask.choices.iter_mut().for_each(|one| clip(&mut one.label));
+                }
+            }
+            _ => {}
         }
         self
     }

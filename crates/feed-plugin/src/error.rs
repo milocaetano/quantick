@@ -61,10 +61,10 @@ pub enum PluginError {
     /// The first frame is not a `hello`; carries its debug form.
     #[error("expected hello frame from plugin '{plugin_id}', got {frame}")]
     UnexpectedFirstFrame { plugin_id: String, frame: String },
-    /// A saved secret, and a program that is not the plugin folder's own.
+    /// A program that is not the plugin folder's own, where only that one will do.
     #[error(
-        "plugin '{plugin_id}' has a saved secret, so only a program inside its own folder is \
-         started; put the program there"
+        "plugin '{plugin_id}' runs a program outside its own folder, which is not started here; \
+         put the program there"
     )]
     ProgramOutsideFolder { plugin_id: String },
     /// The loopback listener could not bind.

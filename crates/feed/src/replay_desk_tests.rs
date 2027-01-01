@@ -10,6 +10,7 @@ fn days(symbol: &str, held: &[&str]) -> ReplayAnswer {
         symbol: symbol.to_string(),
         days: (held.iter())
             .map(|day| ReplayDay {
+                bytes: None,
                 day: day.to_string(),
                 detail: "trades".to_string(),
             })
@@ -49,7 +50,7 @@ fn an_unmeasurable_clock_raises_the_control_that_answers_it() {
     // The provider's own advice names a command-line flag. Someone
     // standing in a window cannot act on that, so the question is asked
     // where they are — and the advice is rewritten to point at it.
-    let mut panel = GetDataPanel::new(None);
+    let mut panel = GetDataPanel::new();
     assert!(
         panel.ask.is_none(),
         "nobody thinks about this until it fails"
@@ -78,7 +79,7 @@ fn an_unmeasurable_clock_raises_the_control_that_answers_it() {
 fn retyping_the_symbol_invalidates_the_calendar() {
     // Showing WINQ26's days under the name WINV26 is the fastest possible
     // way to download the wrong contract.
-    let mut panel = GetDataPanel::new(None);
+    let mut panel = GetDataPanel::new();
     panel.symbol = "WINQ26".to_string();
     panel.available_for = "WINQ26".to_string();
     panel.available = Some(BTreeSet::from(["2026-08-12".to_string()]));
@@ -94,7 +95,7 @@ fn retyping_the_symbol_invalidates_the_calendar() {
 
 #[test]
 fn a_download_needs_a_day_that_was_offered() {
-    let mut panel = GetDataPanel::new(None);
+    let mut panel = GetDataPanel::new();
     panel.symbol = "WINQ26".to_string();
     assert!(
         panel.days.selection.is_empty(),
@@ -112,7 +113,7 @@ fn a_probe_reply_moves_the_calendar_to_where_the_data_is() {
     // The panel owns no clock, so it opens on a placeholder month. The
     // first answer has to land the trader on the month that has data,
     // or every download starts with two clicks of month navigation.
-    let mut panel = GetDataPanel::new(None);
+    let mut panel = GetDataPanel::new();
     assert_eq!(panel.month, PLACEHOLDER_MONTH);
     panel.absorb(days("WINQ26", &["2026-07-31", "2026-08-12"]));
     assert_eq!(panel.month, CivilDate::from_ymd(2026, 8, 1));
@@ -122,13 +123,13 @@ fn a_probe_reply_moves_the_calendar_to_where_the_data_is() {
 /// A look-up's refusal belongs to the market it was about.
 #[test]
 fn choosing_a_market_runs_nothing_and_clears_the_last_refusal() {
-    let mut panel = GetDataPanel::new(None);
+    let mut panel = GetDataPanel::new();
     let offered = BTreeSet::from(["2026-07-21".to_owned()]);
-    panel.choose("WINQ26", None);
+    panel.choose("p", "WINQ26", None);
     panel.days.selection.click("2026-07-21", &offered, false);
     panel.absorb(refusal("the terminal does not serve WINQ26", None, false));
 
-    panel.choose("WINV26", None);
+    panel.choose("p", "WINV26", None);
 
     assert_eq!(panel.symbol, "WINV26");
     assert!(panel.job.is_none(), "nothing was asked");
@@ -136,19 +137,11 @@ fn choosing_a_market_runs_nothing_and_clears_the_last_refusal() {
     assert!(matches!(panel.phase, Phase::Idle));
 }
 
-/// The panel has to know whose instruments it can fetch *before* it offers
-/// one to click: a contract the source cannot serve is a click that can
-/// only end in a refusal.
-#[test]
-fn the_panel_answers_for_the_provider_its_source_serves() {
-    assert_eq!(GetDataPanel::new(None).provider(), "metatrader");
-}
-
 /// A panel that has been told which days the broker holds, and which one
 /// the trader picked. A week with a weekend in it, so the day before
 /// Monday has to be Friday and not Sunday.
 fn panel_on(day: &str) -> GetDataPanel {
-    let mut panel = GetDataPanel::new(None);
+    let mut panel = GetDataPanel::new();
     panel.absorb(days(
         "WINV26",
         &[
@@ -206,6 +199,7 @@ fn library_holding(days: &[&str]) -> Library {
                 side_source: None,
                 has_quotes: false,
                 notes: Vec::new(),
+                provider: None,
                 has_context: true,
                 holed: false,
             })
@@ -340,7 +334,11 @@ fn day_before_progress_keeps_its_job_connected() {
     });
     let (sender, events) = std::sync::mpsc::channel();
     sender
-        .send(ReplayAnswer::Progress { trades: 250_000 })
+        .send(ReplayAnswer::Progress {
+            trades: 250_000,
+            bytes: None,
+            total_bytes: None,
+        })
         .expect("the live worker still owns its receiver");
     panel.job = Some(DownloadJob::stopped_for_test(events));
 
@@ -502,10 +500,6 @@ impl SessionSource for RecordingSource {
         "Recording".to_string()
     }
 
-    fn provider(&self) -> &'static str {
-        "metatrader"
-    }
-
     fn commands(
         &self,
         request: &DownloadRequest,
@@ -534,9 +528,12 @@ fn panel_picking(days: &[&str], refuse: bool) -> (GetDataPanel, Asked) {
         panel.days.selection.click(day, &offered, false);
     }
     let asked = Asked::default();
-    panel.source = Box::new(RecordingSource {
-        asked: Arc::clone(&asked),
-        refuse,
+    let log = Arc::clone(&asked);
+    panel.lookup = Box::new(move |_| {
+        Ok(Box::new(RecordingSource {
+            asked: Arc::clone(&log),
+            refuse,
+        }))
     });
     (panel, asked)
 }
@@ -609,7 +606,14 @@ fn several_days_move_on_frame_by_frame_with_the_tab_never_drawn() {
 
     let landed = land(
         &mut panel,
-        vec![ReplayAnswer::Progress { trades: 10 }, done("20260827")],
+        vec![
+            ReplayAnswer::Progress {
+                trades: 10,
+                bytes: None,
+                total_bytes: None,
+            },
+            done("20260827"),
+        ],
     );
     assert!(
         matches!(landed, Some(GetDataAction::Fetched)),
@@ -770,7 +774,7 @@ fn another_market_is_looked_at_while_a_queue_keeps_its_own() {
 
     panel.probe("replay");
     panel.download("replay");
-    panel.choose("WINQ26", None);
+    panel.choose("p", "WINQ26", None);
 
     assert_eq!(
         asked(&log),
@@ -843,7 +847,7 @@ fn the_download_block_names_the_first_thing_missing() {
         (
             "busy",
             |p| p.phase = Phase::Probing,
-            Some("Waiting for the terminal"),
+            Some("Waiting for the source"),
         ),
     ];
     for (row, arrange, expected) in rows {
@@ -982,7 +986,11 @@ fn a_short_run_up_is_said_on_its_row() {
     land(
         &mut panel,
         vec![
-            ReplayAnswer::Progress { trades: 40 },
+            ReplayAnswer::Progress {
+                trades: 40,
+                bytes: None,
+                total_bytes: None,
+            },
             ReplayAnswer::Context {
                 sessions: 2,
                 complete: false,
