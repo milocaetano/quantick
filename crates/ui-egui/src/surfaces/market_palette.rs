@@ -130,7 +130,8 @@ fn paint_row(ui: &mut Ui, row: &MarketRow, selected: bool) -> egui::Response {
     }
 }
 
-fn draw_list(ui: &mut Ui, session: &mut Session<'_>) {
+/// `follow`: an arrow key moved the selection, so the list scrolls to it.
+fn draw_list(ui: &mut Ui, session: &mut Session<'_>, follow: bool) {
     let colors = theme::get(ui.ctx());
     let moved = ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO);
     let scroll = egui::ScrollArea::vertical().max_height(LIST_MAX_PX);
@@ -145,7 +146,11 @@ fn draw_list(ui: &mut Ui, session: &mut Session<'_>) {
             ));
             for row_index in 0..session.state().listing.groups[group_index].rows.len() {
                 let row = &session.state().listing.groups[group_index].rows[row_index];
-                let response = paint_row(ui, row, session.state().selected(row));
+                let selected = session.state().selected(row);
+                let response = paint_row(ui, row, selected);
+                if follow && selected {
+                    response.scroll_to_me(None);
+                }
                 if row.selectable() && ((response.hovered() && moved) || response.clicked()) {
                     session.update(Intent::Row {
                         index,
@@ -271,8 +276,10 @@ impl super::View<Model> for View {
                     ui.label(RichText::new(reason).small().color(colors.sell()));
                 }
                 ui.separator();
+                let arrow = |key: &PaletteKey| matches!(key, PaletteKey::Up | PaletteKey::Down);
+                let follow = keys.iter().any(arrow);
                 session.update(Intent::Keys(keys));
-                draw_list(ui, session);
+                draw_list(ui, session, follow);
                 ui.separator();
                 let names: Vec<&str> = data.workspaces.iter().map(String::as_str).collect();
                 draw_footer(ui, session, &names);
