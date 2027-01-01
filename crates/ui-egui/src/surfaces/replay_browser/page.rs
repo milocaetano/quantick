@@ -86,7 +86,7 @@ impl BrowserPaint<'_, '_> {
             .then(|| typed.trim().to_owned());
         let source = self.view.io.get_data.source.label();
         ui.horizontal_wrapped(|ui| {
-            let exact = (self.session.state().offered_symbols.iter()).any(|one| *one == typed);
+            let exact = self.session.state().offered_symbols.contains(&typed);
             let wanted = if exact {
                 String::new()
             } else {
@@ -307,7 +307,7 @@ impl BrowserPaint<'_, '_> {
             self.dispatch(Intent::SetDayBefore(wanted));
         }
         let panel = &mut self.view.io.get_data;
-        supporting_label(ui, &panel.day_before_note());
+        supporting_label(ui, panel.day_before_note());
     }
 
     pub(crate) fn draw_folder_row(&mut self, ui: &mut egui::Ui) {
