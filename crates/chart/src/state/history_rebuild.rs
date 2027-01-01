@@ -30,6 +30,10 @@ impl ChartState {
         state.timeline_revision = self.timeline_revision;
         state.series_revision = self.series_revision;
         state.venue_lead = self.venue_lead.carried();
+        let ranges = self.print_ranges();
+        let noted = state.print_ranges_mut();
+        noted.note_gaps(ranges.gaps(), ranges.whole_from_ms());
+        noted.want(ranges.wanted());
         HistoryRebuild { state, pages }
     }
 
@@ -39,10 +43,13 @@ impl ChartState {
         self.series_revision = displayed.series_revision.saturating_add(1);
         // Gaps marked while the recut ran.
         let ranges = displayed.print_ranges();
-        self.print_ranges_mut()
-            .note_gaps(ranges.gaps(), ranges.whole_from_ms());
-        self.print_ranges_mut()
-            .want(displayed.print_ranges().wanted());
+        let noted = self.print_ranges_mut();
+        let moved = noted.note_gaps(ranges.gaps(), ranges.whole_from_ms())
+            | noted.want(ranges.wanted());
+        // Bars made beside the frame still stand, unless a gap or the
+        // demand for prints changed them.
+        let made = self.replay.take().filter(|_| !moved);
+        self.replay = made.map(|(_, bars)| (self.series_revision, bars));
     }
 }
 
@@ -52,7 +59,9 @@ impl HistoryRebuild {
     pub fn cut_by(mut self, spec: BarConfiguration) -> Self {
         let state = &mut self.state;
         state.spec = spec;
+        let noted = std::mem::take(&mut state.footprints.print_ranges);
         state.footprints = FootprintSeries::for_chart(state.footprints.base_group(), &spec);
+        state.footprints.print_ranges = noted;
         // A lead was cut for the old spec's bucket.
         state.venue_lead = super::venue_lead::VenueLead::default();
         self
@@ -83,7 +92,9 @@ impl HistoryRebuild {
             tape.extend_from_slice(chunk);
         }
         self.state.trades = tape;
-        rebuild_until(&mut self.state, cancelled).then_some(self.state)
+        let made = rebuild_until(&mut self.state, &mut cancelled)
+            && self.state.make_replay(cancelled);
+        made.then_some(self.state)
     }
 }
 

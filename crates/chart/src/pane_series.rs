@@ -12,6 +12,41 @@ use std::sync::Arc;
 /// Enough to ride out one burst of prints, few enough to follow today's pace.
 pub const PROJECTION_WINDOW_BARS: usize = 20;
 
+impl ChartState {
+    /// Make the closed footprint bars beside the frame, for the indicators'
+    /// replay once this recut lands: millions of them hold a frame over a
+    /// second. `false` when cancelled.
+    pub(crate) fn make_replay(&mut self, mut cancelled: impl FnMut() -> bool) -> bool {
+        let count = self.bars().len();
+        // Room for the bars closed while the recut catches up, so adding
+        // them does not move the whole list in the frame.
+        let mut made = Vec::with_capacity(count + count / 64 + 1024);
+        let spec = SpecSelector::new(*self.spec());
+        let series = PaneSeriesRead {
+            history_prefix: &[],
+            state: self,
+            spec: &spec,
+        };
+        for index in 0..count {
+            if index.is_multiple_of(4096) && cancelled() {
+                return false;
+            }
+            made.push(series.footprint_bar(index));
+        }
+        self.replay = Some((self.series_revision(), made));
+        true
+    }
+
+    /// The bars a recut made for the replay, once, unless the series was cut
+    /// or folded again since; empty otherwise.
+    pub fn take_replay(&mut self) -> Vec<FootprintBar> {
+        match self.replay.take() {
+            Some((revision, made)) if revision == self.series_revision() => made,
+            _ => Vec::new(),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct PaneSeriesRead<'a> {
     pub history_prefix: &'a [quantick_engine::Bar],
@@ -92,13 +127,26 @@ impl<'a> PaneSeriesRead<'a> {
     /// [`Self::closed_bars`] with footprint summaries and prints, for the
     /// indicators. Venue candles carry neither, so their `poc` reads `na`.
     pub fn closed_footprint_bars(&self) -> Vec<FootprintBar> {
-        let mut bars = Vec::with_capacity(self.closed_slots());
-        bars.extend(self.history_prefix.iter().map(|candle| {
+        self.closed_footprint_bars_after(Vec::new())
+    }
+    /// [`Self::closed_footprint_bars`], keeping `made`, the engine's first
+    /// ones as [`ChartState::take_replay`] hands them over.
+    pub fn closed_footprint_bars_after(&self, mut made: Vec<FootprintBar>) -> Vec<FootprintBar> {
+        let rest = made.len()..self.state.bars().len();
+        let candles = self.history_prefix.iter().map(|candle| {
             let mut bar = FootprintBar::from(candle.clone());
             bar.flow.prints = Prints::Missing(PrintsMissing::Candle);
             bar
-        }));
-        bars.extend((0..self.state.bars().len()).map(|index| self.footprint_bar(index)));
+        });
+        let mut bars = if self.history_prefix.is_empty() && !made.is_empty() {
+            made
+        } else {
+            let mut bars = Vec::with_capacity(self.closed_slots());
+            bars.extend(candles);
+            bars.append(&mut made);
+            bars
+        };
+        bars.extend(rest.map(|index| self.footprint_bar(index)));
         bars
     }
     /// The engine's closed bar `index` with its footprint summary, its
