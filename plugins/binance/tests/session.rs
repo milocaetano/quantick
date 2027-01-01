@@ -685,6 +685,7 @@ async fn one_symbol_failing_leaves_the_other_alone() {
         (frames.iter())
             .filter(|frame| match frame {
                 PluginToHostMsg::TapeBackfill { symbol, .. }
+                | PluginToHostMsg::RecoveredTrades { symbol, .. }
                 | PluginToHostMsg::Trade { symbol, .. } => symbol == wanted,
                 _ => false,
             })
