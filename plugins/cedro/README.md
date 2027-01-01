@@ -28,6 +28,21 @@ implementing **Quantick Provider Plugin Protocol v1** over loopback NDJSON.
   - `SWM`, `GTC`, `GUP PM`: system warnings, BRT (UTC-3) session date sync, and Real-Time vs Delay
     permission detection.
 
+## Replay
+
+`quantick-plugin-cedro replay` lets quantick's replay page download the recorded days of a
+symbol. It reads the tapes and nothing else: no login and no network, also while the live plugin
+records.
+
+- A day is offered once its date (BRT) has passed.
+- A print with no stated side takes it from the price move, as on the live chart, and the file
+  says so.
+- The stretches the tape knows it missed show as holes. A tape cannot prove it covers the whole
+  session, so a day with none shows "holes not checked".
+- The candles before a day come from earlier recorded days only, marked incomplete.
+- A `CEDRO_TAPE_DIR` saved in Quantick's settings does not reach this command; one set as a
+  variable does.
+
 ## Configuration
 
 `plugin.toml` declares each value under `[[settings]]`, with the variable the program reads it
