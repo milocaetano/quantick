@@ -136,3 +136,34 @@ fn the_packed_queue_reads_as_a_plain_one() {
     }
     assert_eq!((packed.bytes(), plain.len()), (0, 0));
 }
+
+/// A block that started after a window is passed over; one holding a single
+/// long-lived run from before the window's end is still read.
+#[test]
+fn a_past_window_reads_a_long_run_closed_blocks_later() {
+    let short = limits()[0];
+    let (mut packed, mut plain) = (ClosedRuns::default(), Vec::new());
+    for step in 0..5 * BLOCK as i64 {
+        // The one long run closes in the fourth block.
+        let start_ms = if step == 3 * BLOCK as i64 + 7 {
+            5
+        } else {
+            step
+        };
+        let run = LiquidityRun {
+            start_ms,
+            end_ms: Some(step + 1),
+            ..short
+        };
+        packed.push_back(run);
+        plain.push(run);
+    }
+    for (after_ms, before_ms) in [(0, 10), (0, BLOCK as i64), (300, 600), (900, 2_000)] {
+        let wanted = (plain.iter().copied())
+            .filter(|run| run.end_ms > Some(after_ms) && run.start_ms < before_ms);
+        assert!(
+            packed.between(after_ms, before_ms).eq(wanted),
+            "{after_ms}..{before_ms}"
+        );
+    }
+}

@@ -37,6 +37,8 @@ fn put_signed(bytes: &mut Vec<u8>, value: i128) {
 struct Block {
     /// The end of its last run, its latest.
     end_ms: i64,
+    /// The earliest start of its runs: a window ending by then wants none.
+    start_ms: i64,
     bytes: Box<[u8]>,
 }
 
@@ -165,6 +167,11 @@ impl Block {
         }
         Self {
             end_ms: last_end_ms,
+            start_ms: runs
+                .iter()
+                .map(|run| run.start_ms)
+                .min()
+                .unwrap_or_default(),
             bytes: bytes.into_boxed_slice(),
         }
     }
@@ -276,8 +283,8 @@ impl ClosedRuns {
     }
 
     /// The runs that ended after `after_ms` and started before `before_ms`.
-    /// Whole blocks ending earlier are never unpacked, and no decimal is
-    /// built for a run left out.
+    /// Whole blocks ending earlier or starting later are never unpacked, and
+    /// no decimal is built for a run left out.
     pub(super) fn between(
         &self,
         after_ms: i64,
@@ -291,7 +298,8 @@ impl ClosedRuns {
             start_ms < before_ms && end_ms.is_none_or(|end_ms| end_ms > after_ms)
         };
         let held = move |run: &LiquidityRun| wanted(run.start_ms, run.end_ms);
-        let packed = (self.blocks.range(block..).flat_map(Block::raw))
+        let reaching = (self.blocks.range(block..)).filter(move |block| block.start_ms < before_ms);
+        let packed = (reaching.flat_map(Block::raw))
             .filter(move |run| wanted(run.start_ms, run.closed_at()))
             .map(Raw::run);
         (self.oldest.iter().skip(oldest).copied().filter(held))
