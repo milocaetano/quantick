@@ -21,8 +21,7 @@ pub(super) const NOT_KNOWN: &str =
 pub(super) const NO_LINK: &str = "Not yet: there is no link with the broker.";
 pub(super) const OTHER_ACCOUNT: &str = "Log in to that account first: it is not confirmed flat.";
 /// A halt for no account closes nothing, so it never ends by itself.
-pub(super) const NO_ACCOUNT: &str =
-    "Press the kill switch again on this account, which closes its open positions and locks the day, then clear it.";
+pub(super) const NO_ACCOUNT: &str = "Press the kill switch again on this account, which closes its open positions and locks the day, then clear it.";
 
 /// Why the switch may not be cleared while `state` is what stands, if it may
 /// not. Another account the halt is for too is left to the bridge: only it

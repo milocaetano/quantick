@@ -282,7 +282,11 @@ fn two_runs_share_the_file_and_each_clear_takes_its_own() {
     second.kill(false).expect("cleared");
     assert_eq!(accounts(&file), [1]);
     assert!(
-        second.host.toasts.iter().any(|said| said.contains("another run")),
+        second
+            .host
+            .toasts
+            .iter()
+            .any(|said| said.contains("another run")),
         "{:?}",
         second.host.toasts
     );
@@ -316,7 +320,10 @@ fn a_restored_halt_says_what_is_open_is_not_being_closed_until_a_press() {
     run.frame();
     let away = run.kill_notice().row.unwrap();
     let way = away.subs.iter().any(|sub| sub.contains("never starts"));
-    assert!(way && away.subs.iter().any(|sub| sub.contains(FILE)), "{away:?}");
+    assert!(
+        way && away.subs.iter().any(|sub| sub.contains(FILE)),
+        "{away:?}"
+    );
 
     script.borrow_mut().link = None;
     run.kill(true).expect("pressed");
@@ -352,7 +359,11 @@ fn kept(logins: &[u64]) -> String {
     let rows: String = (logins.iter())
         .map(|login| format!("[[accounts]]\nlogin = {login}\nserver = \"XPMT5-PRD\"\n"))
         .collect();
-    let empty = if logins.is_empty() { "accounts = []\n" } else { "" };
+    let empty = if logins.is_empty() {
+        "accounts = []\n"
+    } else {
+        ""
+    };
     format!("version = 1\n{empty}{rows}")
 }
 

@@ -225,7 +225,8 @@ fn a_halt_the_broker_alone_holds_never_says_that_the_simulator_is_blocked() {
     done(&mut script.borrow_mut());
     let tabs = Tabs::new();
     let charts: Vec<_> = tabs.accounts.values().collect();
-    let notice = KillNotice::read(false, true, Some(&*venue), charts[0], &charts, false).expect("on");
+    let notice =
+        KillNotice::read(false, true, Some(&*venue), charts[0], &charts, false).expect("on");
     assert_eq!(
         notice.status,
         "kill switch on for the REAL account · quantick has nothing open"

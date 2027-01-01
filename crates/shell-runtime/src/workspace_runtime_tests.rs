@@ -698,7 +698,10 @@ fn a_kill_switch_file_left_there_brings_the_plugin_s_session_up_halted() {
         enabled: true,
         ..PluginVenueSettings::default()
     };
-    config.broker.plugins.insert("example-broker".to_owned(), plugin);
+    config
+        .broker
+        .plugins
+        .insert("example-broker".to_owned(), plugin);
     let chosen = Some(VenueGrant::Plugin("example-broker".to_owned()));
     let account = quantick_paper::PaperAccount::with_trades_dir(dir.path().join("trades"));
     let notice = || {

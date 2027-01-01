@@ -100,7 +100,10 @@ fn save(file: &Path, ours: &KeptFile, said: bool) -> Result<(), PaperError> {
     let all = match read(file) {
         Ok(None) => ours.clone(),
         Ok(Some(mut there)) => {
-            let new = ours.accounts.iter().filter(|one| !there.accounts.contains(one));
+            let new = ours
+                .accounts
+                .iter()
+                .filter(|one| !there.accounts.contains(one));
             let new: Vec<_> = new.cloned().collect();
             there.accounts.extend(new);
             KeptFile::of(ours.unnamed || (there.unnamed && !said), there.accounts)
@@ -247,8 +250,10 @@ impl BrokerSession {
         };
         let done = match &others {
             Some(rest) => write(file, rest).is_ok(),
-            None => std::fs::remove_file(file)
-                .map_or_else(|error| error.kind() == std::io::ErrorKind::NotFound, |()| true),
+            None => std::fs::remove_file(file).map_or_else(
+                |error| error.kind() == std::io::ErrorKind::NotFound,
+                |()| true,
+            ),
         };
         if !done {
             return Err(super::Refusal::HaltFileKept);
@@ -261,7 +266,9 @@ impl BrokerSession {
 
     /// Whether the halt that stands is an earlier run's, not pressed since.
     pub(super) fn restored(&self) -> bool {
-        self.kept.as_ref().is_some_and(|kept| kept.earlier.is_some())
+        self.kept
+            .as_ref()
+            .is_some_and(|kept| kept.earlier.is_some())
     }
 
     /// What the notice says beside the switch while quantick keeps it.

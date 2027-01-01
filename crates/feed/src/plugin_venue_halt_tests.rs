@@ -282,7 +282,10 @@ fn a_kept_halt_holds_the_accounts_it_names_and_no_other() {
         // Another account's: cleared from here, with no file edited.
         let row = run.notice().row.expect("on");
         assert_eq!(row.state, RowState::Enabled, "{row:?}");
-        assert!(row.subs.iter().any(|sub| sub.contains("account 7")), "{row:?}");
+        assert!(
+            row.subs.iter().any(|sub| sub.contains("account 7")),
+            "{row:?}"
+        );
         run.kill(false);
         run.frames(5);
         assert!(!home.dir.join(FILE).exists() && !run.tripped());

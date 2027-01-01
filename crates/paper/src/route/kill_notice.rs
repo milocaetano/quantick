@@ -163,7 +163,11 @@ impl KillNotice {
         let refused = clear_hold::refusal(state, venue, sims_open).filter(|_| !anothers);
         let mut row = clear_hold::row(refused);
         if anothers {
-            let logins: Vec<String> = kill.accounts.iter().map(|one| one.login.to_string()).collect();
+            let logins: Vec<String> = kill
+                .accounts
+                .iter()
+                .map(|one| one.login.to_string())
+                .collect();
             row.subs.push(format!(
                 "It is for account {}: check it at its broker first, clearing here ends its kill switch.",
                 logins.join(", ")
@@ -192,11 +196,7 @@ impl KillNotice {
 /// What is open at the broker, and whether the halt is for the account
 /// logged in. Only quantick's own is read on every symbol, so only that is
 /// called closed: another robot's or the trader's own hand may hold more.
-fn broker_part(
-    venue: Option<&dyn BrokerVenue>,
-    name: &str,
-    restored: bool,
-) -> (KillState, String) {
+fn broker_part(venue: Option<&dyn BrokerVenue>, name: &str, restored: bool) -> (KillState, String) {
     let not_known = |why: &str| (KillState::NotKnown, why.to_owned());
     let Some(venue) = venue.filter(|venue| venue.link_state() == LinkState::Up) else {
         return not_known(
