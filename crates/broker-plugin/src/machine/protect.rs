@@ -68,29 +68,15 @@ pub const STOP_AWAY: &str = "the stop on the contract this chart left is not con
 /// something is wrong with the stop before it is said.
 const CORRECTS_MS: i64 = 2_000;
 
-impl Want {
-    pub(super) fn wants_a_stop_for(&self, side: Side) -> bool {
-        self.stop.is_some() && self.side == side
-    }
-
-    pub(super) fn is_due(&self) -> bool {
-        self.due
-    }
-
-    pub(super) fn has_levels(&self) -> bool {
-        self.stop.is_some() || self.target.is_some()
-    }
-}
-
 /// The levels wanted on one contract of the account named.
 #[derive(Debug, Clone)]
 pub(super) struct Want {
     /// Of the position they protect.
-    side: Side,
-    stop: Option<Decimal>,
-    target: Option<Decimal>,
+    pub(super) side: Side,
+    pub(super) stop: Option<Decimal>,
+    pub(super) target: Option<Decimal>,
     /// A set is owed. See the module doc.
-    due: bool,
+    pub(super) due: bool,
     /// One left later than the other, so the broker links neither to the other.
     apart: bool,
     /// That was said.

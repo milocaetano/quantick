@@ -4,6 +4,7 @@
 use quantick_trading::{VenueEvent, VenueRequest};
 
 use super::orders::{Stage, Tracked};
+use super::protect::Want;
 use super::{PluginCore, refusal};
 
 pub const NO_STOP_ORDER: &str = "THIS POSITION HAS NO STOP ORDER AT THE BROKER";
@@ -57,9 +58,10 @@ impl PluginCore {
         let coming = |one: &Tracked| {
             one.is_stop() && matches!(one.stage(), Stage::OnItsWay { .. } | Stage::Queued)
         };
-        want.wants_a_stop_for(open.side)
+        want.stop.is_some()
+            && want.side == open.side
             && self.held(true).is_none()
-            && (want.is_due() || self.set_here().any(coming))
+            && (want.due || self.set_here().any(coming))
     }
 
     /// Whether the app is closing, so that this session is the last.
@@ -78,7 +80,8 @@ impl PluginCore {
     /// Whether pressing "set the stop again" has anything to do.
     #[must_use]
     pub fn has_stop_to_set_again(&self) -> bool {
-        let levels = self.want().is_some_and(super::protect::Want::has_levels);
+        let has = |want: &Want| want.stop.is_some() || want.target.is_some();
+        let levels = self.want().is_some_and(has);
         levels || self.stop_trouble().is_some()
     }
 
