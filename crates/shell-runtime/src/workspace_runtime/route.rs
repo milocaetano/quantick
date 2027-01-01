@@ -166,6 +166,8 @@ pub fn broker_session(
         let connector =
             quantick_feed::plugin_venue::PluginVenueConnector::new(id, grant.clone(), numbers);
         let session = BrokerSession::new(Box::new(connector), grant.allow_agent_orders);
+        // One for every plugin: it names accounts, not plugins.
+        let session = session.kept_halt(path("plugin-kill-switch.halt"));
         return session.beside(here, other);
     }
     let mut mt5 = config.broker.metatrader.clone();
