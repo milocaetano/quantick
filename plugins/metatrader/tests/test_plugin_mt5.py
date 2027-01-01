@@ -427,6 +427,39 @@ class PluginMt5TestCase(unittest.TestCase):
 
         self.assertEqual(self.shutdown_plugin(), 0)
 
+    def test_ticks_missed_while_the_terminal_was_away_are_recovered_not_live(self) -> None:
+        now_ms = int(time.time() * 1000)
+
+        def tick(age_ms: int, price: float) -> plugin.TickRecord:
+            return plugin.TickRecord(
+                now_ms - age_ms, 0.0, 0.0, price, 1.0, plugin.FLAG_LAST | plugin.FLAG_BUY
+            )
+
+        backend = FakeMt5Backend(
+            symbols={"WIN$N": plugin.SymbolInfo(name="WIN$N", digits=0, trade_tick_size=5.0)},
+            ticks={"WIN$N": [tick(5_000, 125000.0), tick(4_000, 125005.0)]},
+        )
+        self.start_plugin(backend, ["--utc-offset-s", "0"])
+        self.host.send({"type": "subscribe_tape", "symbol": "WIN$N", "backfill_count": None})
+        self.host.recv_until(lambda m: m["type"] == "tape_backfill")
+
+        backend.terminal_ready = False
+        self.host.recv_until(lambda m: m.get("level") == "reconnecting")
+        backend.push_ticks("WIN$N", [tick(3_000, 125010.0)])
+        backend.terminal_ready = True
+        # Any command that needs the terminal attaches it again.
+        self.host.send({"type": "fetch_ohlcv", "request_id": 1, "symbol": "WIN$N",
+                        "interval_ms": 60_000, "span_ms": 60_000})
+        prints = ("trade", "trades_batch", "recovered_trades")
+        missed, _ = self.host.recv_until(lambda m: m["type"] in prints)
+        self.assertEqual(missed["type"], "recovered_trades")
+        self.assertEqual([t["price"] for t in missed["trades"]], ["125010"])
+
+        backend.push_ticks("WIN$N", [tick(1_000, 125015.0)])
+        live, _ = self.host.recv_until(lambda m: m["type"] in prints)
+        self.assertEqual(live["type"], "trade")
+        self.assertEqual(self.shutdown_plugin(), 0)
+
     def test_subscribe_tape_quotes_cfd_narrows_symbol_capabilities(self) -> None:
         now_ms = int(time.time() * 1000)
         # CFD ticks have BID/ASK only (no LAST bit, zero volume).

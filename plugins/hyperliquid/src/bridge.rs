@@ -361,12 +361,13 @@ impl Bridge {
             .await?;
         }
         if !opening {
-            return self
-                .send(&PluginToHostMsg::TradesBatch {
-                    symbol,
-                    trades: batch.trades,
-                })
-                .await;
+            let trades = batch.trades;
+            let message = if batch.recovery {
+                PluginToHostMsg::RecoveredTrades { symbol, trades }
+            } else {
+                PluginToHostMsg::TradesBatch { symbol, trades }
+            };
+            return self.send(&message).await;
         }
         info!(
             symbol,
