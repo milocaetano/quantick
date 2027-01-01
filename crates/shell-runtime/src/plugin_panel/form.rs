@@ -80,9 +80,9 @@ impl super::PluginPanel {
     /// A form of a required user, a required saved secret and a destination, as
     /// if read and opened: for a window test with no plugin installed.
     ///
-    /// # Panics
-    /// Never: the read it builds has the shape a form is made from.
-    pub fn hold_keys_form(&mut self) -> Rc<RefCell<SettingsForm>> {
+    /// # Errors
+    /// The read it builds does not have the shape a form is made from.
+    pub fn hold_keys_form(&mut self) -> Result<Rc<RefCell<SettingsForm>>, ControlError> {
         let settings: Vec<_> = [("user", "text"), ("key", "secret"), ("host", "text")]
             .map(|(key, kind)| {
                 json!({ "key": key, "label": key, "kind": kind, "required": key != "host",
@@ -93,11 +93,11 @@ impl super::PluginPanel {
             .into();
         let read = json!({ "plugin": "form-keys", "by_hand_only": true, "sends_orders": false,
             "settings": settings });
-        let form = SettingsForm::new("Keys".to_owned(), decoded(read).expect("a read"));
+        let form = SettingsForm::new("Keys".to_owned(), decoded(read)?);
         self.slot.open = Some(form.plugin.clone());
         let form = Rc::new(RefCell::new(form));
         self.form = Some(Rc::clone(&form));
-        form
+        Ok(form)
     }
 }
 

@@ -19,7 +19,7 @@ impl Open {
     fn new() -> Self {
         let (mut app, _commands) = app_with_history(40);
         app.surfaces.dock.open_tab(DockTab::Plugins);
-        let form = app.runtime.plugin_panel.hold_keys_form();
+        let form = app.runtime.plugin_panel.hold_keys_form().unwrap();
         let h = app_harness(app, TEST_WINDOW);
         let mut open = Self { h, form };
         open.until("password");
