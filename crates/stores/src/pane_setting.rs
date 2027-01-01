@@ -19,6 +19,7 @@ use quantick_chart::price_view::PriceView;
 use quantick_chart_interaction::trade_display::{
     TRADES_BROKER, TRADES_JOURNALED, TRADES_LIVE, TRADES_REPLAY, TRADES_SHOWN, TradeDisplay,
 };
+use quantick_orderflow::{ConfigDoor, LiveLaneStyle};
 use quantick_workspace::workspace_recipe::{FLOW_PANE, WorkspaceRecipe};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,8 @@ pub struct PaneRead<'a> {
     /// The footprint setup the pane draws with; `None` where the caller
     /// holds no window setup to resolve it over.
     pub footprint: Option<&'a FootprintConfig>,
+    /// The flow pane's tape lane; `None` where the pane has no order flow.
+    pub lane: Option<&'a LiveLaneStyle>,
 }
 
 /// The pane's owners a setting writes.
@@ -42,6 +45,8 @@ pub struct PaneWrite<'a> {
     /// The pane's footprint and the window's setup it pins against; `None`
     /// where the caller holds no window setup.
     pub footprint: Option<(&'a mut ChartFootprint, &'a FootprintConfig)>,
+    /// The order-flow config's door; `None` where the caller does not lend it.
+    pub lane: Option<&'a mut dyn ConfigDoor>,
 }
 
 /// A setting's row on the price-axis menu.
@@ -152,6 +157,22 @@ pub const FOOTPRINT_STYLE: PaneSetting = PaneSetting {
     },
 };
 
+/// Why the Tape is off: dragged shut, which keeps a handle, or switched off.
+/// The recipe's layer switches keep whether it is on.
+pub const TAPE_DRAGGED_SHUT: PaneSetting = PaneSetting {
+    id: "tape_dragged_shut",
+    menu: None,
+    default: |_| Some(false.into()),
+    read: |pane| Some(pane.lane?.tape_dragged_shut().unwrap_or(false).into()),
+    write: |pane, value| {
+        let on = value.as_bool()?;
+        let door = pane.lane.as_mut()?;
+        let mut moved = false;
+        door.edit_config(&mut |config| moved = config.live_lane.restore_tape_dragged_shut(on));
+        Some(moved)
+    },
+};
+
 /// A "Show trades" value as an on/off setting: same default on every pane;
 /// the canvas menu's own row (`quantick_chart_interaction::pane_menu`) offers it.
 macro_rules! trade_setting {
@@ -181,6 +202,7 @@ pub static PANE_SETTINGS: &[PaneSetting] = &[
     PRICE_AXIS,
     FLIP_ON_DRAG,
     FOOTPRINT_STYLE,
+    TAPE_DRAGGED_SHUT,
     TRADES_SHOWN_SETTING,
     TRADES_JOURNALED_SETTING,
     TRADES_LIVE_SETTING,

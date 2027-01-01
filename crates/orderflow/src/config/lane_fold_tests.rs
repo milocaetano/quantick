@@ -657,3 +657,25 @@ fn a_lane_kept_outside_the_open_range_drags_from_where_it_is() {
         assert_eq!(style.width_share, share);
     }
 }
+
+/// A workspace's answer lands only on a Tape that is off by its own switch: a
+/// Tape that is on, and a tape-only look's Trail, keep their own mark.
+#[test]
+fn only_a_switched_off_tape_takes_a_saved_drag_mark() {
+    for (enabled, tape_only, takes) in [
+        (false, false, true),
+        (true, false, false),
+        (true, true, false),
+        (false, true, false),
+    ] {
+        let mut lane = LiveLaneStyle {
+            enabled,
+            tape_only,
+            ..LiveLaneStyle::default()
+        };
+        let row = format!("enabled {enabled}, tape_only {tape_only}");
+        assert_eq!(lane.restore_tape_dragged_shut(true), takes, "{row}");
+        assert_eq!(lane.shut_by_drag, takes, "{row}");
+        assert_eq!(lane.tape_dragged_shut(), takes.then_some(true), "{row}");
+    }
+}

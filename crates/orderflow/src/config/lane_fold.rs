@@ -249,6 +249,23 @@ impl LiveLaneStyle {
         self.drag_close.is_some() || (kept && !self.market_held())
     }
 
+    /// Why the Tape is off, for a workspace to keep beside its switch; `None`
+    /// while it is on, or where the mark is a tape-only look's.
+    #[must_use]
+    pub fn tape_dragged_shut(&self) -> Option<bool> {
+        (!self.enabled && !self.tape_only).then_some(self.shut_by_drag)
+    }
+
+    /// Put a workspace's answer back on a Tape it saved switched off; a Tape
+    /// that is on takes nothing. Answers whether the mark moved.
+    pub fn restore_tape_dragged_shut(&mut self, shut: bool) -> bool {
+        let Some(was) = self.tape_dragged_shut() else {
+            return false;
+        };
+        (self.shut_by_drag, self.pane_set) = (shut, true);
+        was != shut
+    }
+
     /// The rail of a side dragged shut or held by the market, on a chart this
     /// wide; `None` beside the candles and for a side switched off.
     #[must_use]
