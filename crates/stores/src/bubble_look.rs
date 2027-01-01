@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use quantick_orderflow::{HeatmapConfig, LaneFold, LaneView, LaneWindow};
 
 use crate::bubble_asset_store::{Adoption, AssetBinding, RunHold, SaveSwitch};
-use crate::bubble_assets::AssetBubbles;
+use crate::bubble_assets::{AssetBubbles, L2Settings};
 use crate::bubble_presets::{BubblePreset, BubblePresetFile, PresetSource, opening_look, save_to};
 use crate::removed_looks::is_removed_look;
 mod preset;
@@ -212,6 +212,7 @@ impl BubbleLook {
             fold_market_closed: config.live_lane.fold_market_closed,
             heat_colours: config.heat_colours,
             look: BubblePreset::capture(&self.look_name, config),
+            l2: L2Settings::of(config),
         }
     }
 
@@ -253,6 +254,7 @@ impl BubbleLook {
         }
         config.live_lane.fold_market_closed = settings.fold_market_closed;
         config.heat_colours = settings.heat_colours;
+        settings.l2.wear(config);
         config.show_aggressions = settings.bubbles;
         self.held.wear(config);
         self.look_name.clone_from(&settings.look.name);

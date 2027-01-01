@@ -4,10 +4,13 @@
 //! reset and refusal rules are tested beside it.
 use super::super::*;
 use super::pane_on;
+use crate::pane_flow::test_support::open_book;
 use quantick_backpressure::worker::test_threads::TestThreads;
+use quantick_engine::{Side, Trade};
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SharedAssetBubbles};
 use quantick_stores::bubble_assets::AssetSource;
 use quantick_stores::bubble_presets::{BubblePreset, BubblePresetFile, PresetSource, embedded};
+use rust_decimal::Decimal;
 fn from_document(document: BubblePresetFile) -> OrderflowPane<TestThreads> {
     let mut view = pane_on("TEST");
     // The construction stages, without sharing a process-global presets file.
@@ -225,4 +228,31 @@ fn wheeling_the_tape_window_is_navigation_not_a_setting() {
     assert_eq!(file(&mut view), AssetSource::Stored);
     assert!(path.is_file());
     assert_eq!(view.look.asset().expect("bound").unsaved(), None);
+}
+
+/// The bucket the trader applied is the one the book opens on, and the size
+/// the engine reads off the first snapshot never replaces it.
+#[test]
+fn a_saved_bucket_opens_the_book_and_auto_size_leaves_it() {
+    let store = AssetBubblesStore::default().shared();
+    let bucket = Decimal::from(25);
+    let mut first = bound_to(&store, ("binance", "BTCUSDT"));
+    first.edit_config(|config| {
+        config.price_grouping = bucket;
+        config.chosen_price_grouping = Some(bucket);
+    });
+    first.sync_asset(false);
+
+    let mut reopened = bound_to(&store, ("binance", "BTCUSDT"));
+    assert_eq!(reopened.base_capture_grouping_for_test(), bucket);
+    let print = Trade {
+        timestamp_ms: 1_000,
+        price: Decimal::from(100_000),
+        quantity: Decimal::ONE,
+        side: Side::Buy,
+        agg_id: 1,
+    };
+    open_book(&mut reopened, &print, 2_000);
+    assert_eq!(reopened.base_capture_grouping_for_test(), bucket);
+    assert_eq!(reopened.config.price_grouping, bucket);
 }

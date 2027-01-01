@@ -6,7 +6,7 @@ use tokio::sync::mpsc::{Sender, UnboundedReceiver};
 use tracing::warn;
 
 use crate::candles::{candle_interval_for, fetch_history};
-use crate::plan::plan;
+use quantick_plugin_kit::candles;
 pub use quantick_plugin_kit::candles::{CandleRequest, SLICE_MS};
 
 /// Answer every request in turn until a channel closes.
@@ -39,34 +39,15 @@ async fn answer(
         return out.send(request.frame(Vec::new(), true, true)).await.ok();
     };
     let coin = crate::coin(&request.symbol);
-    let end_ms = request.before_ms.unwrap_or_else(now_ms);
-    // A short or failed slice makes the whole answer incomplete.
-    let mut complete = true;
-    for window in plan(end_ms, request.span_ms, Some(SLICE_MS)) {
-        let fetched = fetch_history(
-            url,
-            &coin,
-            interval,
-            request.interval_ms,
-            // A page of months or weeks reaches past 1970; no venue opens there.
-            window.from_ms.max(0),
-            window.to_ms,
-        )
-        .await;
-        let candles = match fetched {
-            Ok(history) => {
-                complete &= history.complete;
-                history.bars
-            }
+    let (coin, interval_ms) = (&coin, request.interval_ms);
+    candles::answer(request, out, now_ms, |from_ms, to_ms| async move {
+        match fetch_history(url, coin, interval, interval_ms, from_ms, to_ms).await {
+            Ok(history) => (history.bars, history.complete),
             Err(error) => {
                 warn!(coin, %error, "could not fetch candle history");
-                complete = false;
-                Vec::new()
+                (Vec::new(), false)
             }
-        };
-        for frame in request.frames(&candles, window.last, complete) {
-            out.send(frame).await.ok()?;
         }
-    }
-    Some(())
+    })
+    .await
 }

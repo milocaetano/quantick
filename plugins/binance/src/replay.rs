@@ -23,9 +23,9 @@ use tracing::warn;
 use crate::klines::{BinanceKlineHttp, DAY_MS, KLINE_INTERVAL_1M, ONE_MINUTE_MS, fetch_history};
 use crate::market::BinanceMarket;
 use crate::quiet;
-use crate::reference::wall_clock_ms;
 use archive::Archive;
 use convert::Day;
+use quantick_plugin_kit::session::wall_clock_ms;
 
 /// Why a question could not be answered.
 #[derive(Debug)]

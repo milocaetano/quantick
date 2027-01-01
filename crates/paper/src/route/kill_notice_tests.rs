@@ -179,7 +179,7 @@ fn the_broker_is_called_closed_only_when_it_was_read_there() {
         let _ = venue.halt();
         done(&mut script.borrow_mut());
         change(&mut script.borrow_mut());
-        let read = KillNotice::read(true, true, Some(&*venue), charts[0], &charts);
+        let read = KillNotice::read(true, true, Some(&*venue), charts[0], &charts, false);
         let notice = read.expect(name);
         assert_eq!(notice.state, state, "{name}");
         let lead = "Kill switch on: orders are blocked. Simulated is flat.";
@@ -196,7 +196,7 @@ fn the_simulator_alone_says_closing_until_the_next_trade_then_flat() {
     let mut tabs = Tabs::new();
     let read = |tabs: &Tabs, tripped| {
         let charts: Vec<_> = tabs.accounts.values().collect();
-        KillNotice::read(tripped, false, None, charts[1], &charts)
+        KillNotice::read(tripped, false, None, charts[1], &charts, false)
     };
     go_long(tabs.active());
     assert_eq!(read(&tabs, false), None, "off, nothing is said");
@@ -225,7 +225,8 @@ fn a_halt_the_broker_alone_holds_never_says_that_the_simulator_is_blocked() {
     done(&mut script.borrow_mut());
     let tabs = Tabs::new();
     let charts: Vec<_> = tabs.accounts.values().collect();
-    let notice = KillNotice::read(false, true, Some(&*venue), charts[0], &charts).expect("on");
+    let notice =
+        KillNotice::read(false, true, Some(&*venue), charts[0], &charts, false).expect("on");
     assert_eq!(
         notice.status,
         "kill switch on for the REAL account · quantick has nothing open"
@@ -244,7 +245,7 @@ fn a_broker_chart_says_closing_then_flat_and_names_the_simulator_only_while_open
     tabs.active().halt_all();
     let read = |tabs: &Tabs| {
         let charts: Vec<_> = tabs.accounts.values().collect();
-        KillNotice::read(true, true, charts[0].broker(), charts[0], &charts).expect("on")
+        KillNotice::read(true, true, charts[0].broker(), charts[0], &charts, false).expect("on")
     };
     let closing = read(&tabs);
     assert_eq!(closing.state, KillState::Closing);

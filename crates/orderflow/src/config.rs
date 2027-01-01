@@ -166,6 +166,9 @@ pub struct HeatmapConfig {
     /// This is the capture/RLE base resolution. Visual grouping is configured
     /// independently with [`display_grouping`](Self::display_grouping).
     pub price_grouping: Decimal,
+    /// The bucket the trader applied by hand, which the engine's auto-size
+    /// never replaces; `None` sizes it from the instrument.
+    pub chosen_price_grouping: Option<Decimal>,
     /// Renderer-only grouping of captured base buckets.
     pub display_grouping: DisplayGrouping,
     /// Maximum alpha contributed by the heatmap.
@@ -282,7 +285,7 @@ pub struct HeatmapConfig {
 
 exact::exact_fields! {
     HeatmapConfig {
-        enabled, retention_ms, price_grouping, display_grouping, opacity, gamma,
+        enabled, retention_ms, price_grouping, chosen_price_grouping, display_grouping, opacity, gamma,
         show_aggressions, projection_demand, bubble_cluster_ms, bubble_dust_merge_ms,
         bubble_region_rows, bubble_region_ms, bubble_candle_summary, volume_dots, bubbles,
         live_lane, show_depth, show_liquidity, show_buy_aggressions, show_sell_aggressions,
@@ -302,6 +305,7 @@ impl Default for HeatmapConfig {
             enabled: false,
             retention_ms: capture.retention_ms,
             price_grouping: capture.price_grouping,
+            chosen_price_grouping: None,
             display_grouping: DisplayGrouping::default(),
             opacity: 0.9,
             gamma: capture.gamma,
@@ -489,6 +493,7 @@ impl HeatmapConfig {
         *self = Self {
             enabled: self.enabled,
             price_grouping: self.price_grouping,
+            chosen_price_grouping: self.chosen_price_grouping,
             show_aggressions: self.show_aggressions,
             bubble_cluster_ms: self.bubble_cluster_ms,
             bubble_dust_merge_ms: self.bubble_dust_merge_ms,
