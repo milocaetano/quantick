@@ -1,5 +1,5 @@
 [package]
-name = "quantick-feed-plugin"
+name = "quantick-plugin-host"
 description = "Out-of-process provider plugin host speaking the Quantick Plugin Protocol v1"
 version.workspace = true
 edition.workspace = true

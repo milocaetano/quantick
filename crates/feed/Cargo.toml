@@ -22,7 +22,7 @@ quantick-replay = { path = "../replay" }
 # The provider vocabulary and the history reach, declared headless below this host.
 quantick-sources = { path = "../sources" }
 quantick-feed-mt5 = { path = "../feed-mt5" }
-quantick-feed-plugin = { path = "../feed-plugin" }
+quantick-plugin-host = { path = "../plugin-host" }
 # The MetaTrader broker venue, built here behind the route's connector port
 # (`mt5_bridge::exec::Mt5Connector`) beside the bridge process it needs.
 quantick-broker-mt5 = { path = "../broker-mt5" }

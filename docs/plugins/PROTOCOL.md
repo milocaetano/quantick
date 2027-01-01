@@ -1,7 +1,7 @@
 # Quantick Provider Plugin Protocol v1
 
 Quantick supports out-of-process market-data and execution provider plugins.
-Each plugin runs as a child process supervised by `quantick-feed-plugin` and
+Each plugin runs as a child process supervised by `quantick-plugin-host` and
 communicates with Quantick over a loopback TCP socket using newline-delimited
 JSON (NDJSON).
 
