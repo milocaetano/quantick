@@ -12,8 +12,8 @@ The project's terms, defined once. Contributors start at [CONTRIBUTING.md](../CO
 - **Guard**: a check in `crates/guards` that fails the build when a repository
   rule breaks, such as the dependency direction or a file-size cap.
 - **Cap**: a guard's limit, written in `crates/guards/manifest.txt` with
-  room above the measurement. It is not raised, and nothing asks for it to
-  be lowered. A docking count is the exception: an architecture move may edit
+  room above the measurement. Only the owner's explicit request raises it,
+  never an agent on its own, and nothing asks for it to be lowered. A docking count is the exception: an architecture move may edit
   it, saying why.
 - **Docking**: adding a feature through an existing port and its registration;
   [what each addition costs](architecture/docking-shape.md#what-each-addition-costs).
