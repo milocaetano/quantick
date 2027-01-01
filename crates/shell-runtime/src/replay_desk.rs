@@ -25,6 +25,8 @@ pub struct ReplayIo {
     pub loader: SessionLoader,
     pub picker: DialogSlot,
     pub get_data: GetDataPanel,
+    /// The look-up failure on screen has been answered to a call.
+    told: bool,
 }
 
 impl ReplayIo {
@@ -165,9 +167,7 @@ pub fn fetch(
         io.get_data
             .choose(provider, &symbol, state.library.as_ref());
     }
-    let mut failed = None;
     if let Some(day) = ask.day.as_deref() {
-        state.error = None;
         if let Some(path) = play_now {
             apply(state, io, Intent::WantPlay);
             apply(state, io, Intent::Landed(path));
@@ -183,18 +183,18 @@ pub fn fetch(
             }
         }
     } else if !io.get_data.looked_up() && (!same || io.get_data.ask.is_none()) {
-        // A failure is told once more while it is asked anew. A question waits
-        // for the page: asking again would answer it with its first choice.
-        let told = || status(state, &io.get_data);
-        failed = matches!(io.get_data.phase, Phase::Failed { .. }).then(told);
-        // Does nothing while the source is busy.
-        io.get_data.probe(&state.folder);
+        // A failure is answered before it is asked anew, so a poll ends. A
+        // question waits for the page: asking again would pick its first choice.
+        let untold = same
+            && matches!(io.get_data.phase, Phase::Failed { .. })
+            && !std::mem::replace(&mut io.told, true);
+        if !untold {
+            io.told = false;
+            // Does nothing while the source is busy.
+            io.get_data.probe(&state.folder);
+        }
     }
-    let mut answer = known(state, &io.get_data);
-    if let Some(failed) = failed {
-        answer.status = failed;
-    }
-    Ok(answer)
+    Ok(known(state, &io.get_data))
 }
 
 /// What the page knows of its market now.
