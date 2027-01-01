@@ -316,6 +316,9 @@ pub struct WorkspaceBook {
         deserialize_with = "lenient_colours"
     )]
     colours: Colours,
+    /// Whether reading the file put an unknown bar rule on the default.
+    #[serde(skip)]
+    pub replaced_bars: bool,
     /// Kept in the desk, on [`SavedTab`], not in this file.
     #[serde(skip)]
     tabs: BTreeMap<u64, TabWorkspace>,
@@ -413,6 +416,7 @@ impl Default for WorkspaceBook {
             deleted: BTreeMap::new(),
             reverted: BTreeMap::new(),
             restored_settled: BTreeMap::new(),
+            replaced_bars: false,
         }
     }
 }
@@ -502,6 +506,7 @@ pub fn parse_book(text: &str) -> Result<WorkspaceBook, BookParseError> {
         .or_default();
     for recipe in book.recipes.values_mut() {
         recipe.adopt_legacy_bars();
+        book.replaced_bars |= crate::unknown_bars::recipe(recipe);
     }
     book.protect_default();
     // A book from before colours gets them here, in the book's order:
