@@ -4,7 +4,7 @@
 
 use super::copy::{
     COMMAND_PREFIX, COMMANDS_GROUP, MARKETS_GROUP, RECENT_CLOSED_LIMIT, RECENT_GROUP,
-    START_HERE_GROUP, no_match_heading,
+    START_HERE_GROUP, as_typed_heading, no_match_heading,
 };
 
 use super::found::answer_groups;
@@ -65,8 +65,13 @@ fn list_groups(world: &MarketWorld<'_>, query: &str) -> Vec<MarketGroup> {
             .map(|venue| add_row(venue, query))
             .collect();
         // What the venues answered comes before adding the text blind.
+        let heading = if answers.iter().any(|answer| !answer.rows.is_empty()) {
+            as_typed_heading(query)
+        } else {
+            no_match_heading(query)
+        };
         let mut groups = answers;
-        groups.push(group(&no_match_heading(query), adds));
+        groups.push(group(&heading, adds));
         return groups;
     }
     let mut assets: Vec<String> = Vec::new();
