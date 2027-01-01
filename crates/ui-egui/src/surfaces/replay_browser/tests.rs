@@ -84,6 +84,7 @@ mod lifecycle {
                         },
                     )
                     .expect("registered early pass");
+                page_window(browser, ctx);
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
                     .show_in_root(ctx, |ui| canvas = ui.max_rect());
@@ -352,12 +353,12 @@ mod lifecycle {
         });
         source(browser);
         let ctx = egui::Context::default();
-        // Let egui finish its first window-sizing pass before inspecting text.
-        // This opens the native window without scanning; OpenBrowser below
-        // still supplies the first Library immediately before dependent paint.
+        // A window's first pass only sizes it, so size it with no folder to scan.
+        browser.dispatch(Intent::SetFolderDraft(String::new()));
         browser.dispatch(Intent::SetOpen(true));
         frame(browser, &ctx, vec![], false);
         frame(browser, &ctx, vec![], false);
+        browser.dispatch(Intent::SetFolderDraft(root.display().to_string()));
         assert!(browser.model_state.library.is_none());
         browser.open_browser();
         assert_eq!(
@@ -370,6 +371,7 @@ mod lifecycle {
             response = crate::panel_test_support::in_root(ctx, |target| {
                 registry.draw_slot_unscoped(Slot::EarlyEdgePanels, target)
             });
+            page_window(&mut registry.replay_browser, ctx);
         });
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text.contains("WINJ26") && text.galley.job.text.contains("2026-03-13"))), "completed scan is visible to the same frame's list");
         assert!(

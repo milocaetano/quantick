@@ -16,10 +16,10 @@ use crate::surfaces::{BorrowedSurfaceEnv, DockFacts, PaperPanelEnv, SurfaceRespo
 use crate::surfaces::{Surfaces, ViewContext};
 use quantick_shell_runtime::frame_upkeep;
 use quantick_stores::config::AppConfig;
-use quantick_ui_model::replay_browser::Effects;
+use quantick_ui_model::replay_browser::{Effects, Intent as Replay};
 use quantick_ui_model::tool_rail::{Facts, Intent};
 
-/// The browser window and, while the *active* tab plays a session, its
+/// The replay page's requests and, while the *active* tab plays a session, its
 /// transport bar. A background tab's recording keeps advancing on its own
 /// feed thread; what it does not get is the strip, which speaks for one tab
 /// at a time (§11). Opens first on what the windows asked of it.
@@ -33,6 +33,12 @@ pub(super) fn draw_replay_browser(
     let ctx = &ui.ctx().clone();
     for intent in quantick_ui_model::replay_browser::asked(asked) {
         surfaces.replay_browser.dispatch(intent);
+    }
+    if surfaces.replay_browser.model_state.browser_open {
+        surfaces
+            .dock
+            .open_tab(quantick_workspace::dock::DockTab::Session);
+        surfaces.replay_browser.dispatch(Replay::SetOpen(false));
     }
     let tab = &tabs[tabs.active_index()];
     // The instruments the download tab offers with one click. A dated
@@ -114,24 +120,29 @@ pub(super) fn draw_dock(
         Vec::new()
     };
     let Tab { link, paper, .. } = tabs.runtime_mut(tabs.active_index());
+    // The dock and the page it draws are two fields of one registry.
+    let Surfaces {
+        dock,
+        replay_browser,
+        alerts,
+        ..
+    } = surfaces;
+    let mut replay_page = |ui: &mut egui::Ui| replay_browser.page(ui);
     let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv {
         replay: link.replay.as_ref(),
         paper,
         timezone: runtime.tz,
         facts: DockFacts {
             live_journals: &live,
-            alerts_open: surfaces.alerts.is_open(),
+            alerts_open: alerts.is_open(),
             route,
             kill: kill.as_ref(),
             strategies,
             plugins,
+            replay_page: Some(&mut replay_page),
         },
     });
-    surfaces.draw_slot_unscoped_with_env(
-        quantick_ui_model::Slot::LateEdgePanels,
-        &mut ViewContext { ctx, ui: Some(ui) },
-        Some(&mut env),
-    )
+    crate::surfaces::dock::draw_dock(dock, &mut ViewContext { ctx, ui: Some(ui) }, &mut env)
 }
 
 const OFF_TAPE: &str = "This trade is outside the bars on the flow chart - nothing to centre on.";

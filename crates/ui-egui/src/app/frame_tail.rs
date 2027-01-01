@@ -180,7 +180,7 @@ pub(super) fn run(
         let settle = settle_active_paper_panel;
         let response = owners.execute_settling(input, spawn, stage, settle, &mut reload);
         // Temporary owners/domain borrows have ended before host execution.
-        match begin_paper_panel_effects(owners.tabs, &mut owners.surfaces.replay_browser, response)
+        match begin_paper_panel_effects(owners.tabs, response)
         {
             Ok(paper) => close |= finish_paper_panel_effects(owners.tabs, workspace, paper),
             Err(response) => unsupported.push(*response),

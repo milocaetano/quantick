@@ -1,11 +1,11 @@
 use crate::paper_report::ReportTestControls as _;
 #[cfg(test)]
 mod cases {
+    use super::super::*;
+    use crate::dock::holds_pointer;
+    use crate::event_test_support::pointer_button;
     use crate::panel_test_support::ShowInRoot as _;
     use crate::panel_test_support::TestPass as _;
-    use super::super::*;
-    use crate::event_test_support::pointer_button;
-    use crate::dock::holds_pointer;
     use crate::paper_trading::PaperTrading;
     use crate::surfaces::Surfaces;
 
@@ -88,7 +88,7 @@ mod cases {
             registry.draw_slot_unscoped_with_env(Slot::LateEdgePanels, target, Some(&mut env))
         })
         .paper_panel()
-            .unwrap_or_default()
+        .unwrap_or_default()
     }
 
     fn panel_frame(
@@ -147,7 +147,6 @@ mod cases {
 
     #[test]
     fn dock_borrowed_pass_preserves_strip_body_and_host_effect_order() {
-        use crate::surfaces::replay_browser::ReplayBrowserExt as _;
         let ctx = egui::Context::default();
         let mut registry = Surfaces::default();
         let mut paper = PaperTrading::new();
@@ -167,31 +166,20 @@ mod cases {
             vec![],
         );
         let session = text_position(&output, tab_icon(DockTab::Session));
-        let (_, output) = click_panel(&mut registry, &mut paper, &ctx, session);
+        let _ = click_panel(&mut registry, &mut paper, &ctx, session);
         assert_eq!(registry.dock.tab(), Some(DockTab::Session));
-        let browser = text_position(&output, "Open session browser");
         let id = egui::Id::unique((
             egui::ViewportId::ROOT,
             "dock_body",
             DockTab::Session.index(),
         ));
-        let rect = crate::dock::panel_rect(&ctx, id)
-            .unwrap();
+        let rect = crate::dock::panel_rect(&ctx, id).unwrap();
         assert_eq!(
             registry.dock.model_state.width(DockTab::Session),
             rect.width()
         );
-        assert!(!registry.replay_browser.browser_is_open());
-        let (response, _) = click_panel(&mut registry, &mut paper, &ctx, browser);
-        assert!(response.paper_panel().unwrap().open_replay_browser);
-        assert!(
-            !registry.replay_browser.browser_is_open(),
-            "host execution waits for the full pass"
-        );
-        let (_, output) = click_panel(&mut registry, &mut paper, &ctx, session);
+        let (_, _) = click_panel(&mut registry, &mut paper, &ctx, session);
         assert_eq!(registry.dock.tab(), None, "the active strip tab collapses");
-        assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
-        egui::Shape::Text(text) if text.galley.text().contains("Open session browser"))));
         registry.dock.open_tab(DockTab::Trades);
         panel_frame(
             &mut registry,
@@ -230,9 +218,13 @@ mod cases {
                 for _ in 0..2 {
                     panel_frame(&mut registry, &mut paper, &ctx, viewport, vec![]);
                 }
-                let strip = crate::dock::panel_rect(&ctx, egui::Id::unique((viewport, "dock_strip")))
-                .unwrap();
-                let body = crate::dock::panel_rect(&ctx, egui::Id::unique((viewport, "dock_body", tab.index())))
+                let strip =
+                    crate::dock::panel_rect(&ctx, egui::Id::unique((viewport, "dock_strip")))
+                        .unwrap();
+                let body = crate::dock::panel_rect(
+                    &ctx,
+                    egui::Id::unique((viewport, "dock_body", tab.index())),
+                )
                 .unwrap();
                 assert_eq!(strip.width(), TAB_STRIP_WIDTH);
                 assert_eq!(body.right(), strip.left());
@@ -285,7 +277,7 @@ mod cases {
                         registry.draw_slot_unscoped_with_env(Slot::LateEdgePanels, target, env)
                     })
                     .paper_panel()
-                        .unwrap_or_default();
+                    .unwrap_or_default();
                 });
                 (output, effects.open_alerts)
             };

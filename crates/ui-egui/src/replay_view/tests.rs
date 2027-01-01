@@ -16,10 +16,7 @@ impl TestBrowser for ReplayBrowser {
     }
     fn draw_browser(&mut self, ctx: &egui::Context, market: &MarketMenu<'_>) {
         self.bind_pass(None, market);
-        self.with_updates(
-            |_| {},
-            |view, session| BrowserPaint { session, view }.draw_browser(ctx),
-        );
+        crate::surfaces::replay_browser::page_window(self, ctx);
     }
 }
 

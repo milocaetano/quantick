@@ -43,7 +43,6 @@ pub struct PaperPanelEffects {
     /// The rail's bell was pressed: open the alert manager, or close its list.
     pub open_alerts: bool,
     pub close_replay: bool,
-    pub open_replay_browser: bool,
     pub navigate_to_trade: Option<(i64, i64)>,
     /// A picked row's trade, centred on quietly.
     pub centre_on_trade: Option<(i64, i64)>,
@@ -70,7 +69,6 @@ impl PaperPanelEffects {
     pub fn merge(&mut self, other: Self) {
         self.open_alerts |= other.open_alerts;
         self.close_replay |= other.close_replay;
-        self.open_replay_browser |= other.open_replay_browser;
         self.navigate_to_trade = self.navigate_to_trade.or(other.navigate_to_trade);
         self.centre_on_trade = self.centre_on_trade.or(other.centre_on_trade);
         self.journal_edit = self.journal_edit.take().or(other.journal_edit);
@@ -84,9 +82,6 @@ impl PaperPanelEffects {
     pub fn begin(&mut self, host: &mut impl PaperPanelOpen) {
         if let Some(edit) = self.journal_edit.take() {
             host.apply_journal_edit(&edit);
-        }
-        if self.open_replay_browser {
-            host.open_replay_browser();
         }
     }
 
@@ -114,7 +109,6 @@ impl PaperPanelEffects {
 pub trait PaperPanelOpen {
     /// Apply one journal edit to every account that holds the session.
     fn apply_journal_edit(&mut self, edit: &quantick_paper::report::session_edit::JournalEdit);
-    fn open_replay_browser(&mut self);
 }
 
 /// What [`PaperPanelEffects::finish`] asks of the window, on the active tab.

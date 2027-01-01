@@ -40,6 +40,8 @@ pub(crate) struct View {
     pub(crate) scrub: Option<f32>,
     pass_link: Option<ReplayView>,
     transport: Option<ReplayAction>,
+    /// What the drawer page asked since the last pass.
+    asked: Effects,
 }
 /// Every ordinary intent executes one local operation, then settles its terminal receipt.
 pub(crate) fn dispatch(session: &mut UpdateSession<'_, Model>, io: &mut ReplayIo, intent: Intent) {
@@ -138,11 +140,6 @@ impl super::View<Model> for View {
         let link = self.pass_link.take();
         self.transport = None;
         self.pump(session, target.context());
-        BrowserPaint {
-            session,
-            view: self,
-        }
-        .draw_browser(target.context());
         if let Some(link) = link {
             let ui = target.ui.as_deref_mut();
             self.transport = ui.and_then(|ui| self.draw_transport(ui, &link));
@@ -171,7 +168,7 @@ pub(crate) fn take_action(
     browser: &mut ReplayBrowser,
     response: SurfaceResponse,
 ) -> (Option<ReplayAction>, Effects) {
-    let mut asked = Effects::default();
+    let mut asked = std::mem::take(&mut browser.view.asked);
     merge(&mut asked, response);
     let action = asked.open_loaded.and_then(|(speed, autoplay)| {
         browser.view.io.loader.take().map(|session| {
@@ -193,7 +190,9 @@ pub(crate) trait ReplayBrowserExt {
     #[cfg(test)]
     fn new_browser(stored: Option<&str>, day_before: Option<bool>) -> Self;
     fn dispatch(&mut self, intent: Intent) -> Effects;
+    #[cfg(test)]
     fn open_browser(&mut self);
+    fn page(&mut self, ui: &mut egui::Ui);
     fn day_before(&self) -> bool;
     fn is_loading(&self) -> bool;
     fn download_provider(&self) -> &'static str;
@@ -230,8 +229,17 @@ impl ReplayBrowserExt for ReplayBrowser {
         );
         result
     }
+    #[cfg(test)]
     fn open_browser(&mut self) {
         self.dispatch(Intent::OpenBrowser);
+    }
+    fn page(&mut self, ui: &mut egui::Ui) {
+        let mut asked = Effects::default();
+        self.with_updates(
+            |response| merge(&mut asked, response),
+            |view, session| BrowserPaint { session, view }.draw_page(ui),
+        );
+        self.view.asked.merge(asked);
     }
     fn day_before(&self) -> bool {
         self.model_state.day_before
@@ -271,24 +279,18 @@ impl BrowserPaint<'_, '_> {
     fn dispatch(&mut self, intent: Intent) {
         dispatch(self.session, &mut self.view.io, intent);
     }
-    /// Draw the session browser, starting a load if one was asked for.
-    pub(crate) fn draw_browser(&mut self, ctx: &egui::Context) {
-        let palette = theme::get(ctx);
-        if !self.session.state().browser_open {
-            return;
+    /// The drawer's replay page.
+    pub(crate) fn draw_page(&mut self, ui: &mut egui::Ui) {
+        let state = self.session.state();
+        if state.library.is_none() && !state.folder.trim().is_empty() {
+            self.dispatch(Intent::Rescan);
         }
-        let mut open = true;
         let mut load_clicked = false;
         let mut day_before_change = None;
-
-        egui::Window::new("Market Replay")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(true)
-            .default_size(crate::popup::window_size(ctx, egui::vec2(560.0, 460.0)))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .show(ctx, |ui| {
-                ui.visuals_mut().override_text_color = Some(palette.text_primary());
+        egui::ScrollArea::vertical()
+            .id_salt("replay_page")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
                 self.draw_tab_strip(ui);
                 ui.add_space(8.0);
                 self.draw_folder_row(ui);
@@ -310,17 +312,10 @@ impl BrowserPaint<'_, '_> {
                             &state.folder,
                             &state.offered_symbols,
                         );
-                        // Drained apart from the action, so a tick and a
-                        // landed tape in the same frame do not compete for the
-                        // one slot an action has.
                         day_before_change = self.view.io.get_data.take_day_before_change();
                     }
                 }
             });
-
-        self.dispatch(Intent::SetOpen(open));
-        // The download half and the session list edit one setting, so the tick
-        // made on either row is applied to the browser that owns it.
         if let Some(enabled) = day_before_change {
             self.dispatch(Intent::SetDayBefore(enabled));
         }
@@ -560,23 +555,18 @@ impl BrowserPaint<'_, '_> {
             .inner_margin(8.0)
             .corner_radius(4.0)
             .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(220.0)
-                    .id_salt("replay_format_help")
-                    .show(ui, |ui| {
-                        for paragraph in format::FORMAT_HELP.split("\n\n") {
-                            let rich = egui::RichText::new(paragraph)
-                                .monospace()
-                                .text_style(egui::TextStyle::Body)
-                                .color(if palette.resolved.dark {
-                                    palette.text_muted()
-                                } else {
-                                    palette.text_support()
-                                });
-                            ui.add(egui::Label::new(rich).selectable(true).wrap());
-                            ui.add_space(6.0);
-                        }
-                    });
+                for paragraph in format::FORMAT_HELP.split("\n\n") {
+                    let rich = egui::RichText::new(paragraph)
+                        .monospace()
+                        .text_style(egui::TextStyle::Body)
+                        .color(if palette.resolved.dark {
+                            palette.text_muted()
+                        } else {
+                            palette.text_support()
+                        });
+                    ui.add(egui::Label::new(rich).selectable(true).wrap());
+                    ui.add_space(6.0);
+                }
             });
     }
 
@@ -788,6 +778,18 @@ impl View {
                 .show(|ui| ui.monospace(time));
         }
         action
+    }
+}
+
+/// The page in a window of its own, for tests that draw it without the dock.
+#[cfg(test)]
+pub(crate) fn page_window(browser: &mut ReplayBrowser, ctx: &egui::Context) {
+    if browser.model_state.browser_open {
+        egui::Window::new("Replay page")
+            .collapsible(false)
+            .default_size(crate::popup::window_size(ctx, egui::vec2(560.0, 460.0)))
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| browser.page(ui));
     }
 }
 

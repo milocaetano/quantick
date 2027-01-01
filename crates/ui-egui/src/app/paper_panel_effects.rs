@@ -2,21 +2,19 @@
 //! `quantick_ui_model::dock::PaperPanelEffects` drives in its order, over the
 //! arrangement, the replay browser, the config and the workspace store.
 use crate::app::arrangement_host::ArrangementHost;
-use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use quantick_paper::report::session_edit::JournalEdit;
 use quantick_shell_runtime::paper_account::apply_journal_edit_across;
 use quantick_shell_runtime::workspace_runtime::PaperSettingsAdapter;
 use quantick_ui_model::dock::{PaperPanelOpen, PaperPanelSettle};
 
 /// The same recipient surrounds both Dock and tail painting, borrowing only
-/// the account collection and browser that its prefix can affect.
+/// the account collection its prefix can affect.
 pub(in crate::app) fn begin_paper_panel_effects(
     tabs: &mut ArrangementHost,
-    browser: &mut ReplayBrowser,
     response: crate::surfaces::SurfaceResponse,
 ) -> Result<crate::surfaces::PaperPanelEffects, Box<crate::surfaces::SurfaceResponse>> {
     let mut paper = response.into_paper_panel()?;
-    paper.begin(&mut Open(tabs, browser));
+    paper.begin(&mut Open(tabs));
     Ok(paper)
 }
 
@@ -32,16 +30,12 @@ pub(in crate::app) fn finish_paper_panel_effects(
     settle.1
 }
 
-struct Open<'a>(&'a mut ArrangementHost, &'a mut ReplayBrowser);
+struct Open<'a>(&'a mut ArrangementHost);
 
 impl PaperPanelOpen for Open<'_> {
     fn apply_journal_edit(&mut self, edit: &JournalEdit) {
         step("journal-fanout");
         let _ = apply_journal_edit_across(self.0, edit);
-    }
-    fn open_replay_browser(&mut self) {
-        step("replay-browser");
-        self.1.open_browser();
     }
 }
 
