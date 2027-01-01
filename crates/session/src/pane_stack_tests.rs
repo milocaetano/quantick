@@ -3,7 +3,6 @@ use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::gesture::{SharedEdit, SharedInteraction};
 use quantick_drawings::{DRAWING_TOOLS, DrawingId};
 use quantick_engine::bar_registry::definitions::{TICK, TIME};
-use quantick_engine::bar_selection::{BarUnavailable, SelectionError};
 use quantick_sources::config::FeedCapabilities;
 use quantick_strategy::presets::StoredPreset;
 use quantick_trading::{Command, OrderId};

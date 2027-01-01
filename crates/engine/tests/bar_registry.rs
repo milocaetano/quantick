@@ -326,7 +326,6 @@ fn retained_imbalance_units_cannot_bypass_volume_availability() {
     let before = selection.clone();
     let quoted = BarInputAvailability {
         traded_volume: false,
-        ..BarInputAvailability::PRINTS
     };
     assert!(
         selection

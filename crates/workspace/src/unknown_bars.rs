@@ -11,10 +11,11 @@ use crate::workspace_document::Workspace;
 use crate::workspace_recipe::WorkspaceRecipe;
 
 fn rules<'a>(rules: impl IntoIterator<Item = &'a mut String>) -> bool {
-    // `fold`, not `any`: every rule is visited.
-    rules.into_iter().fold(false, |replaced, rule| {
-        BUILTIN_BARS.replace_unknown(rule) || replaced
-    })
+    // Counted, not `any`, which would stop at the first one.
+    let replaced = rules
+        .into_iter()
+        .filter_map(|rule| BUILTIN_BARS.replace_unknown(rule).then_some(()));
+    replaced.count() > 0
 }
 
 pub(crate) fn recipe(recipe: &mut WorkspaceRecipe) -> bool {

@@ -828,23 +828,23 @@ impl HubActor {
         }
         match msg {
             PluginToHostMsg::Trade { symbol, trade } => {
-                let (reading, mut converted) = self.convert_prints(&symbol, &[trade]);
+                let mut converted = self.convert_prints(&symbol, &[trade]);
                 self.tell_owed_gap(&symbol, &converted);
                 self.tape_cache.live(&symbol, &converted);
                 if let Some(trade) = converted.pop() {
                     self.answer_venue_last(&symbol);
-                    self.deliver_prints(&symbol, reading, || FeedEvent::Live(trade.clone()));
+                    self.deliver_prints(&symbol, || FeedEvent::Live(trade.clone()));
                 }
             }
             PluginToHostMsg::TradesBatch { symbol, trades } => {
                 if trades.is_empty() {
                     return;
                 }
-                let (reading, converted) = self.convert_prints(&symbol, &trades);
+                let converted = self.convert_prints(&symbol, &trades);
                 self.tell_owed_gap(&symbol, &converted);
                 self.tape_cache.live(&symbol, &converted);
                 self.answer_venue_last(&symbol);
-                self.deliver_prints(&symbol, reading, || FeedEvent::LiveBatch(converted.clone()));
+                self.deliver_prints(&symbol, || FeedEvent::LiveBatch(converted.clone()));
             }
             PluginToHostMsg::RecoveredTrades { symbol, trades } => {
                 if trades.is_empty() {
@@ -853,7 +853,7 @@ impl HubActor {
                 // Before the symbol's first print they are its opening, which a chart
                 // kept across a reconnect screens for what it holds; a refill is not.
                 let opening = !self.newest_print_ms.contains_key(&symbol);
-                let (reading, converted) = self.convert_prints(&symbol, &trades);
+                let converted = self.convert_prints(&symbol, &trades);
                 self.tell_owed_gap(&symbol, &converted);
                 self.tape_cache.live(&symbol, &converted);
                 let event = if opening {
@@ -861,7 +861,7 @@ impl HubActor {
                 } else {
                     FeedEvent::Refilled
                 };
-                self.deliver_prints(&symbol, reading, || event(converted.clone()));
+                self.deliver_prints(&symbol, || event(converted.clone()));
             }
             PluginToHostMsg::TapeBackfill { symbol, trades, .. } => {
                 // A frame still in flight when the last tab closed would open a tape holding only
@@ -869,12 +869,10 @@ impl HubActor {
                 if !self.tape_refcounts.contains_key(&symbol) {
                     return;
                 }
-                let (reading, converted) = self.convert_prints(&symbol, &trades);
+                let converted = self.convert_prints(&symbol, &trades);
                 self.tell_owed_gap(&symbol, &converted);
                 self.tape_cache.backfilled(&symbol, &converted);
-                self.deliver_prints(&symbol, reading, || {
-                    FeedEvent::Backfilled(converted.clone())
-                });
+                self.deliver_prints(&symbol, || FeedEvent::Backfilled(converted.clone()));
             }
             PluginToHostMsg::TapeGap {
                 symbol,

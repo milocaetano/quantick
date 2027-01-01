@@ -100,13 +100,10 @@ fn settings_open_shows_the_asked_section_and_display_when_none_is_named() {
         run_call::<SettingsOpenInput, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["section"], "display");
     assert_eq!(host.section, Some(SettingsSection::Display));
-    for (token, section) in [("data", SettingsSection::Data)] {
-        let value = json!({ "section": token });
-        let answer =
-            run_call::<SettingsOpenInput, _>(&mut host, &mut access, &actor, &value).unwrap();
-        assert_eq!(answer["section"], token);
-        assert_eq!(host.section, Some(section));
-    }
+    let value = json!({ "section": "data" });
+    let answer = run_call::<SettingsOpenInput, _>(&mut host, &mut access, &actor, &value).unwrap();
+    assert_eq!(answer["section"], "data");
+    assert_eq!(host.section, Some(SettingsSection::Data));
 }
 
 #[test]
