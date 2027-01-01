@@ -8,9 +8,10 @@
 //! print, whatever its speed. Its session date is the recorded day
 //! ([`RecordedDay`]) from that day's first print on, across local midnight
 //! too; a print before it, of the day joined in front, has its own local
-//! date. The hour stays the print's local one. A jump back starts its day again at the first
-//! print told after it; a jump ahead goes on with the same day, a pause running
-//! included. Closes the jump itself forces belong to the day left.
+//! date. The hour stays the print's local one. A jump back starts its day
+//! again at the first print told after it; a jump ahead goes on with the same
+//! day, a pause running included. Closes the jump itself forces belong to the
+//! day left.
 
 use quantick_engine::civil::{CivilDate, TzOffset};
 use quantick_sim::history::SessionSource;

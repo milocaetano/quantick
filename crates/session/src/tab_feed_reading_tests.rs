@@ -242,3 +242,27 @@ fn the_native_split_tape_runs_on_the_market_clock() {
     tab.update_tape_clock_at(12_000);
     assert!(tab.tape().lane_now_ms() > first);
 }
+
+/// The replay's lock counts the recording's own day: its file's date, from its
+/// own first print, not from the day joined in front of it.
+#[test]
+fn a_recording_tells_the_day_it_is_of_from_its_own_first_print() {
+    use quantick_engine::civil::CivilDate;
+    let mut session = clock_session(
+        "# quantick-replay 1\n# timezone=+00:00\n\
+         Date,Time,Price,Volume,Side\n\
+         2026-09-21,21:00:00.000,100,1,B\n\
+         2026-09-22,00:30:00.000,100,1,B\n",
+    );
+    session.day_before = Some(quantick_replay::JoinedDay {
+        path: "WINV26/2026-09-21.csv".into(),
+        date: None,
+        prints: 1,
+    });
+    let own_first = session.trades[1].timestamp_ms;
+    let mut tab = tab(1);
+    play_detached(&mut tab, session);
+    let replay = tab.link.replay.as_ref().expect("attached");
+    let named = Some(CivilDate::from_ymd(2026, 9, 22));
+    assert_eq!(replay.recorded_day(), (own_first, named));
+}

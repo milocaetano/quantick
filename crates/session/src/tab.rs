@@ -240,7 +240,11 @@ impl<S: TabShell> Tab<S> {
             } else {
                 quantick_paper::report::SessionSource::Live
             });
-        let recorded = self.link.replay.as_ref().map(|replay| replay.recorded_day());
+        let recorded = self
+            .link
+            .replay
+            .as_ref()
+            .map(|replay| replay.recorded_day());
         (self.paper.account_mut().borrow_mut()).set_recorded_day(recorded);
     }
 
