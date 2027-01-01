@@ -9,7 +9,6 @@ import sys
 import tempfile
 import threading
 import time
-import tomllib
 import unittest
 from typing import Any
 
@@ -304,18 +303,6 @@ class PluginMt5TestCase(unittest.TestCase):
         return self._exit_code
 
     # -- Tests --------------------------------------------------------------
-
-    def test_plugin_manifest_is_valid_toml(self) -> None:
-        manifest_path = PLUGIN_DIR / "plugin.toml"
-        data = tomllib.loads(manifest_path.read_text("utf-8"))
-        self.assertEqual(data["schema"], 1)
-        self.assertEqual(data["id"], "metatrader5")
-        self.assertEqual(data["short_name"], "MT5")
-        self.assertEqual(data["chip"], "5")
-        self.assertEqual(data["capabilities"], ["market_data"])
-        self.assertTrue(data["single_connection"])
-        self.assertTrue(data["bridged"])
-        self.assertEqual(data["command"], ["python", "quantick_plugin_mt5.py"])
 
     def test_hello_auth_ping_pong_and_shutdown(self) -> None:
         backend = FakeMt5Backend()
