@@ -71,7 +71,7 @@ impl ReplayTransportPort for &mut Window {
         self.folder.clone()
     }
     fn replay_fetch(&mut self, _: &DayFetchInput) -> Result<DayFetchResult, ControlError> {
-        unreachable!("the day call is the desk's to test")
+        Err(ControlError::invalid_request("no replay page here"))
     }
 }
 

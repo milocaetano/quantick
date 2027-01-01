@@ -48,7 +48,6 @@ fn a_failed_look_up_is_answered_once_before_it_is_asked_anew() {
     io.get_data.choose("invented", "ABC", None);
     let (headline, fix) = ("no such market".to_owned(), None);
     io.get_data.phase = Phase::Failed { headline, fix };
-    state.library = Some(Default::default());
     let ask = DayFetchInput {
         provider: "invented".into(),
         symbol: "ABC".into(),
