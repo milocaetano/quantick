@@ -17,7 +17,6 @@ impl AppConfig {
         registry: &PluginRegistry,
         declared: usize,
     ) -> (usize, Option<&'static str>) {
-        // The built-in one: an installed plugin of its name takes its place.
         let metatrader_off = (registry.built_in()).any(|(one, on)| !on && one.id == METATRADER);
         self.broker.metatrader.enabled &= !metatrader_off;
         for (id, grant) in &mut self.broker.plugins {
