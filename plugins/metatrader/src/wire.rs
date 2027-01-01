@@ -92,17 +92,18 @@ pub(crate) fn recovered<'a>(
         })
 }
 
-pub(crate) fn notice(
-    level: PluginNoticeLevel,
+/// A `notice` the user should act on. The kit's carries no next step and always
+/// names a symbol.
+pub(crate) fn attention(
     symbol: Option<&str>,
-    headline: Option<String>,
-    next_step: Option<String>,
+    headline: String,
+    next_step: Option<&str>,
 ) -> PluginToHostMsg {
     PluginToHostMsg::Notice {
-        level,
+        level: PluginNoticeLevel::Attention,
         symbol: symbol.map(str::to_owned),
-        headline,
-        next_step,
+        headline: Some(headline),
+        next_step: next_step.map(str::to_owned),
         unlisted: None,
     }
 }

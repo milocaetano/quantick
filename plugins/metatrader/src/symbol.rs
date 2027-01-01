@@ -19,6 +19,7 @@ use quantick_feed_mt5::session::SeqAnomaly;
 use quantick_feed_mt5::{BookCaptureSwitch, HistoryPager, Mt5Event, Mt5Status, TapeKind};
 use quantick_orderbook::{BookCoverage, DepthEvent, DepthStatus};
 use quantick_plugin_kit::candles::CandleRequest;
+use quantick_plugin_kit::session::{notice, quote};
 use quantick_plugin_protocol::{
     Decimal, PluginBookCoverage, PluginCapabilitiesWire, PluginDataMode, PluginNoticeLevel,
     PluginToHostMsg,
@@ -128,14 +129,13 @@ impl Symbol {
                 exhausted,
                 scanned_to_utc_ms,
             } => self.on_page(&trades, exhausted, scanned_to_utc_ms),
-            Mt5Event::SessionBusy { advice, .. } => vec![wire::notice(
-                PluginNoticeLevel::Attention,
+            Mt5Event::SessionBusy { advice, .. } => vec![wire::attention(
                 Some(&self.name),
-                Some(format!(
+                format!(
                     "another MetaTrader bridge tried to use {}'s port",
                     self.name
-                )),
-                Some(advice.to_owned()),
+                ),
+                Some(advice),
             )],
             // The protocol has no field for either yet.
             Mt5Event::Settlement(_) | Mt5Event::Latency(_) => Vec::new(),
@@ -195,11 +195,10 @@ impl Symbol {
 
     fn on_status(&mut self, status: Mt5Status) -> Vec<PluginToHostMsg> {
         match status {
-            Mt5Status::Waiting { addr } => vec![wire::notice(
+            Mt5Status::Waiting { addr } => vec![notice(
                 PluginNoticeLevel::Working,
-                Some(&self.name),
+                &self.name,
                 Some(format!("waiting for a MetaTrader bridge on {addr}")),
-                None,
             )],
             Mt5Status::Connected {
                 tape,
@@ -224,11 +223,10 @@ impl Symbol {
             Mt5Status::Lost { .. } => {
                 self.connected = false;
                 self.slices_owed = false;
-                let mut out = vec![wire::notice(
+                let mut out = vec![notice(
                     PluginNoticeLevel::Reconnecting,
-                    Some(&self.name),
+                    &self.name,
                     Some("the MetaTrader bridge disconnected — reconnecting".to_owned()),
-                    None,
                 )];
                 out.extend(self.book_down(false));
                 // One asked for as the session ended has nobody to answer it.
@@ -250,12 +248,7 @@ impl Symbol {
             }
             Some(seam) => self.resume(block, seam),
         };
-        out.push(wire::notice(
-            PluginNoticeLevel::Connected,
-            Some(&self.name),
-            None,
-            None,
-        ));
+        out.push(notice(PluginNoticeLevel::Connected, &self.name, None));
         out
     }
 
@@ -346,7 +339,7 @@ impl Symbol {
                 // The host groups the book by the tick size it was last told.
                 if let Some(tick) = price_step.filter(|tick| self.tick_size != Some(*tick)) {
                     self.tick_size = Some(tick);
-                    out.push(self.quote_reference(tick));
+                    out.push(quote(&self.name, 0, Some(tick), None));
                 }
                 let coverage = match snapshot.coverage() {
                     BookCoverage::Window { levels_per_side } => u32::try_from(levels_per_side)
@@ -395,21 +388,6 @@ impl Symbol {
             symbol: self.name.clone(),
             resyncing,
         })
-    }
-
-    fn quote_reference(&self, tick: Decimal) -> PluginToHostMsg {
-        PluginToHostMsg::QuoteReference {
-            symbol: self.name.clone(),
-            timestamp_ms: 0,
-            prev_close: None,
-            open: None,
-            high: None,
-            low: None,
-            last: None,
-            tick_size: Some(tick),
-            data_mode: PluginDataMode::Unknown,
-            day_open: None,
-        }
     }
 
     fn symbol_capabilities(&self) -> PluginToHostMsg {

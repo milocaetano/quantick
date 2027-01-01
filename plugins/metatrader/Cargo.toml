@@ -16,7 +16,6 @@ quantick-engine = { path = "../../crates/engine" }
 quantick-orderbook = { path = "../../crates/orderbook" }
 quantick-plugin-kit = { path = "../kit" }
 quantick-plugin-protocol = { path = "../../crates/plugin-protocol" }
-serde_json = "1"
 tokio = { version = "1", features = [
     "io-util",
     "macros",
@@ -27,7 +26,9 @@ tokio = { version = "1", features = [
     "time",
 ] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
+
+[dev-dependencies]
+serde_json = "1"
 
 [lints.rust]
 warnings = "deny"

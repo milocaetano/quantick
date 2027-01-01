@@ -34,6 +34,8 @@ feed's own listener and decoder (`crates/feed-mt5`), linked.
 - Prices show the decimals of the book's tick size, none stated without a book.
 - No symbol search: the tick bridge lists none.
 
+`quantick_plugin_mt5.py` is deleted by the PR that gives this plugin symbol search and candle reads on demand.
+
 ## The bridges
 
 [`bridge/`](bridge/README.md) holds the MetaTrader 5 expert advisor and the Python bridges quantick starts today; [`tools/`](tools) the session exporter and tick recorder. A package holds only these two folders, with no `plugin.toml`.
