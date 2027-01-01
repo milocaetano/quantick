@@ -176,8 +176,6 @@ pub struct GetDataPanel {
     pub provider: String,
     /// Finds who downloads `provider`'s days, as each request starts.
     pub lookup: Lookup,
-    /// The name of the source the last request asked.
-    asked: String,
     /// The download size the source gave for a day.
     sizes: BTreeMap<String, u64>,
     /// Bytes downloaded, and of how many, as the source last said.
@@ -219,7 +217,6 @@ impl GetDataPanel {
             chain_day: None,
             provider: String::new(),
             lookup: Box::new(|_| Err(DownloadError::NoCommand)),
-            asked: String::new(),
             sizes: BTreeMap::new(),
             coming: None,
             play: None,
@@ -363,7 +360,7 @@ impl GetDataPanel {
         // The worker is gone and never said why. Say so rather than leaving a
         // spinner turning forever.
         if disconnected && matches!(self.phase, Phase::Probing | Phase::Running { .. }) {
-            let fix = format!("Check {}, then try again.", self.asked);
+            let fix = format!("Check {}, then try again.", self.source_name());
             let (headline, fix) = if cancelled {
                 ("Cancelled.", None)
             } else {
@@ -623,7 +620,7 @@ impl GetDataPanel {
                     target: "quantick::app",
                     schema_version = 1_u8,
                     event_code = "REPLAY_DAY_BEFORE_STARTED",
-                    source = self.asked.as_str(),
+                    source = self.source_name().as_str(),
                     symbol = request.symbol.as_str(),
                     day,
                     "fetching the day before the chosen session"
@@ -718,10 +715,13 @@ impl GetDataPanel {
     }
 
     /// Start `request` on whoever downloads the provider's days right now.
-    fn run(&mut self, request: &DownloadRequest) -> Result<DownloadJob, DownloadError> {
-        let source = (self.lookup)(&self.provider)?;
-        self.asked = source.label();
-        replay_download::run(source.as_ref(), request)
+    fn run(&self, request: &DownloadRequest) -> Result<DownloadJob, DownloadError> {
+        replay_download::run((self.lookup)(&self.provider)?.as_ref(), request)
+    }
+
+    /// The name of whoever the requests ask.
+    fn source_name(&self) -> String {
+        crate::plugin::replay_provider(&self.provider).1
     }
 
     /// Launch `request` and keep its job, logging every download the same way.
@@ -731,7 +731,7 @@ impl GetDataPanel {
             target: "quantick::app",
             schema_version = 1_u8,
             event_code = "REPLAY_DOWNLOAD_STARTED",
-            source = self.asked.as_str(),
+            source = self.source_name().as_str(),
             symbol = request.symbol.as_str(),
             day = if request.is_probe() {
                 "(probe)"

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use quantick_feed::replay_download::{DownloadError, Lookup, ManifestSource, SessionSource};
 use quantick_sources::config::{PluginVenueSettings, provider_manifest};
-use quantick_stores::plugins::{InstalledPlugin, PluginRegistry};
+use quantick_stores::plugins::PluginRegistry;
 
 /// The app's [`Lookup`]. `grants` holds the hash a plugin's program must have;
 /// the config that says it is read at launch only.
@@ -31,18 +31,15 @@ fn source(
 ) -> Result<Box<dyn SessionSource>, DownloadError> {
     // With no data folder, only what ships is found.
     let registry = PluginRegistry::discover(root.unwrap_or(&PathBuf::new()));
-    let answers = |one: &&InstalledPlugin| one.manifest.answers(provider);
-    let enabled = registry.enabled_plugins();
-    let own = enabled.iter().find(|one| one.manifest.id == provider);
-    let found = own.or_else(|| enabled.iter().find(|one| answers(one)));
-    let mut installed = registry.installed().iter();
-    let unanswered = || installed.find(answers);
-    if let Some(off) = found.is_none().then(unanswered).flatten() {
-        return Err(DownloadError::TurnedOff(off.manifest.name.clone()));
-    }
-    if !registry.is_on(provider) {
-        let name = found.map_or_else(|| provider_manifest(provider), |one| &one.manifest);
-        return Err(DownloadError::TurnedOff(name.name.clone()));
+    let every = registry.installed().iter();
+    let answering: Vec<_> = every.filter(|one| one.manifest.answers(provider)).collect();
+    let on = || answering.iter().filter(|one| one.enabled);
+    let own = on().find(|one| one.manifest.id == provider);
+    let found = own.or_else(|| on().next());
+    if !registry.is_on(provider) || found.is_none() && !answering.is_empty() {
+        let plugin = found.or(answering.first());
+        let manifest = plugin.map_or_else(|| provider_manifest(provider), |one| &one.manifest);
+        return Err(DownloadError::TurnedOff(manifest.name.clone()));
     }
     let Some(plugin) = found else {
         return Ok(Box::new(ManifestSource::new(
