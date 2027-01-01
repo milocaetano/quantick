@@ -473,8 +473,9 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
         recut
     }
 
-    /// Let the selector of the pane at `index` settle against the rule its
-    /// series cuts under: the rule to rebuild on, once the selector held it
+    /// Let the selector of the pane at `index` settle against the rule chosen
+    /// ([`PaneCore::chosen_spec`]), so a cut under way leaves nothing pending
+    /// for a tab no longer drawn: the rule to rebuild on, once the selector held it
     /// for a second frame. `None` while it is pending, unchanged, or no pane
     /// is there.
     ///
@@ -484,7 +485,7 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
     /// debounces the rebuild to one per gesture.
     pub fn settle_spec(self, index: PaneIndex) -> Option<BarConfiguration> {
         let core = self.pane_at_mut(index)?.core_mut();
-        match core.spec.settle(*core.series.state.spec()) {
+        match core.spec.settle(core.chosen_spec()) {
             SelectionEffect::Rebuild(desired) => Some(desired),
             _ => None,
         }

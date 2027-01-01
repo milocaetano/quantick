@@ -29,11 +29,16 @@ struct Pane {
     layout: Option<LayoutId>,
     legend_collapsed: bool,
     price_view: PriceView,
+    /// A rule chosen and still being cut.
+    cutting: Option<BarConfiguration>,
 }
 impl PaneRecordRead for Pane {
     type Flow = NoTape;
     fn series(&self) -> &PaneSeries {
         &self.series
+    }
+    fn chosen_spec(&self) -> BarConfiguration {
+        self.cutting.unwrap_or_else(|| *self.series.state.spec())
     }
     fn layout_id(&self) -> Option<LayoutId> {
         self.layout
@@ -122,6 +127,7 @@ fn pane(rule: &str, layout: Option<u64>) -> Pane {
         layout: layout.map(LayoutId),
         legend_collapsed: false,
         price_view: PriceView::new(),
+        cutting: None,
     }
 }
 
@@ -266,6 +272,9 @@ fn the_recipe_signal_moves_with_what_the_recipe_reads() {
     );
     let mut rule = tab();
     rule.context[1] = pane("time:4h", None);
+    let mut cutting = tab();
+    cutting.flow.cutting = Some(spec("tick:100"));
+    assert_eq!(saved_tab_of(&cutting).flow_bars, "tick:100", "saved");
     let mut layout = tab();
     layout.flow.layout = Some(LayoutId(8));
     let mut flip = tab();
@@ -273,6 +282,7 @@ fn the_recipe_signal_moves_with_what_the_recipe_reads() {
     let cases = [
         ("context drag flip", signal(Some(&flip), 1)),
         ("context bar rule", signal(Some(&rule), 1)),
+        ("rule still being cut", signal(Some(&cutting), 1)),
         ("flow layout", signal(Some(&layout), 1)),
         ("layouts revision", signal(Some(&base), 2)),
         ("closed tab", signal(None, 1)),
