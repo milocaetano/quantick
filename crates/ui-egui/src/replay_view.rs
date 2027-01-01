@@ -15,6 +15,8 @@ pub struct MarketMenu<'a> {
     pub catalogue: Vec<&'a str>,
     /// Configured instruments no source downloads.
     pub unserved: Vec<&'a str>,
+    /// The chart on screen; `None` in a window without the focus.
+    pub chart: Option<u64>,
 }
 pub enum ReplayAction {
     Open(Box<ReplayRequest>),

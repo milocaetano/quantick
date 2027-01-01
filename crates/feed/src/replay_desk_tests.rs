@@ -368,7 +368,7 @@ fn the_note_under_the_tick_never_contradicts_it() {
     panel.days.selection.clear();
     after_a_frame(&mut panel);
     assert!(
-        panel.day_before_note().contains("comes with it"),
+        panel.day_before_note().contains("comes with the day"),
         "{}",
         panel.day_before_note()
     );
@@ -376,7 +376,7 @@ fn the_note_under_the_tick_never_contradicts_it() {
     panel.day_before = false;
     after_a_frame(&mut panel);
     assert!(
-        panel.day_before_note().starts_with("Only the day you pick"),
+        panel.day_before_note().starts_with("Only the picked day"),
         "{}",
         panel.day_before_note()
     );
@@ -443,7 +443,7 @@ fn a_day_before_already_in_the_folder_is_joined_but_never_re_downloaded() {
         "so nothing is downloaded for it"
     );
     assert!(
-        panel.day_before_note().contains("already in this folder"),
+        panel.day_before_note().contains("is saved"),
         "{}",
         panel.day_before_note()
     );
@@ -462,7 +462,7 @@ fn a_look_up_still_running_never_reports_what_the_broker_holds() {
     after_a_frame(&mut panel);
 
     let note = panel.day_before_note();
-    assert!(note.contains("once the terminal has said"), "{note}");
+    assert!(note.contains("once the source lists"), "{note}");
     assert!(
         !note.contains("no earlier day"),
         "a fact it has not been told: {note}"
@@ -854,14 +854,12 @@ fn the_download_block_names_the_first_thing_missing() {
 #[test]
 fn the_estimate_names_the_day_before_only_when_it_comes_too() {
     let mut panel = panel_on("2026-08-31");
-    let context = panel.context_sessions;
-
     panel.set_day_before(true);
     assert_eq!(
         panel.estimate_line().as_deref(),
         Some(
             format!(
-                "Tape 2026-08-31 + 2026-08-28 · about {} · run-up {context} session(s) · under 1 MB",
+                "2026-08-31 + 2026-08-28 · about {}",
                 quantick_replay::download_selection::size_label(
                     quantick_replay::download_selection::tape_bytes(2)
                 )
@@ -881,7 +879,7 @@ fn the_estimate_names_the_day_before_only_when_it_comes_too() {
         panel.estimate_line().as_deref(),
         Some(
             format!(
-                "Tape 2026-08-31 · about {} · run-up {context} session(s) · under 1 MB",
+                "2026-08-31 · about {}",
                 quantick_replay::download_selection::size_label(
                     quantick_replay::download_selection::tape_bytes(1)
                 )
@@ -997,10 +995,7 @@ fn a_short_run_up_is_said_on_its_row() {
     let batch = panel.days.batch().expect("a batch");
     let asked = batch.template().context_sessions;
     let line = batch.rows()[0].line(asked);
-    assert!(
-        line.contains(&format!("run-up short: 2 of {asked} sessions")),
-        "{line}"
-    );
+    assert!(line.contains(&format!("run-up 2 of {asked}")), "{line}");
 }
 
 /// An unknown clock in a queue gets the answer one day gets: the control,
@@ -1049,9 +1044,7 @@ fn several_days_never_fetch_the_day_before_and_the_note_says_why() {
     after_a_frame(&mut panel);
     assert_eq!(panel.day_before_to_fetch(), None);
     assert!(
-        panel
-            .day_before_note()
-            .starts_with("Off while several days"),
+        panel.day_before_note().starts_with("Off with several days"),
         "{}",
         panel.day_before_note()
     );
@@ -1062,4 +1055,42 @@ fn a_new_look_up_clears_the_picked_days() {
     let (mut panel, _) = panel_picking(&["2026-08-28", "2026-08-31"], false);
     panel.probe("replay");
     assert!(panel.days.selection.is_empty());
+}
+
+/// Play asks for one day; whatever moves the user on leaves the landed day
+/// saved and the chart as it was.
+#[test]
+fn a_day_play_asked_for_plays_only_while_it_is_still_wanted() {
+    type Act = fn(&mut GetDataPanel);
+    let rows: [(&str, Act, bool); 5] = [
+        ("waited", |_| {}, true),
+        ("left the page", GetDataPanel::forget_play, false),
+        ("another day", |p| p.days.selection.clear(), false),
+        ("then Download", |p| p.download("replay"), false),
+        ("cancelled", GetDataPanel::cancel, false),
+    ];
+    for (row, act, plays) in rows {
+        let (mut panel, _) = panel_picking(&["2026-08-31"], false);
+        panel.set_day_before(false);
+        panel.download_and_play("replay");
+        act(&mut panel);
+        panel.phase = Phase::Running { ticks: 0 };
+        land(&mut panel, vec![done("20260831")]);
+        assert_eq!(panel.take_play(), plays, "row {row}");
+    }
+}
+
+#[test]
+fn a_cancelled_download_says_cancelled() {
+    let (mut panel, _) = panel_picking(&["2026-08-31"], false);
+    panel.download("replay");
+    let (sender, events) = std::sync::mpsc::channel::<ReplayAnswer>();
+    panel.job = Some(DownloadJob::stopped_for_test(events));
+    panel.cancel();
+    drop(sender);
+    panel.poll();
+    let Phase::Failed { headline, fix } = &panel.phase else {
+        panic!("not the failed phase");
+    };
+    assert_eq!((headline.as_str(), fix), ("Cancelled.", &None));
 }

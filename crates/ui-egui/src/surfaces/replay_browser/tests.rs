@@ -46,6 +46,7 @@ mod lifecycle {
                 current: Some("WINJ26"),
                 catalogue: vec!["WINJ26"],
                 unserved: vec![],
+                chart: Some(1),
             },
         );
     }
@@ -647,6 +648,7 @@ mod lifecycle {
                 current: Some("SECOND"),
                 catalogue: vec!["SECOND", "FIRST"],
                 unserved: vec![],
+                chart: Some(1),
             },
         );
         let (_, output, _) = frame(&mut browser, &ctx, vec![key(false)], false);

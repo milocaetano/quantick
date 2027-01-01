@@ -184,7 +184,8 @@ pub struct GetDataPanel {
     coming: Option<(u64, Option<u64>)>,
     providers: Providers,
     shelf: Option<PathBuf>,
-    play: bool,
+    /// The day Play asked for, while that is still what the user wants.
+    play: Option<String>,
 }
 
 impl GetDataPanel {
@@ -217,7 +218,7 @@ impl GetDataPanel {
             coming: None,
             providers: Providers::default(),
             shelf: shelf.map(Path::to_path_buf),
-            play: false,
+            play: None,
         }
     }
 
@@ -284,6 +285,8 @@ impl GetDataPanel {
         self.route();
         self.days.selection.clear();
         self.phase = Phase::Idle;
+        self.days.forget_batch();
+        self.day_before_stage = None;
         let saved = library.map(|library| held_days(library, symbol));
         if let Some((year, month, _)) = saved.and_then(|days| parse_day(days.last()?)) {
             self.month = CivilDate::from_ymd(year, i64::from(month), 1);
@@ -308,13 +311,20 @@ impl GetDataPanel {
 
     /// Download the picked day and play it once it lands.
     pub fn download_and_play(&mut self, out_dir: &str) {
-        self.play = true;
         self.download(out_dir);
+        if self.is_busy() {
+            self.play = self.days.selection.only().map(str::to_owned);
+        }
     }
 
     /// Whether the download that just landed was asked for by Play.
     pub fn take_play(&mut self) -> bool {
-        std::mem::take(&mut self.play)
+        self.play.take().is_some()
+    }
+
+    /// The user moved on: what lands is saved, not played.
+    pub fn forget_play(&mut self) {
+        self.play = None;
     }
 
     /// Whether a download or probe is running.
@@ -354,6 +364,7 @@ impl GetDataPanel {
     pub fn poll(&mut self) -> Option<GetDataAction> {
         let job = self.job.as_ref()?;
         let mut action = None;
+        let cancelled = job.is_cancelled();
         let mut ended = false;
         let mut absorbed = Vec::new();
         // Bounded: a source that never stops talking must not hold a frame.
@@ -374,19 +385,23 @@ impl GetDataPanel {
                 // A day of several waits for its worker to end: the next one
                 // starts only once nothing else talks to the terminal.
                 ended |= self.days.batch().is_none();
-            } else if !self.is_busy() {
+            } else if !self.is_busy() && !matches!(self.phase, Phase::Finished { .. }) {
+                // `Done` still follows the run-up's line.
                 ended = true;
             }
         }
         // The worker is gone and never said why. Say so rather than leaving a
         // spinner turning forever.
         if disconnected && matches!(self.phase, Phase::Probing | Phase::Running { .. }) {
+            let fix = format!("Check {}, then try again.", self.source.label());
+            let (headline, fix) = if cancelled {
+                ("Cancelled.", None)
+            } else {
+                ("The download stopped.", Some(fix))
+            };
             self.phase = Phase::Failed {
-                headline: "the download stopped without finishing".to_string(),
-                fix: Some(format!(
-                    "Check {} is still open, then try again.",
-                    self.source.label()
-                )),
+                headline: headline.to_string(),
+                fix,
             };
         }
         // The second half's worker is gone without a word — cancelled, killed,
@@ -407,7 +422,7 @@ impl GetDataPanel {
             );
             self.day_before_stage = Some(DayBeforeStage::Failed {
                 day,
-                headline: "it stopped before finishing".to_string(),
+                headline: if cancelled { "cancelled" } else { "it stopped" }.to_string(),
             });
             action = action.or_else(|| self.pending_tape.take().map(GetDataAction::Downloaded));
         }
@@ -692,8 +707,8 @@ impl GetDataPanel {
     /// Start the download the three inputs describe; refused while
     /// [`Self::download_block`] names a reason.
     pub fn download(&mut self, out_dir: &str) {
+        self.play = None;
         if self.download_block().is_some() {
-            self.play = false;
             return;
         }
         if self.days.selection.len() > 1 {
@@ -760,6 +775,9 @@ impl GetDataPanel {
         // setting as it stands, not as it stood when the tick was last drawn.
         self.day_before = day_before;
         self.days.held.refresh(library, self.symbol.trim());
+        if self.play.as_deref() != self.days.selection.only() {
+            self.play = None;
+        }
         self.day_before_target = self.resolve_day_before();
         self.poll()
     }
@@ -817,7 +835,7 @@ impl GetDataPanel {
     #[must_use]
     pub fn estimate_line(&self) -> Option<String> {
         if self.days.selection.len() > 1 {
-            return Some(self.days.estimate(self.context_sessions));
+            return Some(self.days.estimate());
         }
         let day = self.days.selection.only()?;
         let earlier = self.day_before_to_fetch();
@@ -832,11 +850,7 @@ impl GetDataPanel {
         if let Some(bytes) = known {
             return Some(format!("{days} · {} to download", size_label(bytes)));
         }
-        Some(format!(
-            "Tape {days} · about {} · run-up {} session(s) · under 1 MB",
-            size_label(tape_bytes(tapes)),
-            self.context_sessions
-        ))
+        Some(format!("{days} · about {}", size_label(tape_bytes(tapes))))
     }
 
     /// The *day before* tick, clicked on this tab.
@@ -854,7 +868,7 @@ impl GetDataPanel {
     /// several-day download, every day still waiting. Days already
     /// downloaded stay.
     pub fn cancel(&mut self) {
-        self.play = false;
+        self.play = None;
         self.days.cancel();
         if let Some(job) = self.job.as_ref() {
             job.cancel();
