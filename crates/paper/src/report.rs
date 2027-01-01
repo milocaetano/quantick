@@ -214,7 +214,7 @@ pub fn load_history(dir: &Path, symbol: Option<&str>, exclude: &[PathBuf]) -> Lo
         Some(symbol) => vec![dir.join(sanitize_symbol(symbol))],
         None => symbol_folders(dir, &mut unreadable_files),
     };
-    load_folders(dir, folders, unreadable_files, exclude)
+    load_folders(dir, folders, unreadable_files, exclude, &|_| true)
 }
 
 /// Read every history file of `folders`, symbol folders of `dir` in path
@@ -224,6 +224,7 @@ fn load_folders(
     folders: Vec<PathBuf>,
     mut unreadable_files: usize,
     exclude: &[PathBuf],
+    keep: &dyn Fn(&Path) -> bool,
 ) -> LoadedHistory {
     let mut rows = Vec::new();
     let mut files = 0usize;
@@ -238,6 +239,7 @@ fn load_folders(
         paths.retain(|path| {
             path.extension()
                 .is_some_and(|extension| extension == history::FILE_EXTENSION)
+                && keep(path)
         });
         for path in paths {
             let live = exclude.contains(&path);

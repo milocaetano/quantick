@@ -3,14 +3,20 @@
 //! never a calendar date.
 
 use std::ops::RangeInclusive;
+use std::path::Path;
 
+use quantick_engine::civil::sanitize_symbol;
 use quantick_engine::display::display_decimal;
 use quantick_trading::ClosedTrade;
 
 use super::sessions::{JournaledTrade, SessionKey};
-use super::{HistoryRow, PerformanceReport, SessionSource, load_history};
-use crate::account::PaperAccount;
+use super::{HistoryRow, PerformanceReport, SessionSource, load_folders};
+use crate::account::{PaperAccount, utc_compact};
 use crate::format::fmt_signed_points;
+
+/// How long before the day a run's first close may be: the joined previous
+/// day, over the longest holiday.
+const RUN_REACH_MS: i64 = 14 * 24 * 60 * 60 * 1_000;
 
 /// One replayed day, read at its end.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,29 +72,26 @@ impl DayResult {
     #[must_use]
     pub fn line(&self, holes: Option<&str>) -> String {
         let report = &self.report;
-        let mut parts = if report.trades == 0 {
-            vec!["Day: no trades".to_owned()]
-        } else {
-            vec![
-                format!("Day {} pts", fmt_signed_points(report.net_points)),
-                format!("{} trades, {} wins", report.trades, report.wins),
-                format!("largest loss {}", display_decimal(report.largest_loss)),
-                format!(
-                    "largest drop {}",
-                    display_decimal(report.max_drawdown_points)
-                ),
-            ]
+        let mut line = match report.trades {
+            0 => "Day: no trades".to_owned(),
+            trades => format!(
+                "Day {} pts · {trades} trades, {} wins · largest loss {} · largest drop {}",
+                fmt_signed_points(report.net_points),
+                report.wins,
+                display_decimal(report.largest_loss),
+                display_decimal(report.max_drawdown_points),
+            ),
         };
-        parts.push(
-            if self.repeated {
-                "repeated"
-            } else {
-                "first time"
-            }
-            .to_owned(),
-        );
-        parts.extend(holes.map(str::to_owned));
-        parts.join(" · ")
+        let history = if self.repeated {
+            "repeated"
+        } else {
+            "first time"
+        };
+        let open = (self.open).then_some("position or order still open, not counted");
+        for part in [Some(history), holes, open].into_iter().flatten() {
+            line = format!("{line} · {part}");
+        }
+        line
     }
 }
 
@@ -98,7 +101,16 @@ impl PaperAccount {
     #[must_use]
     pub fn day_result(&self, day: RangeInclusive<i64>) -> DayResult {
         let run = (self.journal_path()).and_then(|path| SessionKey::of(self.trades_dir(), path));
-        let saved = load_history(self.trades_dir(), Some(self.symbol()), &[]);
+        // A file is named for its first close, and a run's later closes only
+        // follow it: a year of journals is not read on the frame.
+        let named = utc_compact(day.start() - RUN_REACH_MS)..=utc_compact(*day.end());
+        let started_in = |path: &Path| {
+            let name = path.file_name().and_then(|name| name.to_str());
+            let stamp = name.and_then(|name| name.get(..named.start().len()));
+            stamp.is_some_and(|stamp| (named.start().as_str()..=named.end()).contains(&stamp))
+        };
+        let folder = self.trades_dir().join(sanitize_symbol(self.symbol()));
+        let saved = load_folders(self.trades_dir(), vec![folder], 0, &[], &started_in);
         DayResult::count(
             run,
             self.simulator_trades(),

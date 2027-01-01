@@ -474,11 +474,7 @@ fn classify(path: &Path, size_bytes: u64, library: &mut Library) {
                 notes.push("no timezone, read as UTC".to_string());
             }
             let holed = header.gaps.as_ref().map_or(0, Vec::len);
-            match &header.gaps {
-                None => notes.push("holes not checked".to_owned()),
-                Some(_) if holed > 0 => notes.push(session::holes(holed)),
-                Some(_) => {}
-            }
+            notes.extend(session::holes_note(header.gaps.as_ref().map(Vec::len)));
             if !header.columns.ignored().is_empty() {
                 notes.push(format!(
                     "ignored column(s): {}",
@@ -524,7 +520,8 @@ fn classify(path: &Path, size_bytes: u64, library: &mut Library) {
 }
 
 /// The first of the two folders `path` sits under below `root`.
-fn provider_folder(root: &Path, path: &Path) -> Option<String> {
+#[must_use]
+pub fn provider_folder(root: &Path, path: &Path) -> Option<String> {
     let mut parts = path.strip_prefix(root).ok()?.components();
     let first = parts.next()?;
     let two_deep = parts.count() == MAX_DEPTH;

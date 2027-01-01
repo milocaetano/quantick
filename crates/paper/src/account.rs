@@ -688,6 +688,15 @@ impl PaperAccount {
         self.venue.is_idle()
     }
 
+    /// Whether what is open here forbids another recording on the chart. A
+    /// finished replay can never close a simulated position, and the next
+    /// recording opened flattens it.
+    #[must_use]
+    pub fn holds_recording(&self, finished: bool) -> bool {
+        let simulated = finished && !self.broker_shown();
+        !self.is_flat() && !simulated || self.leave_block().is_some()
+    }
+
     /// The last price the venue was shown, or `None` before the first print.
     #[must_use]
     pub fn mark_price(&self) -> Option<Decimal> {

@@ -24,6 +24,7 @@ fn trade(opened_ms: i64, points: i64) -> ClosedTrade {
         exit_agg_id: None,
         mae_points: None,
         mfe_points: None,
+        origin: None,
     }
 }
 
@@ -114,5 +115,27 @@ fn a_day_is_repeated_when_another_replay_traded_inside_it() {
         let rows: Vec<HistoryRow> = row.into_iter().collect();
         let result = DayResult::count(run, &[], &[], &rows, DAY..=DAY + 8 * HOUR);
         assert_eq!(result.repeated, repeated, "{why}");
+    }
+}
+
+#[test]
+fn an_earlier_run_is_found_by_its_file_name_from_the_joined_day_on() {
+    let dir = crate::scratch::ScratchDir::new("replay-day-repeated");
+    let folder = dir.path().join("SYN");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let closed = DAY + HOUR;
+    let header = "opened_ms,closed_ms,side,quantity,entry_price,exit_price,pnl_points,\
+                  exit_reason,entry_agg_id,exit_agg_id,mae_points,mfe_points,fees_points,origin";
+    let text = format!(
+        "# quantick-trades 4\n# symbol=SYN\n# source=replay\n{header}\n\
+         {DAY},{closed},long,1,100,105,5,manual,1,2,0,5,0,trader\n"
+    );
+    let mut account = PaperAccount::with_trades_dir(dir.path().to_path_buf());
+    account.set_symbol("SYN");
+    for (first_close, repeated) in [(DAY - 40 * 24 * HOUR, false), (DAY - 3 * 24 * HOUR, true)] {
+        let file = folder.join(format!("{}.csv", crate::account::utc_compact(first_close)));
+        std::fs::write(&file, &text).expect("a journal");
+        let result = account.day_result(DAY..=DAY + 8 * HOUR);
+        assert_eq!(result.repeated, repeated, "first close {first_close}");
     }
 }

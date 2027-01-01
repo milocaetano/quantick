@@ -104,6 +104,14 @@ pub struct ReplayView {
 }
 
 impl ReplayView {
+    /// How the day went on one line: the strip's words and `session.replay`'s.
+    #[must_use]
+    pub fn result_line(&self) -> Option<String> {
+        let gaps = self.session.header.gaps.as_ref();
+        let holes = quantick_replay::session::holes_note(gaps.map(Vec::len));
+        (self.result.as_ref()).map(|result| result.line(holes.as_deref()))
+    }
+
     /// The day this recording is of, as the replay's lock counts it.
     #[must_use]
     pub fn recorded_day(&self) -> (i64, Option<CivilDate>) {

@@ -119,6 +119,16 @@ impl SessionError {
     }
 }
 
+/// The words for a day file's holes, `missing` of them; `None` for one that
+/// was checked and is whole.
+#[must_use]
+pub fn holes_note(missing: Option<usize>) -> Option<String> {
+    match missing {
+        None => Some("holes not checked".to_owned()),
+        Some(count) => (count > 0).then(|| holes(count)),
+    }
+}
+
 /// `1 hole`, `2 holes`.
 pub(crate) fn holes(count: usize) -> String {
     format!("{count} hole{}", if count == 1 { "" } else { "s" })
@@ -351,16 +361,6 @@ impl Session {
         let before = self.day_before.iter().flat_map(|day| &day.gaps);
         let own = self.header.gaps.iter().flatten();
         before.chain(own).copied().collect()
-    }
-
-    /// What the day's own file says of its holes; `None` when it was checked
-    /// and is whole.
-    #[must_use]
-    pub fn holes_note(&self) -> Option<String> {
-        match &self.header.gaps {
-            None => Some("holes not checked".to_owned()),
-            Some(gaps) => (!gaps.is_empty()).then(|| holes(gaps.len())),
-        }
     }
 
     /// Instrument and day, e.g. `WINJ26 · 2026-03-16`.

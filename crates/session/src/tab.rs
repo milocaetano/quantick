@@ -255,15 +255,14 @@ impl<S: TabShell> Tab<S> {
         let Some(replay) = self.link.replay.as_mut() else {
             return;
         };
-        // Nothing of the day is summed before its last print; a close that
-        // lands after it is read again.
+        // Summed only after the last print, and again when a close lands later.
         if !replay.status.finished {
             replay.result = None;
             return;
         }
         let account = self.paper.account_mut().borrow_mut();
-        let closes = account.simulator_trades().len();
-        if replay.result.as_ref().is_none_or(|r| r.closes != closes) {
+        let closes = Some(account.simulator_trades().len());
+        if replay.result.as_ref().map(|r| r.closes) != closes {
             let day = replay.session.day_start_ms()..=replay.status.end_ms;
             replay.result = Some(account.day_result(day));
         }

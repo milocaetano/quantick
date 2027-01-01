@@ -153,6 +153,12 @@ impl State {
         }
     }
 
+    /// Why a replay must not take the tab on screen now.
+    #[must_use]
+    pub fn held(&self) -> Option<&'static str> {
+        self.stand.held
+    }
+
     /// Why the folder offers no day, as the calendar's line says it.
     #[must_use]
     pub fn folder_problem(&self) -> Option<&'static str> {

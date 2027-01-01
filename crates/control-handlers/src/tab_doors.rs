@@ -341,7 +341,7 @@ where
             speed: status.speed,
             rewinds: status.rewinds,
             day_prints: link.day_prints(),
-            result: link.result.as_ref(),
+            result: link.result_line(),
         })
     }
 }

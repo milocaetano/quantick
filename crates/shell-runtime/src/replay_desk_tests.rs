@@ -1,5 +1,8 @@
 use quantick_feed::replay_download::{DownloadError, ManifestSource};
 
+use crate::scratch::ScratchDir;
+use quantick_replay::Session;
+
 use super::*;
 
 #[test]
@@ -58,4 +61,33 @@ fn a_failed_look_up_is_answered_once_before_it_is_asked_anew() {
     assert_eq!((answer.busy, &*answer.status), (false, "no such market"));
     let again = fetch(&mut state, &mut io, None, &ask).expect("asked anew");
     assert_ne!(again.status, "no such market");
+}
+
+#[test]
+fn a_finished_day_looks_its_market_up_once_and_offers_the_next_saved_day() {
+    let scratch = ScratchDir::new("replay-day-end");
+    let tape = "# quantick-replay 1\n# symbol=ABC\n# timezone=+00:00\n\
+                Date,Time,Price,Volume,Side\n2026-03-16,12:00:00.000,100,1,B\n";
+    let folder = scratch.path().join("invented").join("ABC");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let mut state = State::default();
+    state.folder = scratch.path().display().to_string();
+    let mut io = ReplayIo::default();
+    let path = |day: &str| folder.join(format!("{day}.csv"));
+    for day in ["20260316", "20260318"] {
+        std::fs::write(path(day), tape).expect("a day");
+    }
+    apply(&mut state, &mut io, Intent::Rescan);
+    let session = |day: &str| Session::load(&path(day), Default::default()).expect("loads");
+
+    let (look_up, next) = day_end(&state, &mut io, &session("20260316"));
+    let look_up = look_up.expect("asked when the day ends");
+    assert_eq!((look_up.day, look_up.play), (None, false));
+    let next = next.expect("a later saved day");
+    assert_eq!((next.day.as_deref(), next.play), (Some("2026-03-18"), true));
+    let (again, _) = day_end(&state, &mut io, &session("20260316"));
+    assert!(again.is_none(), "once for one recording");
+
+    let (_, last) = day_end(&state, &mut io, &session("20260318"));
+    assert_eq!(last.expect_err("the last day"), "no later day known");
 }

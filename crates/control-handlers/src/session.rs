@@ -21,7 +21,6 @@ use quantick_control_host::{
     projection::{CaptureContext, ProjectionRegistryError},
     trace::ReplayTraceFile,
 };
-use quantick_paper::report::replay_day::DayResult;
 use quantick_paper::{format::PositionSummary, risk_sizing::RiskState};
 use quantick_replay::Session;
 use quantick_trading::Order;
@@ -47,7 +46,8 @@ pub struct ReplayReading<'a> {
     /// `(played, total)` prints over the session's own day, from the same
     /// function the transport bar draws them with.
     pub day_prints: (usize, usize),
-    pub result: Option<&'a DayResult>,
+    /// [`quantick_session::feed_state::ReplayView::result_line`].
+    pub result: Option<String>,
 }
 
 /// One open tab as the session scopes read it.
@@ -225,21 +225,8 @@ fn replay_session_snapshot(link: &ReplayReading<'_>) -> ReplaySessionSnapshot {
     let session = link.session;
     let joined = session.day_before_prints();
     let (day_played, day_total) = link.day_prints;
-    let holes = session
-        .header
-        .gaps
-        .as_ref()
-        .map(|gaps| wire_usize(gaps.len()));
     ReplaySessionSnapshot {
-        result: link.result.map(|result| ReplayResultSnapshot {
-            trades: WireU64::new(result.report.trades),
-            wins: WireU64::new(result.report.wins),
-            net_points: canonical_decimal(result.report.net_points),
-            largest_loss_points: canonical_decimal(result.report.largest_loss),
-            max_drawdown_points: canonical_decimal(result.report.max_drawdown_points),
-            repeated: result.repeated,
-            holes,
-        }),
+        result: link.result.clone(),
         symbol: session.symbol.clone(),
         date: session
             .date

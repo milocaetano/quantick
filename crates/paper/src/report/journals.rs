@@ -88,7 +88,7 @@ pub fn load_symbols(dir: &Path, symbols: &BTreeSet<String>) -> LoadedHistory {
     let read = |root: &Path| {
         let mut unreadable = 0;
         let folders = chosen_folders(root, symbols, &mut unreadable);
-        load_folders(root, folders, unreadable, &[])
+        load_folders(root, folders, unreadable, &[], &|_| true)
     };
     with_broker(read(dir), read(&broker_dir(dir)))
 }

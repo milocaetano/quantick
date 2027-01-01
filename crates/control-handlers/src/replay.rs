@@ -99,6 +99,12 @@ pub fn by_hand(control: ReplayControl) -> Invoke {
     Invoke::new(CommandId::new(TRANSPORT_SET_CAPABILITY_ID), &input)
 }
 
+/// `replay.day.fetch`, run as the trader's hand.
+#[must_use]
+pub fn fetch_by_hand(input: &DayFetchInput) -> Invoke {
+    Invoke::new(CommandId::new(DAY_FETCH_CAPABILITY_ID), input)
+}
+
 /// `replay.transport.set`: its speed bounds are the clock's own constants.
 pub const TRANSPORT_SET: Spec = Spec {
     id: TRANSPORT_SET_CAPABILITY_ID,

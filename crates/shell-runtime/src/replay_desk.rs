@@ -5,14 +5,14 @@
 //! what runs, drawn or not, and owns the painting.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::replay::wire::{DayFetchInput, DayFetchResult, MAX_LISTED_DAYS};
 use quantick_control_handlers::trade::TradeDesk;
 use quantick_feed::replay_desk::{DayBeforeStage, GetDataPanel, Phase, SessionLoader};
 use quantick_platform::dialog::{self, DialogAnswer, DialogKind, DialogRequest, DialogSlot};
-use quantick_replay::{download_selection::held_days, library};
+use quantick_replay::{Session, download_selection::held_days, library};
 use quantick_session::{tab::Tab, tab_shell::TabShell};
 use quantick_ui_model::Model as _;
 use quantick_ui_model::replay_browser::{Intent, LocalEffect, Model, State};
@@ -27,6 +27,8 @@ pub struct ReplayIo {
     pub get_data: GetDataPanel,
     /// The look-up failure on screen has been answered to a call.
     told: bool,
+    /// The recording whose end already looked its market's days up.
+    ended: Option<PathBuf>,
 }
 
 impl ReplayIo {
@@ -88,11 +90,58 @@ where
     S::Desk: TradeDesk,
 {
     let account = tab.paper.account();
-    if !account.is_flat() || account.leave_block().is_some() {
+    let over = (tab.link.replay.as_ref()).is_some_and(|replay| replay.status.finished);
+    if account.holds_recording(over) {
         return Some("a position or order is open");
     }
     let armed = tab.core.market.strategies.any_watching();
     armed.then_some("a strategy is armed")
+}
+
+/// What a finished replay of `over` asks of `replay.day.fetch`: the look-up
+/// of its market's days, once, and the Play of the next day with a session,
+/// or why there is none to press.
+pub fn day_end(
+    state: &State,
+    io: &mut ReplayIo,
+    over: &Session,
+) -> (Option<DayFetchInput>, Result<DayFetchInput, String>) {
+    let (panel, symbol) = (&io.get_data, over.symbol.as_str());
+    let shown = panel.symbol.trim().eq_ignore_ascii_case(symbol);
+    let page = shown && !panel.provider.is_empty();
+    let root = Path::new(state.folder.trim());
+    let folder = library::provider_folder(root, &over.path);
+    let Some(provider) = folder.or_else(|| page.then(|| panel.provider.clone())) else {
+        return (None, Err("the file names no provider".to_owned()));
+    };
+    let ask = |day: Option<String>| DayFetchInput {
+        provider: provider.clone(),
+        symbol: symbol.to_owned(),
+        play: day.is_some(),
+        day,
+    };
+    let ours = shown && panel.provider == provider;
+    let busy = panel.is_busy() || state.loading.is_some();
+    let after = over.date.map(|date| date.label()).unwrap_or_default();
+    let saved = state.library.iter().flat_map(|library| &library.sessions);
+    let saved = saved
+        .filter(|held| held.symbol == symbol && held.is_of(&provider))
+        .filter_map(|held| held.date.map(|date| date.label()));
+    let listed = ours.then(|| panel.shown_days()).unwrap_or_default();
+    let later = saved.chain(listed).filter(|day| *day > after).min();
+    let next = match (state.held(), later.filter(|_| over.date.is_some())) {
+        (Some(why), _) => Err(why.to_owned()),
+        _ if busy => Err(status(state, panel)),
+        (_, Some(day)) => Ok(ask(Some(day))),
+        _ if ours && matches!(panel.phase, Phase::Failed { .. }) => {
+            Err(format!("no later day known: {}", status(state, panel)))
+        }
+        _ => Err("no later day known".to_owned()),
+    };
+    // Noted only when asked: a busy source is asked once it is free.
+    let first = !busy && io.ended.replace(over.path.clone()).as_ref() != Some(&over.path);
+    let look_up = first.then(|| ask(None));
+    (look_up, next)
 }
 
 fn refused(message: impl Into<String>) -> ControlError {
