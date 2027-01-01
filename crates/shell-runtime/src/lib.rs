@@ -46,7 +46,6 @@ pub mod paper_home;
 pub mod paper_report;
 pub mod plugin_panel;
 mod plugin_secrets;
-pub mod replay_desk;
 pub mod replay_home;
 pub mod replay_source;
 pub mod scripts;

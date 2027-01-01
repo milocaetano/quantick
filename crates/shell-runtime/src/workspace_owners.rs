@@ -94,9 +94,7 @@ pub struct WorkspaceOwners<'a, S: TabShell + 'static, C> {
     pub pane_ids: &'a mut PaneIdAllocator,
     pub record_deals: &'a mut Option<bool>,
     pub strip: &'a mut StripSurface,
-    pub replay: &'a mut ReplayState,
-    /// The replay page's downloads and loader, which the day calls drive.
-    pub replay_io: &'a mut crate::replay_desk::ReplayIo,
+    pub replay: &'a ReplayState,
     pub chart_settings: &'a mut ChartSettingsState,
     pub popovers: &'a PopoversState,
     pub indicator_picker: &'a mut PickerState,
@@ -130,11 +128,8 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> WorkspaceOwners<'_, S, C> {
     where
         S::Flow: ConfigDoor,
     {
-        // Set aside while the adapter borrows every owner, and put back.
-        let replay = std::mem::take(self.replay);
-        let written = self.arrangement().commit_desk(&replay, write);
-        *self.replay = replay;
-        written
+        let replay = self.replay;
+        self.arrangement().commit_desk(replay, write)
     }
 }
 

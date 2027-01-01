@@ -14,7 +14,6 @@ mod lifecycle {
     use quantick_sources::plugin::ReplayAnswer;
     use quantick_ui_model::Slot;
     use quantick_ui_model::launch_scenario::Replay as _;
-    use std::path::PathBuf;
     use std::{
         path::Path,
         sync::Mutex,

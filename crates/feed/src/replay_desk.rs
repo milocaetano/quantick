@@ -182,8 +182,6 @@ pub struct GetDataPanel {
     coming: Option<(u64, Option<u64>)>,
     /// The day Play asked for, while that is still what the user wants.
     play: Option<String>,
-    /// Whether that Play holds with the page closed: a call asked for it.
-    kept: bool,
 }
 
 impl Default for GetDataPanel {
@@ -223,7 +221,6 @@ impl GetDataPanel {
             sizes: BTreeMap::new(),
             coming: None,
             play: None,
-            kept: false,
         }
     }
 
@@ -330,19 +327,6 @@ impl GetDataPanel {
     /// The user moved on: what lands is saved, not played.
     pub fn forget_play(&mut self) {
         self.play = None;
-    }
-
-    /// The Play just asked holds with the page closed, having been asked
-    /// without it.
-    pub fn keep_play(&mut self) {
-        self.kept = true;
-    }
-
-    /// The page is not drawn: a Play pressed on it is forgotten.
-    pub fn page_closed(&mut self) {
-        if !self.kept {
-            self.play = None;
-        }
     }
 
     /// Whether a download or probe is running.
@@ -735,7 +719,7 @@ impl GetDataPanel {
     /// Start the download the three inputs describe; refused while
     /// [`Self::download_block`] names a reason.
     pub fn download(&mut self, out_dir: &str) {
-        (self.play, self.kept) = (None, false);
+        self.play = None;
         if self.download_block().is_some() {
             return;
         }

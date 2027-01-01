@@ -64,7 +64,12 @@ pub(super) fn draw_replay_browser(
         .replay_browser
         .bind_pass(tab.link.replay.as_ref(), &market);
     if let Some(id) = chart {
-        let held = quantick_shell_runtime::replay_desk::held(tab);
+        let held = if !tab.paper.is_flat() {
+            Some("a position or order is open")
+        } else {
+            let armed = tab.core.market.strategies.any_watching();
+            armed.then_some("a strategy is armed")
+        };
         let replay = tab.link.replay.as_ref();
         surfaces.replay_browser.model_state.observe_stand(
             id,

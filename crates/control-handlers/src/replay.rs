@@ -31,10 +31,9 @@ use quantick_replay::library::{self, Library, MAX_DEPTH, MAX_FOLDER_NAMES, MAX_S
 use serde_json::json;
 
 use self::wire::{
-    DAY_FETCH_CAPABILITY_ID, DAYS_LIST_CAPABILITY_ID, DayFetchInput, DaysListInput,
     LIBRARY_LIST_CAPABILITY_ID, LibraryListInput, LibraryListResult, LibraryProblem,
-    LibrarySession, MAX_LISTED_PROBLEMS, MAX_LISTED_SESSIONS, ReplayDaysResult,
-    TRANSPORT_SET_CAPABILITY_ID, TransportAction, TransportSetInput, TransportSetResult,
+    LibrarySession, MAX_LISTED_PROBLEMS, MAX_LISTED_SESSIONS, TRANSPORT_SET_CAPABILITY_ID,
+    TransportAction, TransportSetInput, TransportSetResult,
 };
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
@@ -59,18 +58,6 @@ pub trait ReplayTransportPort {
     fn replay_transport(&mut self, index: usize) -> Option<&mut dyn ReplayTransport>;
     /// The folder the replay browser reads, as the trader or the launch set it.
     fn replay_folder(&self) -> PathBuf;
-    /// The page's market becomes the one asked, and its days are looked up;
-    /// answers what is known now.
-    ///
-    /// # Errors
-    /// A provider turned off, or the source busy with another request.
-    fn replay_days(&mut self, ask: &DaysListInput) -> Result<ReplayDaysResult, ControlError>;
-    /// The page's Download, or its Play, on one day.
-    ///
-    /// # Errors
-    /// As [`Self::replay_days`], a Play over what the chart holds, and a day
-    /// neither saved nor listed.
-    fn replay_fetch(&mut self, ask: &DayFetchInput) -> Result<ReplayDaysResult, ControlError>;
 }
 
 /// The replay family: every call borrows the window's
@@ -159,39 +146,7 @@ pub const LIBRARY_LIST: Spec = Spec {
     pagination: None,
 };
 
-/// `replay.days.list`: starts the page's look-up, or answers what is known.
-pub const DAYS_LIST: Spec = Spec {
-    id: DAYS_LIST_CAPABILITY_ID,
-    module: REPLAY_MODULE_ID,
-    title: "List a provider's replay days",
-    description: spec_text!(Text(
-        "Asks `provider` which days of `symbol` it holds, as the replay page does, and answers what is known: `state` is `asking` (call again to read the answer), `ready` or `failed` with the source's own words. `days` marks the saved ones. `download`, `loading` and `note` say how the last `replay.day.fetch` goes; `note` carries `Saved, not played: ...`. `again` asks the source anew; `answer` picks a choice of `question` and asks anew. The page shows the market asked. Refused with details code `replay.refused` for a turned-off plugin, and `replay.source_busy` (retryable) while a download runs for another market."
-    )),
-    permissions: LAYOUT_PERMISSIONS,
-    stale_input_safety: Some(
-        "A repeat reads the same market's state; only `again` and `answer` ask the source anew, and a look-up writes nothing.",
-    ),
-    posture: TRANSIENT,
-    pagination: None,
-};
-
-/// `replay.day.fetch`: the page's Download and Play.
-pub const DAY_FETCH: Spec = Spec {
-    id: DAY_FETCH_CAPABILITY_ID,
-    module: REPLAY_MODULE_ID,
-    title: "Download or play one replay day",
-    description: spec_text!(Text(
-        "Downloads `day` of `provider`'s `symbol` into the replay folder, as the page's Download; with `play`, as its Play: a saved day plays at once, another downloads first and then plays. The day must be saved or listed by `replay.days.list`, which also reads progress and failure. Refused with details code `replay.held` to play over a position, order or armed strategy, `replay.source_busy` (retryable) while a download or a load runs, and `replay.refused` otherwise."
-    )),
-    permissions: LAYOUT_PERMISSIONS,
-    stale_input_safety: Some(
-        "A repeat while the day is coming is refused as busy, never downloaded twice; one made later downloads or plays the named day again.",
-    ),
-    posture: TRANSIENT,
-    pagination: None,
-};
-
-/// Dock the replay calls.
+/// Dock both calls.
 ///
 /// # Errors
 /// A capability already docked.
@@ -201,45 +156,7 @@ where
     A: JournalAccess,
 {
     dock_call::<SetTransport, H, A>(registry)?;
-    dock_call::<ListLibrary, H, A>(registry)?;
-    dock_call::<ListDays, H, A>(registry)?;
-    dock_call::<FetchDay, H, A>(registry)
-}
-
-/// List a provider's days, over [`DaysListInput`].
-pub struct ListDays;
-
-impl<H: Lend<Replay> + ?Sized> Call<H> for ListDays {
-    type Input = DaysListInput;
-    type Answer = ReplayDaysResult;
-
-    const SPEC: CallSpec = CallSpec::untraced(DAYS_LIST);
-
-    fn run<A: JournalAccess>(
-        input: DaysListInput,
-        host: &mut H,
-        _cx: &mut CallCx<'_, A>,
-    ) -> Result<ReplayDaysResult, ControlError> {
-        host.lend().replay_days(&input)
-    }
-}
-
-/// Download or play one day, over [`DayFetchInput`].
-pub struct FetchDay;
-
-impl<H: Lend<Replay> + ?Sized> Call<H> for FetchDay {
-    type Input = DayFetchInput;
-    type Answer = ReplayDaysResult;
-
-    const SPEC: CallSpec = CallSpec::untraced(DAY_FETCH);
-
-    fn run<A: JournalAccess>(
-        input: DayFetchInput,
-        host: &mut H,
-        _cx: &mut CallCx<'_, A>,
-    ) -> Result<ReplayDaysResult, ControlError> {
-        host.lend().replay_fetch(&input)
-    }
+    dock_call::<ListLibrary, H, A>(registry)
 }
 
 /// Set the replay transport, over [`TransportSetInput`]: a local marker, since the wire

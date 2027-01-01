@@ -5,7 +5,6 @@
 use quantick_control::envelope::ActorContext;
 use serde_json::{Value, json};
 
-use super::wire::{DayFetchInput, DaysListInput, ReplayDaysResult};
 use super::*;
 use crate::lend::WorkspaceLender;
 use crate::scratch::ScratchDir;
@@ -69,12 +68,6 @@ impl ReplayTransportPort for &mut Window {
     }
     fn replay_folder(&self) -> PathBuf {
         self.folder.clone()
-    }
-    fn replay_days(&mut self, _: &DaysListInput) -> Result<ReplayDaysResult, ControlError> {
-        unreachable!("the day calls are the desk's to test")
-    }
-    fn replay_fetch(&mut self, _: &DayFetchInput) -> Result<ReplayDaysResult, ControlError> {
-        unreachable!("the day calls are the desk's to test")
     }
 }
 
