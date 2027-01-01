@@ -90,7 +90,7 @@ static UNKNOWN: LazyLock<PluginManifest> = LazyLock::new(|| PluginManifest {
 });
 
 /// The providers built into quantick. Each is listed and switched off like an
-/// installed plugin, under its manifest's id.
+/// installed plugin, under its manifest's id, which no plugin may take.
 #[must_use]
 pub fn built_in_providers() -> &'static [PluginManifest] {
     BUILT_IN.as_slice()

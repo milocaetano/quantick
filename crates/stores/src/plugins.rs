@@ -377,12 +377,10 @@ impl PluginRegistry {
             .any(|plugin| plugin.manifest.answers(id))
     }
 
-    /// The built-in providers, each with whether it is on. An installed plugin
-    /// that answers for one is listed in its place.
+    /// The built-in providers, each with whether it is on.
     pub fn built_in(&self) -> impl Iterator<Item = (&'static PluginManifest, bool)> {
         let all = built_in_providers().iter();
-        let shown = all.filter(|one| !self.answered(&one.id));
-        shown.map(|one| (one, self.is_on(&one.id)))
+        all.map(|one| (one, self.is_on(&one.id)))
     }
 
     /// The feeds installed plugins offer under ids of their own, each with its
@@ -523,6 +521,14 @@ fn load_and_validate_manifest(manifest_path: &Path) -> Result<PluginManifest, St
         ))
     })?;
     manifest.validate()?;
+    // Its row and its switch are the built-in's alone.
+    let mut built_in = built_in_providers().iter();
+    if let Some(taken) = built_in.find(|one| manifest.answers(&one.id)) {
+        return Err(StoreError::invalid(format!(
+            "plugin '{}' takes the id '{}' of a provider built into quantick",
+            manifest.id, taken.id
+        )));
+    }
     Ok(manifest)
 }
 
