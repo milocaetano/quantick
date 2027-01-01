@@ -1,6 +1,6 @@
 //! A retained chart and a pending recut, independent of the caller's scheduler.
 
-use super::state::{ChartState, HistoryRebuild};
+use super::state::{BarConfiguration, ChartState, HistoryRebuild};
 use quantick_engine::Trade;
 use std::sync::{
     Arc,
@@ -30,6 +30,8 @@ struct Active {
     series_revision: u64,
     source_len: usize,
     pages: Vec<Arc<Vec<Trade>>>,
+    /// The bar rule asked for, when this is a switch of it and not a page.
+    spec: Option<BarConfiguration>,
     cancelled: Arc<AtomicBool>,
     result: Option<ChartState>,
     caught_up: usize,
@@ -43,6 +45,9 @@ pub struct HistoryPublication<R: HistoryRunner> {
     runner: R,
     active: Option<Active>,
     queued: Vec<Arc<Vec<Trade>>>,
+    /// The bar rule the trader asked for and the display does not show yet.
+    /// It goes before the pages, which are then cut by it.
+    recut: Option<BarConfiguration>,
     failures: u8,
     failed: bool,
     /// While set, pages queue and no recut starts: a history run in flight
@@ -51,8 +56,48 @@ pub struct HistoryPublication<R: HistoryRunner> {
 }
 
 impl<R: HistoryRunner> HistoryPublication<R> {
+    /// Whether older pages are still to be shown.
     pub fn pending(&self) -> bool {
-        !self.failed && (self.active.is_some() || !self.queued.is_empty())
+        let paging = (self.active.as_ref()).is_some_and(|active| active.spec.is_none());
+        !self.failed && (paging || !self.queued.is_empty())
+    }
+
+    /// Cut the displayed tape by `spec`, to be taken with [`Self::take_recut`].
+    /// Asking again for the same rule changes nothing.
+    pub fn recut_to(&mut self, spec: BarConfiguration) {
+        if self.recut != Some(spec) {
+            self.recut = Some(spec);
+            self.failed = false;
+            self.abandon();
+        }
+    }
+
+    /// The bar rule asked for and not taken yet.
+    pub fn recut_pending(&self) -> Option<BarConfiguration> {
+        self.recut
+    }
+
+    /// Forget the bar rule asked for; the pages it held back go on.
+    pub fn cancel_recut(&mut self) {
+        if self.recut.take().is_some() {
+            self.abandon();
+            self.failed = false;
+            self.failures = 0;
+        }
+    }
+
+    /// Stop the recut under way; its pages are queued again, oldest request first.
+    fn abandon(&mut self) {
+        if let Some(mut active) = self.active.take() {
+            active.cancelled.store(true, Ordering::Relaxed);
+            if let Some(result) = active.result {
+                self.runner.retire(result);
+            }
+            active.pages.append(&mut self.queued);
+            self.queued = active.pages;
+            // A late result must not enter the next recut's channel.
+            self.runner = R::default();
+        }
     }
 
     pub fn enqueue(&mut self, trades: Arc<Vec<Trade>>) {
@@ -81,13 +126,9 @@ impl<R: HistoryRunner> HistoryPublication<R> {
     }
 
     pub fn cancel(&mut self) {
-        if let Some(active) = self.active.take() {
-            active.cancelled.store(true, Ordering::Relaxed);
-            if let Some(result) = active.result {
-                self.runner.retire(result);
-            }
-        }
+        self.abandon();
         self.queued.clear();
+        self.recut = None;
         self.failures = 0;
         self.failed = false;
         // Each source gets its own result channel; late results cannot enter it.
@@ -95,14 +136,23 @@ impl<R: HistoryRunner> HistoryPublication<R> {
     }
 
     fn start(&mut self, displayed: &ChartState) {
-        if self.failed || self.held || self.active.is_some() || self.queued.is_empty() {
+        if self.failed || self.active.is_some() {
             return;
         }
-        let pages = std::mem::take(&mut self.queued);
+        let (pages, snapshot) = if let Some(spec) = self.recut {
+            (
+                Vec::new(),
+                displayed.history_rebuild(Vec::new()).cut_by(spec),
+            )
+        } else if self.held || self.queued.is_empty() {
+            return;
+        } else {
+            let pages = std::mem::take(&mut self.queued);
+            (pages.clone(), displayed.history_rebuild(pages))
+        };
         let cancelled = Arc::new(AtomicBool::new(false));
-        let snapshot = displayed.history_rebuild(pages.clone());
         if !self.runner.start(snapshot, Arc::clone(&cancelled)) {
-            self.queued = pages;
+            self.queued.extend(pages);
             self.runner = R::default();
             self.record_failure();
             return;
@@ -111,6 +161,7 @@ impl<R: HistoryRunner> HistoryPublication<R> {
             series_revision: displayed.series_revision(),
             source_len: displayed.trades().len(),
             pages,
+            spec: self.recut,
             cancelled,
             result: None,
             caught_up: displayed.trades().len(),
@@ -142,15 +193,7 @@ impl<R: HistoryRunner> HistoryPublication<R> {
                         .is_some_and(|trade| sample.time_ms <= trade.timestamp_ms)
                 });
         if active.series_revision != displayed.series_revision() || readings_changed {
-            let active = recut(self.active.take());
-            active.cancelled.store(true, Ordering::Relaxed);
-            if let Some(result) = active.result {
-                self.runner.retire(result);
-            }
-            let mut pages = active.pages;
-            pages.append(&mut self.queued);
-            self.queued = pages;
-            self.runner = R::default();
+            self.abandon();
             self.start(displayed);
             return false;
         }
@@ -159,17 +202,13 @@ impl<R: HistoryRunner> HistoryPublication<R> {
                 Ok(Some(result)) => active.result = Some(result),
                 Ok(None) => return false,
                 Err(HistoryRunnerStopped) => {
-                    let active = recut(self.active.take());
-                    let mut pages = active.pages;
-                    pages.append(&mut self.queued);
-                    self.queued = pages;
-                    self.runner = R::default();
+                    self.abandon();
                     self.record_failure();
                     return false;
                 }
             }
         }
-        if !self.queued.is_empty() {
+        if active.spec.is_none() && !self.queued.is_empty() {
             let active = recut(self.active.take());
             if let Some(result) = active.result {
                 self.runner.retire(result);
@@ -180,10 +219,13 @@ impl<R: HistoryRunner> HistoryPublication<R> {
             self.start(displayed);
             return false;
         }
+        active.ready = false;
         let candidate = recut(active.result.as_mut());
         // Samples may arrive while the worker runs. Readings are ingested
-        // before their tail, as on the ordinary chart path.
-        candidate.observe_deals_batch(&displayed.deal_samples()[active.samples..]);
+        // before their tail, as on the ordinary chart path, builder included.
+        for sample in &displayed.deal_samples()[active.samples..] {
+            candidate.observe_deals(*sample);
+        }
         active.samples = displayed.deal_samples().len();
         active.last_sample = displayed.deal_samples().last().copied();
         let end = (active.caught_up + LIVE_CATCHUP_TRADES).min(displayed.trades().len());
@@ -196,14 +238,30 @@ impl<R: HistoryRunner> HistoryPublication<R> {
         }
         debug_assert!(active.source_len <= end);
         active.ready = true;
-        true
+        active.spec.is_none() || self.queued.is_empty()
     }
 
     /// Take a ready result only when every pane in the caller's publication is ready.
     pub fn take_ready(&mut self, displayed: &ChartState) -> Option<ChartState> {
-        if !self.queued.is_empty() || !self.active.as_ref().is_some_and(|active| active.ready) {
+        let ready = |active: &Active| active.ready && active.spec.is_none();
+        if !self.queued.is_empty() || !self.active.as_ref().is_some_and(ready) {
             return None;
         }
+        self.take_result(displayed)
+    }
+
+    /// Take the switched bar rule's chart, once it holds every live print.
+    /// Panes switch on their own, so this waits for no other pane.
+    pub fn take_recut(&mut self, displayed: &ChartState) -> Option<ChartState> {
+        let ready = |active: &Active| active.ready && active.spec.is_some();
+        if !self.active.as_ref().is_some_and(ready) {
+            return None;
+        }
+        self.recut = None;
+        self.take_result(displayed)
+    }
+
+    fn take_result(&mut self, displayed: &ChartState) -> Option<ChartState> {
         let mut result = self.active.take()?.result?;
         result.advance_history_revision(displayed);
         self.failures = 0;
@@ -219,13 +277,19 @@ impl<R: HistoryRunner> HistoryPublication<R> {
         self.failed = self.failures >= MAX_WORKER_FAILURES;
     }
 
+    /// Whether the pages cannot be shown until [`Self::retry`].
     pub fn failed(&self) -> bool {
-        self.failed
+        self.failed && self.recut.is_none()
+    }
+
+    /// Whether the worker gave the bar rule up: the caller cuts it itself.
+    pub fn recut_failed(&self) -> bool {
+        self.failed && self.recut.is_some()
     }
 
     /// Retry retained pages without fetching or losing them.
     pub fn retry(&mut self) -> bool {
-        if !self.failed {
+        if !self.failed() {
             return false;
         }
         self.failed = false;

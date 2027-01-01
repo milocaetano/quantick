@@ -1,8 +1,9 @@
 //! Which days the Get data calendar picked, and what downloading them means.
 //!
 //! A click picks an offered day alone, Ctrl+click toggles one, Shift+click adds
-//! every offered day from the last one clicked, and a several-day download is a queue: oldest first,
-//! one single-day request at a time, skipping days the folder already holds.
+//! every offered day from the last one clicked. A several-day download is a
+//! queue: oldest first, one single-day request at a time, skipping days the
+//! folder already holds.
 //! [`DownloadDays`] is the tab's whole state; each row's request is built from
 //! a [`DayTemplate`] frozen when Download was clicked, so a mid-queue edit never
 //! reaches a later day. Days are `YYYY-MM-DD` strings, so a `BTreeSet<String>`

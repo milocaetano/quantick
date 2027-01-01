@@ -118,7 +118,7 @@ pub fn chip(
     let core = flow.core();
     chip_for(
         &view,
-        core.spec.spec().definition(),
+        core.series.state.spec().definition(),
         core.series.state.deal_samples().last().is_some(),
         core.series.state.uncounted_trades(),
     )
