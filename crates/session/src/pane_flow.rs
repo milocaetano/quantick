@@ -1092,6 +1092,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.look.wear(settings, keep_navigation, &mut self.config);
         self.flow_execution
             .set_ignore_opening(settings.flow_ignore_opening);
+        self.capture_grouping.follow(self.config.price_grouping);
         self.apply_config(before);
     }
 }
