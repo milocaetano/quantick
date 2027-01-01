@@ -260,7 +260,7 @@ fn a_recording_tells_the_day_it_is_of_from_its_own_first_print() {
         prints: 1,
     });
     let own_first = session.trades[1].timestamp_ms;
-    let mut tab = tab(1);
+    let mut tab = tab();
     play_detached(&mut tab, session);
     let replay = tab.link.replay.as_ref().expect("attached");
     let named = Some(CivilDate::from_ymd(2026, 9, 22));
