@@ -10,9 +10,10 @@ use quantick_control::{
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::session_reports::{
-    EVENT_KIND, MergedWire, REPORT_OPEN, RateUsedWire, ReportInput, ReportOrigin as WireOrigin,
-    ReportOutput, ReportResult, UnconvertedWire,
+    EVENT_KIND, MergedWire, REPORT_OPEN, REPORT_OPEN_CAPABILITY_ID, RateUsedWire, ReportInput,
+    ReportOrigin as WireOrigin, ReportOutput, ReportResult, UnconvertedWire,
 };
 use quantick_engine::civil::{CivilDate, TzOffset, parse_iso_date, sanitize_symbol};
 use quantick_paper::pnl::PnlPick;
@@ -41,6 +42,14 @@ where
     A: JournalAccess,
 {
     dock_call::<ReportInput, H, A>(registry)
+}
+
+/// `session.report.open` on one run's session file, as the trader's hand.
+#[must_use]
+pub fn run_by_hand(run: &SessionKey) -> Invoke {
+    let session = run.to_string();
+    let input = ReportInput::Session { session };
+    Invoke::new(CommandId::new(REPORT_OPEN_CAPABILITY_ID), &input)
 }
 
 /// `session.report.open`: scope or read the active ledger's report.

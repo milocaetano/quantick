@@ -298,12 +298,13 @@ async fn on_batch(
         .await?;
     }
     if !opening {
-        return host
-            .send(&PluginToHostMsg::TradesBatch {
-                symbol,
-                trades: batch.trades,
-            })
-            .await;
+        let trades = batch.trades;
+        let message = if batch.recovery {
+            PluginToHostMsg::RecoveredTrades { symbol, trades }
+        } else {
+            PluginToHostMsg::TradesBatch { symbol, trades }
+        };
+        return host.send(&message).await;
     }
     info!(
         symbol,

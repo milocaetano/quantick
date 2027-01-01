@@ -307,6 +307,49 @@ fn live_trade_resume_does_not_evaluate_a_new_force_bar() {
     ));
 }
 
+/// A day with a hole recovered after a reconnect cuts the bars the same day
+/// cuts without the drop. A resting order whose price traded only in the hole
+/// keeps waiting and the lock does not move, until a live print reaches it.
+#[test]
+fn recovered_prints_cut_the_same_bars_and_leave_orders_and_the_lock_alone() {
+    use quantick_paper::trading_lock::{LockHandle, LockRules, TradingLock};
+
+    let mut day = force_bar_tape();
+    for at in &mut day[150..200] {
+        at.price -= Decimal::TEN;
+    }
+    let mut whole = tab();
+    ingest(&mut whole, &day);
+
+    let mut tab = tab();
+    ingest(&mut tab, &day[..150]);
+    let lock = LockHandle::new(TradingLock::new(LockRules::default(), None));
+    tab.paper.account_mut().set_trading_lock(lock.clone());
+    let limit = quantick_trading::EntryKind::Limit;
+    assert!(
+        tab.paper
+            .place_resting(quantick_engine::Side::Buy, limit, 95.0)
+    );
+    let locked = format!("{lock:?}");
+
+    tab.port
+        .events
+        .push_back(FeedEvent::Refilled(day[150..200].to_vec()));
+    tab.drain_feed(0);
+    assert!(position(&tab).is_none(), "no fill from a recovered print");
+    assert_eq!(format!("{lock:?}"), locked, "the lock heard nothing");
+    ingest(&mut tab, &day[200..]);
+    assert_eq!(
+        tab.flow_pane.series.state.bars(),
+        whole.flow_pane.series.state.bars()
+    );
+
+    let mut again = day[200].clone();
+    (again.agg_id, again.price) = (202, Decimal::from(94));
+    ingest(&mut tab, &[again]);
+    assert!(position(&tab).is_some(), "a live print still fills");
+}
+
 /// A reconnect refill's prints never go out as live. When they did, a
 /// resting order filled at a price nobody could have traded, a strategy
 /// fired on a bar that closed while the terminal was away, and the outage
