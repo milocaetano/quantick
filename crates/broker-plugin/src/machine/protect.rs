@@ -860,7 +860,7 @@ impl PluginCore {
             return;
         };
         let known = self.protection.trouble;
-        self.protection.trouble = self.to_say().map(|sentence| {
+        self.protection.trouble = self.sentence_due().map(|sentence| {
             let known = known.filter(|(known, ..)| *known == sentence);
             let (_, since, said) = known.unwrap_or((sentence, now_ms, false));
             let stays = is_past(since, CORRECTS_MS, now_ms);

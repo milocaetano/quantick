@@ -84,7 +84,7 @@ impl PluginCore {
 
     /// The sentence to toast: that of [`PluginCore::stop_trouble`], or of a bare
     /// position that was not told of since it last had a stop or a link.
-    pub(super) fn to_say(&mut self) -> Option<&'static str> {
+    pub(super) fn sentence_due(&mut self) -> Option<&'static str> {
         if !self.reached() {
             self.bare_told.clear();
         }
@@ -92,11 +92,9 @@ impl PluginCore {
             return Some(sentence);
         }
         let bare = self.bare();
-        if bare.is_none() && self.is_read() && !self.unknown {
-            if let Some(symbol) = self.symbol() {
-                let symbol = symbol.to_owned();
-                self.bare_told.remove(&symbol);
-            }
+        let covered = bare.is_none() && self.is_read() && !self.unknown;
+        if let Some(symbol) = self.symbol().filter(|_| covered).map(str::to_owned) {
+            self.bare_told.remove(&symbol);
         }
         let told = |symbol| self.bare_told.contains(symbol);
         bare.filter(|said| match *said {
