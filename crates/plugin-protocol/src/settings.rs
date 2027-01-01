@@ -144,7 +144,9 @@ impl SettingSpec {
     }
 }
 
-fn is_time(text: &str) -> bool {
+/// Whether `text` is a time of day, `HH:MM`, as a `time` setting takes it.
+#[must_use]
+pub fn is_time(text: &str) -> bool {
     let two = |part: &str, below: u8| {
         part.len() == 2
             && part.bytes().all(|b| b.is_ascii_digit())

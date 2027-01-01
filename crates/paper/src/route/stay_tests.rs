@@ -567,7 +567,7 @@ fn a_position_stays_in_view_while_its_account_cannot_be_read() {
         assert_eq!(sheet.title, "TRADING · DEMO");
         let status = sheet.status.expect("said");
         assert!(
-            status.starts_with("no link with the broker for"),
+            status.starts_with("the terminal is logged out for"),
             "{status}"
         );
     }

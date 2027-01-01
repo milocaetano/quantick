@@ -3473,6 +3473,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.19",
  "tokio",
+ "toml 0.8.20",
  "tracing",
  "tracing-subscriber",
 ]
@@ -3524,6 +3525,7 @@ dependencies = [
  "quantick-control-local",
  "quantick-control-wire",
  "quantick-gateway",
+ "quantick-test-support",
  "serde_json",
  "thiserror 2.0.19",
  "tracing",
@@ -3778,6 +3780,7 @@ dependencies = [
  "quantick-workspace",
  "reqwest",
  "rust_decimal",
+ "serde",
  "serde_json",
  "tokio",
  "toml 0.8.20",
@@ -3974,6 +3977,7 @@ dependencies = [
  "thiserror 2.0.19",
  "toml 0.8.20",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]

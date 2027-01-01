@@ -94,7 +94,7 @@ async fn relay_stderr(plugin_id: String, stderr: impl AsyncRead + Unpin, scrub: 
 }
 
 /// The variable that names the folder a plugin keeps its own files in.
-const DATA_DIR_ENV: &str = "QUANTICK_PLUGIN_DATA_DIR";
+pub const DATA_DIR_ENV: &str = "QUANTICK_PLUGIN_DATA_DIR";
 
 /// The user's data folder, set once by the launch: a plugin shipped with
 /// quantick is installed outside it.

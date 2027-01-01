@@ -11,6 +11,23 @@ use super::{
 use crate::PluginError;
 
 impl PluginSessionHub {
+    /// End the session unless something ever subscribed to it, as the hub
+    /// judges in the order it was told: a subscription sent before this keeps
+    /// it. `true` once it ended. Whoever keeps the hub for others to subscribe
+    /// to must hold them off until this returns.
+    pub async fn end_unless_subscribed(&self) -> bool {
+        let (reply, ended) = tokio::sync::oneshot::channel();
+        let asked = HubControl::EndUnlessSubscribed { reply };
+        if self.control_tx.send(asked).await.is_err() {
+            return true;
+        }
+        let ended = ended.await.unwrap_or(true);
+        if ended {
+            self.control_tx.closed().await;
+        }
+        ended
+    }
+
     /// Subscribe a chart tab to `symbol` on this shared plugin session.
     ///
     /// # Errors

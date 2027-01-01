@@ -52,3 +52,21 @@ fn a_flatten_goes_out_while_the_position_does_not_read() {
         assert!(account.is_flat() && account.entry_block().is_none());
     }
 }
+
+#[test]
+fn a_position_that_does_not_read_counts_no_result_until_it_reads() {
+    let dir = ScratchDir::new("account-position-unknown-no-result");
+    let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+    script.borrow_mut().position_unknown = true;
+    for at in 3..7_u32 {
+        account.on_trade(&print(u64::from(at), 8_900));
+        let _ = frame(&mut account, i64::from(at) * 100);
+    }
+    assert_eq!(script.borrow().flattens, 0, "no result to judge");
+    script.borrow_mut().position_unknown = false;
+    for at in 7..20_u32 {
+        account.on_trade(&print(u64::from(at), 8_900));
+        let _ = frame(&mut account, i64::from(at) * 100);
+    }
+    assert_eq!(script.borrow().flattens, 1, "fires once it reads");
+}

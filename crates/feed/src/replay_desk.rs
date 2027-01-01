@@ -20,30 +20,17 @@ use quantick_replay::download_selection::{
     DayBeforeTarget, DownloadDays, parse_day, size_label, tape_bytes,
 };
 use quantick_replay::{Library, ParseOptions, Session, SessionError};
+use quantick_sources::config::{METATRADER, provider_manifest};
+use quantick_sources::plugin::{ReplayAnswer, ReplayAsk};
 
 use crate::replay_download::{
-    self, DEFAULT_CONTEXT_SESSIONS, DEFAULT_JOIN_DAY_BEFORE, DownloadError, DownloadEvent,
-    DownloadJob, DownloadRequest, Mt5SessionSource, SessionSource,
+    self, DEFAULT_CONTEXT_SESSIONS, DEFAULT_JOIN_DAY_BEFORE, DownloadError, DownloadJob,
+    DownloadRequest, ManifestSource, SessionSource,
 };
 
 /// Context choices offered. A week is the default; the ends are there because
 /// "just yesterday" and "the whole fortnight" are both real ways to prepare.
 pub const CONTEXT_CHOICES: [u32; 5] = [1, 3, 5, 10, 20];
-
-/// Broker clocks a trader can state, when the provider cannot measure one.
-///
-/// Whole hours only, and only the ones a retail terminal is actually set to.
-/// B3 brokers run at −03:00; the MetaQuotes demo servers and most European
-/// brokers at +02:00/+03:00.
-pub const BROKER_CLOCKS: [(i32, &str); 7] = [
-    (-3 * 3600, "-03:00"),
-    (-5 * 3600, "-05:00"),
-    (0, "UTC"),
-    (3600, "+01:00"),
-    (2 * 3600, "+02:00"),
-    (3 * 3600, "+03:00"),
-    (8 * 3600, "+08:00"),
-];
 
 /// The month the calendar sits on before anything has been looked up.
 ///
@@ -138,13 +125,10 @@ pub struct GetDataPanel {
     pub available_for: String,
     pub job: Option<DownloadJob>,
     pub phase: Phase,
-    /// The broker clock the trader stated, once the provider said it could not
-    /// measure one. `None` means the provider is still doing the measuring.
-    pub declared_clock: Option<i32>,
-    /// Whether to show the clock control at all. Raised only after a request
-    /// failed for want of one — nobody should have to think about broker
-    /// timezones until the machine admits it cannot work one out.
-    pub clock_needed: bool,
+    /// The source's question, once it had one to ask.
+    pub ask: Option<ReplayAsk>,
+    /// The choice picked for it.
+    pub answer: Option<String>,
     /// Whether the day before the chosen one is fetched with it.
     ///
     /// A mirror of the browser's setting, refreshed on every draw: the
@@ -209,8 +193,8 @@ impl GetDataPanel {
             available_for: String::new(),
             job: None,
             phase: Phase::Idle,
-            declared_clock: None,
-            clock_needed: false,
+            ask: None,
+            answer: None,
             // Overwritten by the browser on every draw; this is only what the
             // panel believes before it has been drawn once.
             day_before: DEFAULT_JOIN_DAY_BEFORE,
@@ -220,10 +204,7 @@ impl GetDataPanel {
             day_before_change: None,
             pending_tape: None,
             chain_day: None,
-            // The interpreter is the bridge's default, which already falls
-            // back from `python` to `py`. A machine that can stream
-            // MetaTrader can download from it.
-            source: Box::new(Mt5SessionSource::new("python", shelf)),
+            source: Box::new(ManifestSource::new(provider_manifest(METATRADER), shelf)),
         }
     }
 
@@ -370,9 +351,10 @@ impl GetDataPanel {
         if disconnected && matches!(self.phase, Phase::Probing | Phase::Running { .. }) {
             self.phase = Phase::Failed {
                 headline: "the download stopped without finishing".to_string(),
-                fix: Some(
-                    "Check the MetaTrader 5 terminal is still open, then try again.".to_string(),
-                ),
+                fix: Some(format!(
+                    "Check {} is still open, then try again.",
+                    self.source.label()
+                )),
             };
         }
         // The second half's worker is gone without a word — cancelled, killed,
@@ -418,7 +400,7 @@ impl GetDataPanel {
     /// Split out from the channel drain so every state this interface can be
     /// in is reachable from a test with no process, no MetaTrader and no
     /// network — which is the only way the failure paths get exercised at all.
-    pub fn absorb(&mut self, event: DownloadEvent) -> Option<GetDataAction> {
+    pub fn absorb(&mut self, event: ReplayAnswer) -> Option<GetDataAction> {
         if matches!(self.day_before_stage, Some(DayBeforeStage::Running { .. })) {
             return self.absorb_day_before(event);
         }
@@ -426,20 +408,20 @@ impl GetDataPanel {
             return self.absorb_batch(event);
         }
         match event {
-            DownloadEvent::DaysAvailable { symbol, days } => {
-                if let Some((year, month, _)) = days.last().and_then(|d| parse_day(d)) {
+            ReplayAnswer::Days { symbol, days } => {
+                if let Some((year, month, _)) = days.last().and_then(|d| parse_day(&d.day)) {
                     self.month = CivilDate::from_ymd(year, i64::from(month), 1);
                 }
                 self.available_for = symbol;
-                self.available = Some(days.into_iter().collect());
+                self.available = Some(days.into_iter().map(|one| one.day).collect());
                 self.phase = Phase::Idle;
                 None
             }
-            DownloadEvent::Progress { ticks } | DownloadEvent::TapeWritten { ticks, .. } => {
+            ReplayAnswer::Progress { trades: ticks } => {
                 self.phase = Phase::Running { ticks };
                 None
             }
-            DownloadEvent::ContextWritten { sessions, complete } => {
+            ReplayAnswer::Context { sessions, complete } => {
                 let ticks = match self.phase {
                     Phase::Running { ticks } => ticks,
                     _ => 0,
@@ -451,7 +433,7 @@ impl GetDataPanel {
                 };
                 None
             }
-            DownloadEvent::Done { tape } => {
+            ReplayAnswer::Done { tape } => {
                 if let Phase::Running { ticks } = self.phase {
                     self.phase = Phase::Finished {
                         ticks,
@@ -471,8 +453,10 @@ impl GetDataPanel {
                 }
                 Some(GetDataAction::Downloaded(tape))
             }
-            DownloadEvent::Failed { headline, fix } => {
-                let fix = self.answer_clock(&headline, fix, "look up the days again");
+            ReplayAnswer::Failed {
+                headline, fix, ask, ..
+            } => {
+                let fix = self.raise_question(ask, fix, "look up the days again");
                 self.phase = Phase::Failed { headline, fix };
                 None
             }
@@ -484,17 +468,17 @@ impl GetDataPanel {
     /// Every ending hands the browser the *chosen* day's tape, because that is
     /// the download that finished; whether the day before it came too is said
     /// beside it rather than by succeeding or failing.
-    pub fn absorb_day_before(&mut self, event: DownloadEvent) -> Option<GetDataAction> {
+    pub fn absorb_day_before(&mut self, event: ReplayAnswer) -> Option<GetDataAction> {
         let Some(DayBeforeStage::Running { day, ticks }) = self.day_before_stage.as_ref() else {
             return None;
         };
         let (day, ticks) = (day.clone(), *ticks);
         match event {
-            DownloadEvent::Progress { ticks } | DownloadEvent::TapeWritten { ticks, .. } => {
+            ReplayAnswer::Progress { trades: ticks } => {
                 self.day_before_stage = Some(DayBeforeStage::Running { day, ticks });
                 None
             }
-            DownloadEvent::Done { .. } => {
+            ReplayAnswer::Done { .. } => {
                 tracing::info!(
                     target: "quantick::app",
                     schema_version = 1_u8,
@@ -507,7 +491,7 @@ impl GetDataPanel {
                 self.day_before_stage = Some(DayBeforeStage::Done { day, ticks });
                 self.pending_tape.take().map(GetDataAction::Downloaded)
             }
-            DownloadEvent::Failed { headline, .. } => {
+            ReplayAnswer::Failed { headline, .. } => {
                 tracing::warn!(
                     target: "quantick::app",
                     schema_version = 1_u8,
@@ -522,50 +506,55 @@ impl GetDataPanel {
             }
             // The second half asks for neither a run-up nor a day list, so
             // nothing it could say about them is about this download.
-            DownloadEvent::ContextWritten { .. } | DownloadEvent::DaysAvailable { .. } => None,
+            ReplayAnswer::Context { .. } | ReplayAnswer::Days { .. } => None,
         }
     }
 
     /// Fold one event of a several-day download into its running row. A
     /// landed day only asks for a rescan: nothing several days fetch is
     /// selected or opened, and a refusal leaves the next day to be asked for.
-    pub fn absorb_batch(&mut self, event: DownloadEvent) -> Option<GetDataAction> {
+    pub fn absorb_batch(&mut self, event: ReplayAnswer) -> Option<GetDataAction> {
         self.days.running()?;
-        let every_day = event.refuses_every_day();
         match event {
-            DownloadEvent::Progress { ticks } | DownloadEvent::TapeWritten { ticks, .. } => {
-                self.days.progress(ticks);
+            ReplayAnswer::Progress { trades } => {
+                self.days.progress(trades);
             }
-            DownloadEvent::Done { .. } => {
+            ReplayAnswer::Done { .. } => {
                 self.days.finish();
                 return Some(GetDataAction::Fetched);
             }
-            DownloadEvent::Failed { headline, fix } => {
+            ReplayAnswer::Failed {
+                headline,
+                fix,
+                every_day,
+                ask,
+            } => {
                 // A look-up clears the picks; Download asks again for them.
-                let fix = self.answer_clock(&headline, fix, "press Download again");
+                let fix = self.raise_question(ask, fix, "press Download again");
                 self.days.refuse(headline, fix, every_day);
             }
-            DownloadEvent::ContextWritten { sessions, .. } => self.days.run_up(sessions),
-            DownloadEvent::DaysAvailable { .. } => {}
+            ReplayAnswer::Context { sessions, .. } => self.days.run_up(sessions),
+            ReplayAnswer::Days { .. } => {}
         }
         None
     }
 
-    /// The one failure the trader can answer here rather than in a terminal:
-    /// an unknown broker clock raises the control, and the fix points at it
-    /// instead of at a command-line flag they have nowhere to type.
-    pub fn answer_clock(
+    /// Put a failure's question on screen, its first choice picked, and say
+    /// where to answer it: the source's own advice names a command line.
+    fn raise_question(
         &mut self,
-        headline: &str,
+        ask: Option<ReplayAsk>,
         fix: Option<String>,
         then: &str,
     ) -> Option<String> {
-        if !headline.contains("clock offset") {
+        let Some(ask) = ask else {
             return fix;
-        }
-        self.clock_needed = true;
-        self.declared_clock = self.declared_clock.or(Some(BROKER_CLOCKS[0].0));
-        Some(format!("Pick the broker clock above, then {then}."))
+        };
+        let first = ask.choices.first().map(|choice| choice.value.clone());
+        self.answer = self.answer.take().or(first);
+        let what = ask.label.to_lowercase();
+        self.ask = Some(ask);
+        Some(format!("Pick the {what} above, then {then}."))
     }
 
     /// Start the oldest waiting day of a several-day download, once no job
@@ -653,7 +642,9 @@ impl GetDataPanel {
             day,
             context_sessions: context,
             out_dir,
-            utc_offset_s: self.declared_clock,
+            answers: (self.ask.iter().zip(&self.answer))
+                .map(|(ask, value)| (ask.key.clone(), value.clone()))
+                .collect(),
         }
     }
 

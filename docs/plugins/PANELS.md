@@ -7,7 +7,8 @@ describes and passes presses back. The plugin decides what is drawn.
 The puzzle button, last on the strip, lists the plugins and the built-in market
 providers and switches them on or off (`plugin.switch`). A provider or a program
 switched off starts nothing from the next start. A screen cannot send that
-call.
+call. A plugin that declares settings has a gear there, which opens its form
+(`plugin.settings.form`, see [PROTOCOL.md](PROTOCOL.md#settings)).
 
 ```toml
 # plugin.toml

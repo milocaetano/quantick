@@ -230,12 +230,14 @@ const ARMED_ELSEWHERE: &str = "armed on another chart - orders refused here";
 
 /// The toast as an armed route loses its link or gets it back:
 /// `REAL: no link with the broker - reconnecting, orders refused for up to
-/// 30 s` and `REAL: reconnected to the broker, orders go there again`.
-pub(super) fn reconnect_toast(route: Route, reconnecting: bool) -> String {
+/// 30 s` and `REAL: reconnected to the broker, orders go there again`. With
+/// the link up, it is the terminal that is logged out.
+pub(super) fn reconnect_toast(route: Route, reconnecting: bool, link_up: bool) -> String {
     if reconnecting {
         format!(
-            "{}: no link with the broker - reconnecting, orders refused for up to {} s",
+            "{}: {} - reconnecting, orders refused for up to {} s",
             route.word(),
+            no_broker(link_up),
             super::RECONNECT_GRACE_MS / 1_000
         )
     } else {
@@ -378,7 +380,7 @@ impl BrokerDesk {
         let protect_again = stop_trouble.is_some();
         let standing: Vec<String> = trouble.into_iter().chain(stop_trouble).collect();
         let status = match reconnecting {
-            Some(since) => Some(reconnecting_status(since, now_ms, stops)),
+            Some(since) => Some(reconnecting_status(since, facts.link_up, now_ms, stops)),
             None if exit_waits => Some(format!("{EXIT_LEAD} {EXIT_WAITS_FOR}")),
             None => (tone == RouteTone::Lost)
                 .then(|| route.last_disarm())
@@ -457,18 +459,29 @@ fn tone_of(route: Route) -> RouteTone {
 /// What a lost link's status adds while the stop and target rest at the broker.
 const STOPS_STAY: &str = " · stop and target stay at the broker";
 
-fn reconnecting_status(since_ms: i64, now_ms: i64, stops: bool) -> String {
+/// Why orders cannot reach the broker's account.
+const fn no_broker(link_up: bool) -> &'static str {
+    if link_up {
+        "the terminal is logged out"
+    } else {
+        "no link with the broker"
+    }
+}
+
+fn reconnecting_status(since_ms: i64, link_up: bool, now_ms: i64, stops: bool) -> String {
+    let what = no_broker(link_up);
     let seconds = now_ms.saturating_sub(since_ms).max(0) / 1_000;
     let stay = if stops { STOPS_STAY } else { "" };
-    format!("no link with the broker for {seconds} s · {RECONNECTING} · orders refused{stay}")
+    format!("{what} for {seconds} s · {RECONNECTING} · orders refused{stay}")
 }
 
 fn lost_status(reason: Disarm, at_ms: i64, now_ms: i64, stops: bool) -> String {
     let seconds = now_ms.saturating_sub(at_ms).max(0) / 1_000;
     let stay = if stops { STOPS_STAY } else { "" };
     match reason {
-        Disarm::LinkLost => {
-            format!("no link with the broker for {seconds} s · disarmed{stay}")
+        Disarm::LinkLost | Disarm::LoggedOut => {
+            let what = no_broker(reason == Disarm::LoggedOut);
+            format!("{what} for {seconds} s · disarmed{stay}")
         }
         other => other.sentence().to_owned(),
     }

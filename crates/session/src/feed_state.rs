@@ -10,7 +10,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use quantick_engine::civil::{ClockPrecision, TzOffset, fmt_clock};
+use quantick_engine::civil::{CivilDate, ClockPrecision, TzOffset, fmt_clock};
 use quantick_replay::Session;
 use quantick_replay::clock::{Playback, position_at_fraction};
 use quantick_replay::format::FileHeader;
@@ -101,6 +101,16 @@ pub struct ReplayView {
 }
 
 impl ReplayView {
+    /// The day this recording is of, as the replay's lock counts it.
+    #[must_use]
+    pub fn recorded_day(&self) -> (i64, Option<CivilDate>) {
+        let named = self.session.date.map(|date| {
+            let (month, day) = (i64::from(date.month), i64::from(date.day));
+            CivilDate::from_ymd(i64::from(date.year), month, day)
+        });
+        (self.session.day_start_ms(), named)
+    }
+
     /// Where the recording says its trade sides come from.
     #[must_use]
     pub fn side_source(&self) -> &str {

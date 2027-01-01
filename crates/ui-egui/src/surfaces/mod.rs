@@ -36,6 +36,7 @@ pub(crate) struct IndicatorPanelEnv<'a> {
 /// The access host is optional during initialization and teardown.
 mod access_panel_body;
 pub(crate) mod plugin_panel;
+mod plugin_settings;
 pub(crate) struct AccessPanelEnv<'a> {
     pub access: Option<&'a mut dyn access_panel::AccessPanel>,
 }

@@ -18,6 +18,8 @@ pub enum MarketStatus {
     ComingSoon,
     /// A no-match row that adds the query to a venue.
     Add,
+    /// A plugin's answer, described: Enter adds it to its venue.
+    Found(String),
     /// Switch mode: the market the tab being switched shows now.
     ThisTab,
     /// Switch mode: the contract the feed config names after `from`;
@@ -49,6 +51,7 @@ impl MarketStatus {
             Self::Replay => "replay".to_owned(),
             Self::ComingSoon => "coming soon".to_owned(),
             Self::Add => "add to My markets and open".to_owned(),
+            Self::Found(description) => description.clone(),
             Self::ThisTab => "this tab".to_owned(),
             Self::Roll { from, .. } => format!("Roll from {from}"),
         }
@@ -61,6 +64,7 @@ impl MarketStatus {
             Self::OpenTab(_) | Self::ThisTab => StatusTone::Open,
             Self::WaitingForBridge => StatusTone::Warn,
             Self::Replay => StatusTone::Replay,
+            Self::Found(_) => StatusTone::Muted,
             Self::Add | Self::Roll { .. } => StatusTone::Add,
         }
     }
@@ -94,6 +98,12 @@ pub struct MarketRow {
 }
 
 impl MarketRow {
+    /// Whether opening this row puts its symbol in the venue's list first.
+    #[must_use]
+    pub fn adds(&self) -> bool {
+        matches!(self.status, MarketStatus::Add | MarketStatus::Found(_))
+    }
+
     #[must_use]
     pub fn selectable(&self) -> bool {
         let refused = matches!(self.status, MarketStatus::Roll { refused: true, .. });

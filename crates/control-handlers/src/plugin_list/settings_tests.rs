@@ -50,6 +50,7 @@ struct Window {
     tabs: usize,
     restarted: Vec<String>,
     launched: Option<(PluginManifest, PathBuf)>,
+    form: FormSlot,
 }
 
 struct Shell<'a>(&'a mut Window);
@@ -71,6 +72,12 @@ impl PluginSettingsPort for Shell<'_> {
     fn restart(&mut self, plugin: &str) -> usize {
         self.0.restarted.push(plugin.to_owned());
         self.0.tabs
+    }
+    fn form(&mut self) -> &mut FormSlot {
+        &mut self.0.form
+    }
+    fn form_edited(&self) -> bool {
+        false
     }
 }
 
@@ -122,6 +129,7 @@ fn window() -> (ScratchDir, Window) {
         tabs: 2,
         restarted: Vec::new(),
         launched: None,
+        form: FormSlot::default(),
     };
     (scratch, window)
 }
@@ -319,4 +327,21 @@ fn what_runs_since_launch_decides_who_may_set_it() {
     let change = json!({ "plugin": "plain", "set": { "depth": 1 } });
     let why = set(&mut window, &mut access, &agent, &change).unwrap_err();
     assert_eq!(why.code.as_str(), codes::PERMISSION_DENIED);
+}
+
+#[test]
+fn the_form_call_opens_only_a_plugin_with_settings_and_says_whose_is_open() {
+    let (_scratch, mut window) = window();
+    let mut access = FakeAccess::default();
+    let agent = FakeWindow::assistant();
+    let mut ask = |input: Value| {
+        run_call::<PluginSettingsFormInput, Window>(&mut window, &mut access, &agent, &input)
+    };
+    assert_eq!(ask(json!({})).unwrap()["open"], Value::Null);
+    let opened = ask(json!({ "plugin": "guarded" })).unwrap();
+    assert_eq!(opened["open"], "guarded");
+    assert!(ask(json!({ "plugin": "absent" })).is_err());
+    assert!(ask(json!({ "plugin": "guarded", "close": true })).is_err());
+    assert_eq!(ask(json!({})).unwrap()["open"], "guarded");
+    assert_eq!(ask(json!({ "close": true })).unwrap()["open"], Value::Null);
 }

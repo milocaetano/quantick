@@ -143,6 +143,8 @@ pub struct AccountResponse {
     pub(crate) unsent_cancels: Vec<String>,
     /// Closes that turned the position to the other side, for it too.
     pub(crate) turned: Vec<String>,
+    /// The broker positions no lock watches now, when that changed.
+    pub unwatched: Option<crate::route::UnwatchedNotice>,
 }
 
 /// The scripted demo's only state: how many prints it has seen.
@@ -547,6 +549,15 @@ impl PaperAccount {
     #[cfg(any(test, feature = "test-support"))]
     pub fn take_toast(&mut self) -> Option<String> {
         self.take_notice().map(|notice| notice.words)
+    }
+
+    pub(crate) fn say_unwatched(&mut self, notice: crate::route::UnwatchedNotice) {
+        self.outbox.unwatched = Some(notice);
+    }
+
+    /// The broker positions no lock watches now, once per change.
+    pub fn take_unwatched(&mut self) -> Option<crate::route::UnwatchedNotice> {
+        self.outbox.unwatched.take()
     }
 
     /// Whether a close was journaled since the last ask, clearing the flag.

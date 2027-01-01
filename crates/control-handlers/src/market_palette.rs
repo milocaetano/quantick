@@ -36,6 +36,7 @@ use quantick_stores::market_list::{
     tab_refusal,
 };
 use quantick_stores::symbol_catalog::{CatalogRefusal, SymbolCatalog};
+use quantick_workspace::market_list::SearchExtras;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
@@ -52,6 +53,11 @@ pub trait MarketPaletteOwner {
     fn market_catalog(&mut self) -> SymbolCatalog<'_>;
     /// Show the palette on `query`, switching `target`'s tab when there is one.
     fn show_market_palette(&mut self, query: &str, target: Option<SwitchTarget>);
+    /// What the plugins say of `query` now, never waiting; `by_call` asks at
+    /// once. A host with no plugins says nothing.
+    fn search_markets(&mut self, _query: &str, _by_call: bool) -> SearchExtras {
+        SearchExtras::NONE
+    }
 }
 
 /// The palette family: every call borrows the window's [`MarketPaletteOwner`].
@@ -142,6 +148,10 @@ fn open<H: Lend<MarketPalette> + ?Sized>(
     }
     let bar = named_bar(&choice)?;
     let tab = app.lend().market_tabs().open_tab(&choice, bar)?;
+    let mut palette = app.lend();
+    let opened = (choice.feed_id.as_str(), choice.symbol.as_str());
+    palette.market_catalog().remember_opened(opened.0, opened.1);
+    drop(palette);
     Ok(Opened {
         choice,
         tab,
@@ -292,7 +302,13 @@ pub fn settle<
             return Ok(None);
         }
         PaletteIntent::Switch(choice) => {
-            return crate::market_switch::switch(app, &choice, run).map(Some);
+            let opened = (choice.feed_id.clone(), choice.symbol.clone());
+            let toast = crate::market_switch::switch(app, &choice, run)?;
+            let mut palette = Lend::<MarketPalette>::lend(app);
+            palette
+                .market_catalog()
+                .remember_opened(&opened.0, &opened.1);
+            return Ok(Some(toast));
         }
         PaletteIntent::Roll {
             tab_id,
@@ -446,7 +462,7 @@ impl<H: Lend<MarketPalette> + ?Sized> Call<H> for MarketListInput {
     const SPEC: CallSpec = CallSpec::untraced(MARKET_LIST);
 
     fn run<A: JournalAccess>(
-        Self { query }: Self,
+        Self { query, search }: Self,
         app: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<MarketListResult, ControlError> {
@@ -455,13 +471,21 @@ impl<H: Lend<MarketPalette> + ?Sized> Call<H> for MarketListInput {
                 "a query starting with > lists the palette's commands, not markets",
             ));
         }
-        let listing = list_markets(&listed_markets(app).world(), &query);
-        Ok(listed(&listing))
+        let mut snapshot = listed_markets(app);
+        if search {
+            let opened = std::mem::take(&mut snapshot.extras.opened);
+            snapshot.extras = app.lend().search_markets(&query, true);
+            snapshot.extras.opened = opened;
+        }
+        let listing = list_markets(&snapshot.world(), &query);
+        Ok(listed(&listing, search))
     }
 }
 
 /// `listing` on the wire, its first [`MAX_LISTED_MARKETS`] rows in order.
-fn listed(listing: &MarketListing) -> MarketListResult {
+/// With `headings`, a group with no row stays: its heading says where a plugin
+/// stands.
+fn listed(listing: &MarketListing, headings: bool) -> MarketListResult {
     let row_count = listing.rows().count();
     let mut room = MAX_LISTED_MARKETS;
     let groups = (listing.groups.iter())
@@ -473,7 +497,7 @@ fn listed(listing: &MarketListing) -> MarketListResult {
                 rows,
             }
         })
-        .filter(|group| !group.rows.is_empty())
+        .filter(|group| headings || !group.rows.is_empty())
         .collect();
     MarketListResult {
         groups,
@@ -504,7 +528,7 @@ fn listed_row(row: &MarketRow) -> MarketListRow {
             MarketStatus::Closed(at) => MarketListStatus::Closed { at: at.clone() },
             MarketStatus::Replay => MarketListStatus::Replay,
             MarketStatus::ComingSoon => MarketListStatus::ComingSoon,
-            MarketStatus::Add => MarketListStatus::Add,
+            MarketStatus::Add | MarketStatus::Found(_) => MarketListStatus::Add,
             MarketStatus::ThisTab => MarketListStatus::ThisTab,
             MarketStatus::Roll { from, refused } => MarketListStatus::Roll {
                 from: from.clone(),
@@ -513,6 +537,10 @@ fn listed_row(row: &MarketRow) -> MarketListRow {
         },
         bar: row.bar.clone(),
         context_bars: row.context_bars.clone(),
+        description: match &row.status {
+            MarketStatus::Found(description) => Some(description.clone()),
+            _ => None,
+        },
     }
 }
 

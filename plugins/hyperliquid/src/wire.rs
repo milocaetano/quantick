@@ -149,7 +149,7 @@ impl TradeMapper {
     #[must_use]
     pub fn with_seen_capacity(symbol: impl Into<String>, seen_capacity: usize) -> Self {
         Self {
-            symbol: symbol.into().to_uppercase(),
+            symbol: crate::coin(&symbol.into()),
             published: 0,
             last_timestamp_ms: None,
             resuming: false,

@@ -182,7 +182,7 @@ fn template(symbol: &str) -> DayTemplate {
     DayTemplate {
         symbol: symbol.to_string(),
         context_sessions: 5,
-        utc_offset_s: Some(-10_800),
+        answers: vec![("utc-offset-s".into(), "-10800".into())],
         out_dir: PathBuf::from("replay"),
     }
 }
