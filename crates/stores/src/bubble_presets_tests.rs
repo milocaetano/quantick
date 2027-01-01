@@ -505,6 +505,22 @@ fn sanitizing_drops_nameless_and_duplicate_entries_but_clamps_the_rest() {
 }
 
 #[test]
+fn a_dust_merge_window_is_limited_at_load() {
+    let max = quantick_orderflow::config::MAX_BUBBLE_DUST_MERGE_MS;
+    for (row, written, read) in [
+        ("above the limit", max + 1, max),
+        ("negative", -1, 0),
+        ("off", 0, 0),
+        ("in range", 2_500, 2_500),
+        ("at the limit", max, max),
+    ] {
+        let text = format!("[[presets]]\nname = 'mine'\ndust_merge_ms = {written}\n");
+        let file = parse(&text).expect(row);
+        assert_eq!(file.presets[0].dust_merge_ms, read, "{row}");
+    }
+}
+
+#[test]
 fn a_save_writes_a_file_a_human_can_review() {
     // The file is tracked in git so a look that reads the tape well can be
     // reviewed and rolled back like code — which only holds if a save
