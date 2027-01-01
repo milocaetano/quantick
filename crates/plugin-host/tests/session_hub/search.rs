@@ -1,6 +1,6 @@
 //! `list_symbols` over a session, and the end of one a search alone started.
 
-use quantick_feed_plugin::{PluginSymbolInfoWire, SymbolsRefused};
+use quantick_plugin_host::{PluginSymbolInfoWire, SymbolsRefused};
 
 use super::*;
 
@@ -9,7 +9,7 @@ async fn searching() -> (
     PluginSessionHub,
     FakePluginPeer,
     u64,
-    tokio::sync::oneshot::Receiver<quantick_feed_plugin::SymbolsAnswer>,
+    tokio::sync::oneshot::Receiver<quantick_plugin_host::SymbolsAnswer>,
 ) {
     let (hub, mut peer) =
         start_authenticated_hub("searched", PluginCapabilitiesWire::default()).await;

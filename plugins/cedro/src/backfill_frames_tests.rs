@@ -3,7 +3,7 @@ use rust_decimal::Decimal;
 
 use super::{MAX_BACKFILL_FRAME_BYTES, backfill_frames, backfill_frames_within};
 
-/// The host's NDJSON line limit (`quantick_feed_plugin::MAX_LINE_BYTES`).
+/// The host's NDJSON line limit (`quantick_plugin_host::MAX_LINE_BYTES`).
 const HOST_LINE_LIMIT: usize = 4 * 1024 * 1024;
 
 /// `count` prints, three to a millisecond, as a busy session's tape looks.

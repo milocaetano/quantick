@@ -5,7 +5,8 @@
 //! job; no test repeats that run. *Rule* means a
 //! violation is a finding and there is no number to negotiate; a rule's section holds its signed
 //! exceptions. *Cap* is a recorded number with
-//! room above the tree, never raised, except a docking count, which an architecture move may edit.
+//! room above the tree, raised only on the owner's explicit request, except a docking count,
+//! which an architecture move may edit.
 //! Every section is in `crates/guards/manifest.txt`.
 //!
 //! | Guard | What it enforces | Baseline | Kind |

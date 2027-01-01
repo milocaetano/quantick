@@ -41,7 +41,7 @@ use quantick_broker_plugin::{
     ExecEvent, ExecLink, ExecSymbols, MappedSymbol, PluginVenue, PluginVenueConfig,
 };
 use quantick_engine::civil::{CivilDate, TzOffset};
-use quantick_feed_plugin::{
+use quantick_plugin_host::{
     HostToPluginMsg, LaunchOptions, PluginCapabilityKind, PluginError, PluginManifest,
     generate_secret_hex,
 };

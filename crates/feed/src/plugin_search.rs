@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use quantick_feed_plugin::{PluginManifest, PluginSessionHub};
+use quantick_plugin_host::{PluginManifest, PluginSessionHub};
 use quantick_sources::plugin::{PluginCapabilityKind, PluginSymbolInfoWire, SettingKind};
 use tokio::sync::oneshot;
 

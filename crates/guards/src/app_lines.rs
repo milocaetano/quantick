@@ -38,7 +38,7 @@ pub const TESTS: &str = "crates/ui-egui tests";
 const SOURCE: &str = "crates/ui-egui";
 
 /// What the guard asks for when a total is over its cap.
-pub const REMEDY: &str = "crates/ui-egui is over a cap, and the caps are not raised. Over \
+pub const REMEDY: &str = "crates/ui-egui is over a cap, and only the owner's explicit request raises them. Over \
     `production`: code that is not drawing belongs in a crate below `ui-egui`; move it there, in \
     this change or one before it, starting with the files under crates/ui-egui/src that never name \
     `egui` or `eframe`. Over `tests`: a test of behaviour belongs in the headless crate that owns \

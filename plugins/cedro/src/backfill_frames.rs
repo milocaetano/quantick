@@ -4,7 +4,7 @@
 //! every frame but the last says `complete: false`; an empty tape is one empty complete frame.
 //! A frame closes at the first millisecond boundary once its prints would pass
 //! [`MAX_BACKFILL_FRAME_BYTES`], well under the host's 4 MiB NDJSON line limit
-//! (`quantick_feed_plugin::MAX_LINE_BYTES`): it never splits a run of prints sharing a
+//! (`quantick_plugin_host::MAX_LINE_BYTES`): it never splits a run of prints sharing a
 //! millisecond, because the host joins a later backfill by dropping its prints at or before the
 //! newest it holds. Owner: the bridge.
 

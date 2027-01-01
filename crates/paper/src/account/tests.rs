@@ -177,3 +177,23 @@ fn decimal_print(agg_id: u64, price: Decimal) -> Trade {
         ..print(agg_id, 0)
     }
 }
+
+#[test]
+fn only_a_finished_replay_lets_a_simulated_position_be_left_behind() {
+    let dir = ScratchDir::new("account-holds-recording");
+    let mut simulated = account(&dir, "SYN");
+    simulated.on_trade(&print(1, 100));
+    assert!(!simulated.holds_recording(false), "flat holds nothing");
+    ticket_market(&mut simulated, Side::Buy, &plain_form());
+    simulated.on_trade(&print(2, 100));
+    assert!(simulated.holds_recording(false), "the replay still runs");
+    assert!(!simulated.holds_recording(true), "no print can close it");
+
+    let mut routed = account(&dir, "SYN");
+    let (venue, _script) = crate::fake_broker::broker(quantick_trading::TradeMode::Demo);
+    routed.attach_broker(venue);
+    routed.seed(&print(1, 100));
+    let bracket = quantick_trading::Bracket::none();
+    assert!(routed.market(Side::Buy, Decimal::from(100), bracket, &plain_env()));
+    assert!(routed.holds_recording(true), "a broker's order is real");
+}
