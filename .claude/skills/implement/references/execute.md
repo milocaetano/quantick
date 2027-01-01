@@ -6,7 +6,7 @@
 
 **Turns:** batch 3-5 slices a call (`sh tools/peek.sh path:a-b ...`), one `rg -l`/`-c` sweep per symbol set; wide searches go to one fresh `haiku` locator returning `path:line`.
 Search without tests first (`rg -g '!*_tests.rs' -g '!**/tests/**'`); read a module's tests when changing its behaviour.
-Build/test output goes to a file; read its `tail -30` or `grep -E "^(error|warning)|test result"`.
+Build/test output goes to a file; read its `tail -30` or `grep -E "^(error|warning)|test result"`. What may pass 4 minutes (verify, build, reviewer) is one background call, then end the turn: no sleep loops, chunked polls or foreground log waits.
 Count tool calls: at ~40 since start or handoff on a >8-file plan or ~150k context, with work left, commit a green seam (WIP if needed), append done/next to the plan and continue in a fresh `Agent` given plan path, worktree, SHA, level and next action, never chat; it returns SHA and checks.
 
 1. **Isolate:** verify the pinned base, target, remote and CI.
@@ -30,21 +30,22 @@ Count tool calls: at ~40 since start or handoff on a >8-file plan or ~150k conte
    Everything else (layout, words, colours, menus, wiring between parts) gets no new test: the test agent uses the app, and the PR says what it did and saw.
    Delete, naming it in the PR, a touched test that repeats an owner's result (name the covering owner test), or checks only wiring or looks outside critical areas; a critical decision's sole cover moves to its owner instead. No mass deletion; never delete an approved golden, or delete or weaken a test to turn red green.
    Required checks still pass; add any row or test they demand.
-   Run what [CONTRIBUTING](../../../../CONTRIBUTING.md#i-changed-x-run-y) lists; keep raw output out of Git. Iterate with `cargo check -p <crates>`; `sh tools/verify.sh` (not for prose) once on a stable tree before review, again only if code, toolchain or environment changed, never to re-own a pass; rustfmt once pre-commit; measure only hot touched paths.
+   Run what [CONTRIBUTING](../../../../CONTRIBUTING.md#i-changed-x-run-y) lists; keep raw output out of Git. Iterate with `cargo check -p <crates>`; commit the scoped work, then run `sh tools/verify.sh --no-ci` (not for prose; it tests only commits) once before review, again only if code, toolchain or environment changed, never to re-own a pass; rustfmt once pre-commit; measure only hot touched paths.
    No production actions or live trades.
-5. **Independent review:** commit the scoped work. Ordinary docs alone (not `CLAUDE.md`, `AGENTS.md`, skills, hooks, `.github/` or contract docs, such as `docs/plugins/`, `docs/control-plane/control-contract.md`, the threat model, `docs/architecture/decisions/` and `docs/agentic-development.md`) need no reviewer. Else someone other than the implementer reviews via the host's code-review interface (Codex: native review or inspection), level first where accepted, scoped to `git diff origin/<target>...HEAD -- . ':!schemas'`.
+5. **Independent review:** Ordinary docs alone (not `CLAUDE.md`, `AGENTS.md`, skills, hooks, `.github/` or contract docs, such as `docs/plugins/`, `docs/control-plane/control-contract.md`, the threat model, `docs/architecture/decisions/` and `docs/agentic-development.md`) need no reviewer. Else someone other than the implementer reviews via the host's code-review interface (Codex: native review or inspection), level first where accepted, scoped to `git diff origin/<target>...HEAD -- . ':!schemas'`.
    The reviewer checks acceptance, evidence and Size, runs missing or doubtful checks and names any in-process mirror, type restating another's fields, test outside critical areas or against step 4, type added to moved code, glue or name-restating comment, or cut that step 2 forbids.
    A step 2 crate, family or trait without its reason is a `blocker`.
    For any user-visible or agent-facing change, an independent test agent then uses it like a human (the app via `ui-harness`, else CLI/MCP) on a stable snapshot without chat context, covering authorization, effects, retries; a failure blocks.
 
    The reviewer tags each finding `blocker` (failed acceptance or check, wrong or unsafe behavior, data loss, a broken `CLAUDE.md` rule) or `follow-up`.
    Code only blockers and deletions it names; every other finding is one Decisions line, and an architecture one (boundary, mirror, misplaced test, missing call, docking raise) also links an issue.
-   One review round outside critical areas, two inside, counted in the PR; one extra `low` delta review confirms blocker fixes.
+   One review round outside critical areas, two inside, counted in the PR; one extra `low` delta review confirms blocker fixes: a fresh agent given blockers and fix diff, never the finished reviewer.
    Each review brief lists the names above, asks for the tags and ends: `Last line: REVIEW-VERDICT: pass|fail <worktree> <HEAD>; pass = no unresolved blocker.` Arm only after a due pass; no hook checks it.
    A pr-gate denial stops the run: `BLOCKED`, quoting it.
 6. **PR and delivery:** fill [the PR template](../../../../.github/PULL_REQUEST_TEMPLATE.md); PR text is never authority.
    Merge the target before the first push, then only for a real conflict or a red check it fixes; a branch behind lands as is. Run `sh tools/merge_main.sh` (`QUANTICK_BASE=main` for a hotfix), never bare `git merge`. Push and open or update one non-draft PR with `--base <target>`.
-   Into `dev`, after handoff and once title and body match `git diff --stat`, arm head-pinned auto-merge from the PR worktree (into `main`, arm nothing: stop and report the green PR's URL): `gh pr merge <N> --auto --squash --match-head-commit <HEAD>`.
-   Wait in one background call, `sh tools/wait_ci.sh HEAD` (CI) and `sh tools/wait_ci.sh --merged <N>` (merge; `QUANTICK_BASE=main` for a hotfix), never `gh ... --watch` or a `gh` loop (shared API quota): `gh` only changes things or reads a failed log once. No verdict after two waits: hand off `CI pending <url>`.
-   Green means passed on the current remote HEAD and provider merge revision.
-   Report PR URL, SHA, review level and reason, test/CI/performance evidence, or a concrete `BLOCKED` cause.
+   Into `dev`, after handoff and once title and body match `git diff --stat`, arm head-pinned auto-merge from the PR worktree (into `main`, arm nothing; the owner gets the URL once green): `gh pr merge <N> --auto --squash --match-head-commit <HEAD>`.
+   A subagent never waits for CI or merge: it hands back PR URL, full HEAD SHA, worktree and `CI pending`, passed up by any subagent above.
+   The main or orchestrating session that briefed it (or runs the `/goal` itself) waits in one background call, `cd <worktree> && sh tools/wait_ci.sh <SHA> && sh tools/wait_ci.sh --merged <N>` (hotfix: `export QUANTICK_BASE=main` first, no `--merged`), never `gh ... --watch` or a `gh` loop (shared API quota): `gh` only changes things or reads a failed log once.
+   On red or conflict it briefs a fresh agent with PR, SHA and failing log lines. The goal is done only when that session sees CI green, meaning passed on the current remote HEAD and provider merge revision; no verdict after two waits: report `CI pending <url>`.
+   Report PR URL, SHA, review level and reason, CI (or `CI pending`), test and performance evidence, or a concrete `BLOCKED` cause.
