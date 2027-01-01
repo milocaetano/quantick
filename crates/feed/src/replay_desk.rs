@@ -182,6 +182,8 @@ pub struct GetDataPanel {
     coming: Option<(u64, Option<u64>)>,
     /// The day Play asked for, while that is still what the user wants.
     play: Option<String>,
+    /// Whether that Play holds with the page closed: a call asked for it.
+    kept: bool,
 }
 
 impl Default for GetDataPanel {
@@ -221,6 +223,7 @@ impl GetDataPanel {
             sizes: BTreeMap::new(),
             coming: None,
             play: None,
+            kept: false,
         }
     }
 
@@ -267,8 +270,8 @@ impl GetDataPanel {
             self.days.forget_batch();
             self.day_before_stage = None;
         }
-        self.days.held.refresh(library, symbol.trim());
-        let saved = library.map(|library| held_days(library, symbol));
+        self.days.held.refresh(library, provider, symbol.trim());
+        let saved = library.map(|library| held_days(library, provider, symbol));
         if let Some((year, month, _)) = saved.and_then(|days| parse_day(days.last()?)) {
             self.month = CivilDate::from_ymd(year, i64::from(month), 1);
         }
@@ -327,6 +330,19 @@ impl GetDataPanel {
     /// The user moved on: what lands is saved, not played.
     pub fn forget_play(&mut self) {
         self.play = None;
+    }
+
+    /// The Play just asked holds with the page closed, having been asked
+    /// without it.
+    pub fn keep_play(&mut self) {
+        self.kept = true;
+    }
+
+    /// The page is not drawn: a Play pressed on it is forgotten.
+    pub fn page_closed(&mut self) {
+        if !self.kept {
+            self.play = None;
+        }
     }
 
     /// Whether a download or probe is running.
@@ -702,13 +718,14 @@ impl GetDataPanel {
         );
     }
 
-    /// A request for the typed symbol, in the broker clock the trader stated.
+    /// A request for the typed symbol, in the broker clock the trader stated,
+    /// writing under the provider's own folder of `out_dir`.
     pub fn request(&self, day: Option<String>, context: u32, out_dir: PathBuf) -> DownloadRequest {
         DownloadRequest {
             symbol: self.symbol.trim().to_string(),
             day,
             context_sessions: context,
-            out_dir,
+            out_dir: out_dir.join(&self.provider),
             answers: (self.ask.iter().zip(&self.answer))
                 .map(|(ask, value)| (ask.key.clone(), value.clone()))
                 .collect(),
@@ -718,7 +735,7 @@ impl GetDataPanel {
     /// Start the download the three inputs describe; refused while
     /// [`Self::download_block`] names a reason.
     pub fn download(&mut self, out_dir: &str) {
-        self.play = None;
+        (self.play, self.kept) = (None, false);
         if self.download_block().is_some() {
             return;
         }
@@ -798,7 +815,8 @@ impl GetDataPanel {
         // Before the drain: a download finishing this frame has to read the
         // setting as it stands, not as it stood when the tick was last drawn.
         self.day_before = day_before;
-        self.days.held.refresh(library, self.symbol.trim());
+        let (provider, symbol) = (&self.provider, self.symbol.trim());
+        self.days.held.refresh(library, provider, symbol);
         if self.play.as_deref() != self.days.selection.only() {
             self.play = None;
         }

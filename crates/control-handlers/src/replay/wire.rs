@@ -127,3 +127,108 @@ pub struct LibraryListResult {
     /// cover part of it; a `scan_truncated` problem says so too.
     pub scan_truncated: bool,
 }
+
+pub const DAYS_LIST_CAPABILITY_ID: &str = "replay.days.list";
+
+pub const DAY_FETCH_CAPABILITY_ID: &str = "replay.day.fetch";
+
+/// The most days one answer carries, the newest kept.
+pub const MAX_LISTED_DAYS: usize = 512;
+
+/// Whose days of what.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DaysListInput {
+    /// The provider's id.
+    pub provider: String,
+    /// The instrument, as the provider names it.
+    pub symbol: String,
+    /// Ask the source anew.
+    #[serde(default)]
+    pub again: bool,
+    /// The `value` of a choice of `question`, asking anew with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
+}
+
+/// One day to download or play.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DayFetchInput {
+    /// The provider's id.
+    pub provider: String,
+    /// The instrument, as the provider names it.
+    pub symbol: String,
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    /// Play it: at once when saved, else once it lands.
+    #[serde(default)]
+    pub play: bool,
+}
+
+/// How far the look-up is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LookUpState {
+    Asking,
+    Ready,
+    Failed,
+}
+
+/// One day the calendar offers.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct ListedDay {
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    /// Whether its file is in the replay folder.
+    pub saved: bool,
+}
+
+/// How the last download goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DownloadState {
+    Downloading,
+    Saved,
+    Failed,
+}
+
+/// The last download asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct DayDownload {
+    pub symbol: String,
+    /// Absent for several days picked on the page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub day: Option<String>,
+    pub state: DownloadState,
+    /// How much has come, or why it failed.
+    pub detail: String,
+}
+
+/// What is known of one provider's market.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+pub struct ReplayDaysResult {
+    pub provider: String,
+    /// In the source's spelling once it has answered.
+    pub symbol: String,
+    pub state: LookUpState,
+    /// The source's own words on a failed look-up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// What the source asks, as JSON: `key`, `label` and `choices`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub question: Option<serde_json::Value>,
+    /// Oldest first.
+    pub days: Vec<ListedDay>,
+    /// How many days are known, listed or not.
+    pub day_count: WireU64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download: Option<DayDownload>,
+    /// The recording being read off disk.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loading: Option<String>,
+    /// What the page says under its buttons: `Saved, not played: ...`, or why
+    /// a recording did not load.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
