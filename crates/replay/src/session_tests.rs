@@ -364,3 +364,43 @@ fn the_run_up_beside_the_chosen_day_is_still_the_one_that_is_read() {
     assert_eq!(session.start_ms(), session.trades[0].timestamp_ms);
     assert!(session.start_ms() < session.day_start_ms());
 }
+
+/// A tape of `date` from `open` to `close`.
+fn spanning_tape(date: &str, open: &str, close: &str) -> String {
+    format!(
+        "# quantick-replay 1\n# symbol=WINJ26\n# timezone=-03:00\nDate,Time,Price,Volume,Side\n\
+         {date},{open},100,1,B\n{date},{close},101,2,S\n"
+    )
+}
+
+#[test]
+fn an_all_day_tape_joins_only_when_no_weekday_is_missing_before_it() {
+    const ALL_DAY: (&str, &str) = ("00:00:00.000", "23:59:59.000");
+    const SESSION: (&str, &str) = ("09:00:00.000", "18:00:00.000");
+    // 2026-03-06 is a Friday.
+    for (case, (open, close), earlier, day, joins) in [
+        ("all day, next day", ALL_DAY, "09", "10", true),
+        ("all day, over a weekend", ALL_DAY, "06", "09", true),
+        ("all day, Monday missing", ALL_DAY, "06", "10", false),
+        ("all day, days apart", ALL_DAY, "07", "13", false),
+        ("session, over a holiday", SESSION, "06", "10", true),
+        (
+            "23 hours exactly",
+            ("00:00:00.000", "23:00:00.000"),
+            "06",
+            "10",
+            true,
+        ),
+    ] {
+        let scratch = ScratchDir::new("day-before-all-day");
+        let write = |day: &str| {
+            let text = spanning_tape(&format!("2026-03-{day}"), open, close);
+            scratch.write(format!("WINJ26/202603{day}.csv"), &text)
+        };
+        write(earlier);
+        let session =
+            Session::load_with_day_before(&write(day), ParseOptions::default()).expect(case);
+        assert_eq!(session.day_before.is_some(), joins, "{case}");
+        assert_eq!(session.day_before_problem.is_none(), joins, "{case}");
+    }
+}

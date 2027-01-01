@@ -42,7 +42,7 @@ pub use quantick_sources::plugin::{
 pub use supervisor::{
     DATA_DIR_ENV, HANDSHAKE_TIMEOUT, LaunchOptions, MAX_LINE_BYTES, PluginHello,
     SHUTDOWN_GRACE_TIMEOUT, SessionReader, SessionTransport, SessionWriter, SupervisedProcess,
-    connect_accepted_stream, generate_secret_hex, plugin_data_path, set_data_home,
+    connect_accepted_stream, generate_secret_hex, plugin_data_path, set_data_home, tool_command,
 };
 
 /// Parse one NDJSON line received from a provider plugin.

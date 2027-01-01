@@ -32,7 +32,11 @@ fn a_question_names_its_market_by_the_symbol() {
 
 #[test]
 fn a_missing_day_says_which_kind_of_missing_it_is() {
-    let held = ["2020-01-02".to_owned(), "2020-01-04".to_owned()];
+    let held = ["2020-01-02", "2020-01-04"].map(|day| ReplayDay {
+        day: day.to_owned(),
+        detail: "trades".to_owned(),
+        bytes: None,
+    });
     let of = |day: &str| missing("X", day.to_owned(), &held);
     assert!(matches!(of("2020-01-01"), Failure::BeforeMarket { .. }));
     assert!(matches!(of("2020-01-03"), Failure::NoFile(_)));

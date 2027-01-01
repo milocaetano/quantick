@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_engine::civil::CivilDate;
+use quantick_feed::plugin::replay_provider;
 use quantick_feed::replay_desk::{CONTEXT_CHOICES, DayBeforeStage, GetDataPanel, Phase};
 use quantick_paper::report::calendar::month_name;
 use quantick_replay::download_selection::{DayStatus, prints};
@@ -34,11 +35,12 @@ impl BrowserPaint<'_, '_> {
             self.dispatch(Intent::Rescan);
         }
         if !self.view.seeded
-            && let Some(symbol) = self.session.state().chart_symbol().map(str::to_owned)
+            && let Some((provider, symbol)) = (self.session.state().chart_market())
+                .map(|(provider, symbol)| (provider.to_owned(), symbol.to_owned()))
         {
             self.view.seeded = true;
             if self.view.io.get_data.symbol.is_empty() {
-                self.choose_market(&symbol);
+                self.choose_market(&provider, &symbol);
             }
         }
         egui::ScrollArea::vertical()
@@ -55,10 +57,11 @@ impl BrowserPaint<'_, '_> {
             });
     }
 
-    /// `symbol` becomes the page's market, opened on its latest saved month.
-    fn choose_market(&mut self, symbol: &str) {
+    /// `provider`'s `symbol` becomes the page's market, opened on its latest
+    /// saved month.
+    fn choose_market(&mut self, provider: &str, symbol: &str) {
         let library = self.session.state().library.as_ref();
-        self.view.io.get_data.choose(symbol, library);
+        self.view.io.get_data.choose(provider, symbol, library);
     }
 
     fn look_up(&mut self) {
@@ -66,45 +69,60 @@ impl BrowserPaint<'_, '_> {
         self.view.io.get_data.probe(&folder);
     }
 
-    /// Whether no source downloads the chosen market.
+    /// Whether the chosen market's provider downloads no days.
     fn unserved(&self) -> bool {
-        let symbol = self.view.io.get_data.symbol.trim();
-        self.session.state().unserved(symbol)
+        !replay_provider(&self.view.io.get_data.provider).0
     }
 
     fn draw_market(&mut self, ui: &mut egui::Ui) {
         let mut typed = self.view.io.get_data.symbol.clone();
+        let shown = self.view.io.get_data.provider.clone();
         let field = egui::TextEdit::singleline(&mut typed)
             .hint_text("Market")
             .desired_width(f32::INFINITY);
         let response = ui.add(field);
         if response.changed() {
-            self.choose_market(&typed);
+            self.choose_market(&shown, &typed);
         }
-        let mut picked = (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-            .then(|| typed.trim().to_owned());
-        let source = self.view.io.get_data.source.label();
+        let entered = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let mut picked = entered.then(|| (shown.clone(), typed.trim().to_owned(), true));
         ui.horizontal_wrapped(|ui| {
-            let exact = self.session.state().offered_symbols.contains(&typed);
+            let markets = &self.session.state().offered_markets;
+            let exact = markets.iter().any(|(_, symbol)| *symbol == typed);
             let wanted = if exact {
                 String::new()
             } else {
                 typed.to_uppercase()
             };
-            let offered = self.session.state().offered_symbols.iter();
-            for symbol in offered.filter(|one| one.to_uppercase().contains(&wanted)) {
-                let chip = egui::Button::selectable(
-                    typed == *symbol,
-                    egui::RichText::new(symbol).monospace(),
-                );
-                if ui.add(chip).on_hover_text(&source).clicked() {
-                    picked = Some(symbol.clone());
+            let matching = markets.iter();
+            for (provider, symbol) in
+                matching.filter(|(_, symbol)| symbol.to_uppercase().contains(&wanted))
+            {
+                // A saved symbol no provider lists stays with the one shown,
+                // which is not asked for days it does not know.
+                let listed = !provider.is_empty();
+                let whose = Some(provider).filter(|one| !one.is_empty());
+                let whose = whose.unwrap_or(&shown);
+                let name = replay_provider(whose).1;
+                // Two providers' chips of one symbol are told apart by name.
+                let twice = markets.iter().filter(|one| one.1 == *symbol).count() > 1;
+                let label = if twice {
+                    format!("{symbol} · {name}")
+                } else {
+                    symbol.clone()
+                };
+                let selected = typed == *symbol && shown == *whose;
+                let chip =
+                    egui::Button::selectable(selected, egui::RichText::new(label).monospace());
+                if ui.add(chip).on_hover_text(name).clicked() {
+                    picked = Some((whose.clone(), symbol.clone(), listed));
                 }
             }
         });
-        if let Some(symbol) = picked.filter(|symbol| !symbol.is_empty()) {
-            self.choose_market(&symbol);
-            if !self.unserved() {
+        if let Some((provider, symbol, listed)) = picked.filter(|(_, symbol, _)| !symbol.is_empty())
+        {
+            self.choose_market(&provider, &symbol);
+            if listed && !self.unserved() {
                 self.look_up();
             }
         }
@@ -115,7 +133,7 @@ impl BrowserPaint<'_, '_> {
         let unserved = self.unserved();
         let problem = self.session.state().folder_problem();
         let panel = &mut self.view.io.get_data;
-        let source = panel.source.label();
+        let source = replay_provider(&panel.provider).1;
         let days = panel.has_days();
         // Nothing to pick from is no calendar, rather than an empty month.
         if days {
@@ -171,7 +189,7 @@ impl BrowserPaint<'_, '_> {
             }
             Phase::Running { ticks } if panel.days.batch().is_none() => {
                 ui.horizontal(|ui| {
-                    crate::loading::inline(ui, &format!("{} prints", prints(*ticks)));
+                    crate::loading::inline(ui, &panel.progress_line(*ticks));
                     cancel = ui.button("Cancel").clicked();
                 });
             }
@@ -189,7 +207,8 @@ impl BrowserPaint<'_, '_> {
         match &panel.day_before_stage {
             Some(DayBeforeStage::Running { day, ticks }) => {
                 ui.horizontal(|ui| {
-                    crate::loading::inline(ui, &format!("{day}: {} prints", prints(*ticks)));
+                    let line = format!("{day}: {}", panel.progress_line(*ticks));
+                    crate::loading::inline(ui, &line);
                     cancel |= ui.button("Cancel").clicked();
                 });
             }
@@ -209,6 +228,10 @@ impl BrowserPaint<'_, '_> {
                 ui.label(egui::RichText::new(row.line(asked)).color(colour).small());
             }
             if batch.running().is_some() {
+                // Rows already count prints; only bytes are news here.
+                if panel.bytes_known() {
+                    muted(ui, &panel.progress_line(0));
+                }
                 cancel |= ui.button("Cancel").clicked();
             } else {
                 ui.label(batch.summary().line());

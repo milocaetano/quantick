@@ -21,19 +21,11 @@ use std::{path::PathBuf, sync::Arc};
 mod page;
 
 pub(crate) type ReplayBrowser = Adapter<Model, View>;
+#[derive(Default)]
 pub(crate) struct ReplayIo {
     loader: SessionLoader,
     picker: DialogSlot,
     pub(crate) get_data: GetDataPanel,
-}
-impl Default for ReplayIo {
-    fn default() -> Self {
-        Self {
-            loader: SessionLoader::default(),
-            picker: DialogSlot::default(),
-            get_data: GetDataPanel::new(quantick_shell_runtime::paper_home::shelf_dir().as_deref()),
-        }
-    }
 }
 #[derive(Default)]
 pub(crate) struct View {
@@ -88,8 +80,12 @@ impl ReplayIo {
                 self.loader.start(path, day_before);
                 Intent::LoadStarted
             }
-            LocalEffect::LookUp { folder, symbol } => {
-                self.get_data.choose(&symbol, None);
+            LocalEffect::LookUp {
+                folder,
+                provider,
+                symbol,
+            } => {
+                self.get_data.choose(&provider, &symbol, None);
                 self.get_data.probe(&folder);
                 Intent::LookedUp
             }
@@ -214,7 +210,6 @@ pub(crate) trait ReplayBrowserExt {
     fn page(&mut self, ui: &mut egui::Ui);
     fn day_before(&self) -> bool;
     fn is_loading(&self) -> bool;
-    fn download_provider(&self) -> &'static str;
     fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>);
     #[cfg(test)]
     fn browser_is_open(&self) -> bool;
@@ -269,14 +264,11 @@ impl ReplayBrowserExt for ReplayBrowser {
     fn is_loading(&self) -> bool {
         self.model_state.loading.is_some()
     }
-    fn download_provider(&self) -> &'static str {
-        self.view.io.get_data.provider()
-    }
     fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>) {
         self.view.pass_link = link.cloned();
         self.view.background = market.chart.is_none();
         self.model_state
-            .observe_market(market.current, &market.catalogue, &market.unserved);
+            .observe_market(market.current, &market.catalogue);
     }
     #[cfg(test)]
     fn browser_is_open(&self) -> bool {

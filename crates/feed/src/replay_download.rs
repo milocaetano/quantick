@@ -6,15 +6,15 @@
 //! stderr speaks [`ReplayAnswer`].
 
 use quantick_engine::invariant::Invariant;
-use quantick_feed_plugin::DATA_DIR_ENV;
+use quantick_feed_plugin::{DATA_DIR_ENV, MAX_LINE_BYTES};
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read as _};
 use std::path::{Path, PathBuf};
-use std::process::{ChildStderr, Command, Stdio};
+use std::process::{Child, ChildStderr, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use quantick_replay::download_selection::DayTemplate;
 use quantick_sources::plugin::{PluginManifest, ReplayAnswer};
@@ -104,6 +104,10 @@ pub enum DownloadError {
     },
     /// The provider's manifest declares no `[replay]` command.
     NoCommand,
+    /// The plugin's program is not one quantick starts, and why.
+    Refused(String),
+    /// The provider is switched off; carries its name.
+    TurnedOff(String),
 }
 
 impl DownloadError {
@@ -120,6 +124,8 @@ impl DownloadError {
                  make sure it is on PATH."
             ),
             DownloadError::NoCommand => "Pick a provider that can download days.".to_string(),
+            DownloadError::Refused(_) => "Install the plugin again.".to_string(),
+            DownloadError::TurnedOff(_) => "Turn it on in the plugin list.".to_string(),
         }
     }
 }
@@ -132,6 +138,8 @@ impl std::fmt::Display for DownloadError {
             }
             DownloadError::NoInterpreter { .. } => write!(f, "no interpreter was found"),
             DownloadError::NoCommand => write!(f, "this provider has no download"),
+            DownloadError::Refused(why) => f.write_str(why),
+            DownloadError::TurnedOff(name) => write!(f, "{name} is turned off"),
         }
     }
 }
@@ -142,10 +150,6 @@ pub trait SessionSource: Send + Sync {
     /// Name for the interface.
     fn label(&self) -> String;
 
-    /// The provider whose instruments this source can actually deliver, so
-    /// that no contract is offered whose click can only end in a refusal.
-    fn provider(&self) -> &'static str;
-
     /// The commands that could answer `request`, best first: on Windows
     /// `python` is often a Store stub and the real interpreter is `py`.
     ///
@@ -155,9 +159,16 @@ pub trait SessionSource: Send + Sync {
     fn commands(&self, request: &DownloadRequest) -> Result<Vec<Command>, DownloadError>;
 }
 
-/// The `[replay]` command of a built-in provider's manifest.
+/// What downloads a provider's days, looked up as each request starts: a
+/// plugin turned off or replaced since the last one answers as it stands now.
+pub type Lookup = Box<dyn Fn(&str) -> Result<Box<dyn SessionSource>, DownloadError>>;
+
+/// The `[replay]` command of a provider's manifest.
 pub struct ManifestSource {
-    manifest: &'static PluginManifest,
+    manifest: PluginManifest,
+    /// An installed plugin's folder and declared hash; `None` for a provider
+    /// built into quantick.
+    plugin: Option<(PathBuf, Option<String>)>,
     /// Where to look for the command's script.
     roots: Vec<PathBuf>,
     /// Handed to the command as [`DATA_DIR_ENV`].
@@ -168,11 +179,23 @@ impl ManifestSource {
     /// `data_dir` is the user's own folder, where the live bridge leaves what
     /// it measured; `None` where the platform has none.
     #[must_use]
-    pub fn new(manifest: &'static PluginManifest, data_dir: Option<&Path>) -> Self {
+    pub fn new(manifest: &PluginManifest, data_dir: Option<&Path>) -> Self {
         Self {
-            manifest,
+            manifest: manifest.clone(),
+            plugin: None,
             roots: mt5_bridge::default_search_roots(),
             data_dir: data_dir.map(Path::to_path_buf),
+        }
+    }
+
+    /// An installed plugin in `folder`, its program started as the live one is.
+    #[must_use]
+    pub fn installed(manifest: PluginManifest, folder: PathBuf, hash: Option<String>) -> Self {
+        Self {
+            manifest,
+            plugin: Some((folder, hash)),
+            roots: Vec::new(),
+            data_dir: None,
         }
     }
 
@@ -207,15 +230,21 @@ impl SessionSource for ManifestSource {
         self.manifest.name.clone()
     }
 
-    fn provider(&self) -> &'static str {
-        &self.manifest.id
-    }
-
     fn commands(&self, request: &DownloadRequest) -> Result<Vec<Command>, DownloadError> {
         let declared = self.manifest.replay.as_ref();
         let Some((program, rest)) = declared.and_then(|replay| replay.command.split_first()) else {
             return Err(DownloadError::NoCommand);
         };
+        if let (Some((folder, hash)), Some(replay)) = (&self.plugin, declared) {
+            let (id, argv) = (&self.manifest.id, &replay.command);
+            let mut command = quantick_feed_plugin::tool_command(id, argv, folder, hash.as_deref())
+                .map_err(|error| DownloadError::Refused(error.to_string()))?;
+            // It runs in its own folder, where a relative path names another.
+            let mut request = request.clone();
+            request.out_dir = std::path::absolute(&request.out_dir).unwrap_or(request.out_dir);
+            command.args(Self::arguments(&request));
+            return Ok(vec![command]);
+        }
         let mut args = rest.to_vec();
         if let Some(script) = args.first_mut() {
             let found = mt5_bridge::resolve_script(script, &self.roots).ok_or_else(|| {
@@ -241,7 +270,7 @@ impl SessionSource for ManifestSource {
     }
 }
 
-/// A download in flight.
+/// A download in flight. Dropping it stops its command, after [`EXIT_GRACE`].
 pub struct DownloadJob {
     /// Answers as they arrive; the sender is dropped when the job ends.
     pub events: Receiver<ReplayAnswer>,
@@ -305,10 +334,11 @@ pub fn run(
     let cancelled = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&cancelled);
     let label = source.label();
+    let out_dir = request.out_dir.clone();
 
     std::thread::Builder::new()
         .name("quantick-replay-download".into())
-        .spawn(move || pump(commands, &label, &tx, &flag))
+        .spawn(move || pump(commands, &label, &out_dir, &tx, &flag))
         .invariant("spawn replay download thread");
 
     Ok(DownloadJob {
@@ -329,25 +359,94 @@ const FAILURE_TAIL_LINES: usize = 4;
 /// `None` when it said nothing: an empty box under a headline would be one
 /// more thing to interpret, and silence is already reported by the headline.
 fn last_words<'a>(tail: impl Iterator<Item = &'a str>) -> Option<String> {
-    let body: Vec<&str> = tail.collect();
+    let body: Vec<String> = tail.map(short).collect();
     if body.is_empty() {
         return None;
     }
     Some(format!("It last said:\n{}", body.join("\n")))
 }
 
+/// The most of one line logged or shown.
+const SHOWN_CHARS: usize = 300;
+
+fn short(line: &str) -> String {
+    line.chars().take(SHOWN_CHARS).collect()
+}
+
+/// Nothing outside the folder asked for is ever opened: a landed day is a
+/// file under `out_dir`, links followed, or the download failed.
+fn trusted(answer: ReplayAnswer, label: &str, out_dir: &Path) -> ReplayAnswer {
+    let ReplayAnswer::Done { tape } = &answer else {
+        return answer;
+    };
+    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    let mut both = real(tape).zip(real(out_dir)).into_iter();
+    if both.any(|(tape, out_dir)| tape.starts_with(out_dir) && tape.is_file()) {
+        return answer;
+    }
+    ReplayAnswer::Failed {
+        headline: format!("{label} named no file of the replay folder"),
+        fix: None,
+        every_day: true,
+        ask: None,
+    }
+}
+
 /// How long a cancel may wait on a command that says nothing.
 const CANCEL_POLL: Duration = Duration::from_millis(50);
+
+/// How long a command may take to leave once it has answered or its job is
+/// dropped: time to delete what it no longer needs.
+const EXIT_GRACE: Duration = Duration::from_secs(5);
+
+/// Whether the command is to be killed now: at once on a cancel, else when
+/// `due` passes. A dropped job, which held the flag's other half, sets it.
+fn must_stop(cancelled: &Arc<AtomicBool>, due: &mut Option<Instant>) -> bool {
+    if Arc::strong_count(cancelled) == 1 {
+        due.get_or_insert_with(|| Instant::now() + EXIT_GRACE);
+    }
+    cancelled.load(Ordering::Relaxed) || due.is_some_and(|due| Instant::now() >= due)
+}
+
+/// Wait for the command to exit, still ready to kill it.
+fn leave(
+    child: &mut Child,
+    cancelled: &Arc<AtomicBool>,
+    mut due: Option<Instant>,
+) -> std::io::Result<ExitStatus> {
+    loop {
+        if must_stop(cancelled, &mut due) {
+            let _ = child.kill();
+            return child.wait();
+        }
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        std::thread::sleep(CANCEL_POLL);
+    }
+}
 
 /// The lines of `stderr`, read on their own thread: a read that blocks must not
 /// keep a cancel waiting.
 fn lines_of(stderr: ChildStderr) -> Receiver<String> {
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = std::sync::mpsc::sync_channel(64);
     std::thread::Builder::new()
         .name("quantick-replay-stderr".into())
         .spawn(move || {
-            let mut lines = BufReader::new(stderr).lines().map_while(Result::ok);
-            let _ = lines.try_for_each(|line| tx.send(line));
+            let mut reader = BufReader::new(stderr);
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                // A longer line comes in pieces, none of which is an answer.
+                let mut capped = (&mut reader).take(MAX_LINE_BYTES as u64);
+                if !matches!(capped.read_until(b'\n', &mut line), Ok(1..)) {
+                    break;
+                }
+                let text = String::from_utf8_lossy(&line);
+                if tx.send(text.trim_end().to_owned()).is_err() {
+                    break;
+                }
+            }
         })
         .invariant("spawn replay stderr thread");
     rx
@@ -357,8 +456,9 @@ fn lines_of(stderr: ChildStderr) -> Receiver<String> {
 fn pump(
     mut commands: Vec<Command>,
     label: &str,
+    out_dir: &Path,
     tx: &Sender<ReplayAnswer>,
-    cancelled: &AtomicBool,
+    cancelled: &Arc<AtomicBool>,
 ) {
     // Try each candidate interpreter in turn: on Windows `python` is often a
     // Store stub, and the working one answers to `py`.
@@ -400,13 +500,14 @@ fn pump(
     // the interface used to show none of it — "MetaTrader 5 stopped with code
     // 1" is what a whole afternoon of that bug looked like from the outside.
     let mut tail: VecDeque<String> = VecDeque::with_capacity(FAILURE_TAIL_LINES);
-    // Whether a refusal already reached the interface in the exporter's own
-    // words. Those are plain sentences with a fix attached; the exit code that
-    // follows them explains nothing and must not overwrite them.
+    // Whether the exporter's answer already reached the interface. A refusal is
+    // a plain sentence with a fix attached; the exit code that follows an
+    // answer explains nothing and must not overwrite it.
     let mut explained = false;
+    let mut due = None;
     let lines = lines_of(stderr);
     loop {
-        if cancelled.load(Ordering::Relaxed) {
+        if must_stop(cancelled, &mut due) {
             let _ = child.kill();
             break;
         }
@@ -422,18 +523,23 @@ fn pump(
             schema_version = 1_u8,
             event_code = "REPLAY_DOWNLOAD_LINE",
             source = label,
-            line = line.as_str(),
+            line = short(&line).as_str(),
             "exporter said"
         );
         let answer = serde_json::from_str::<ReplayAnswer>(line.trim()).ok();
-        match answer.map(ReplayAnswer::checked) {
+        match answer.map(|answer| trusted(answer.checked(), label, out_dir)) {
             Some(event) => {
-                explained |= matches!(event, ReplayAnswer::Failed { .. });
-                if tx.send(event).is_err() {
-                    // The interface is gone; so is the reason to keep going.
-                    let _ = child.kill();
-                    break;
+                if matches!(
+                    event,
+                    ReplayAnswer::Days { .. }
+                        | ReplayAnswer::Done { .. }
+                        | ReplayAnswer::Failed { .. }
+                ) {
+                    explained = true;
+                    due.get_or_insert_with(|| Instant::now() + EXIT_GRACE);
                 }
+                // A job that is gone is seen by `must_stop`.
+                let _ = tx.send(event);
             }
             // Only what the app could *not* read is worth quoting back: a
             // recognised line already reached the panel as plain words, and
@@ -449,10 +555,11 @@ fn pump(
         }
     }
 
-    match child.wait() {
+    // Closing stderr is not leaving.
+    match leave(&mut child, cancelled, due) {
         Ok(status) if status.success() => {}
-        // A refusal the exporter already explained, in its own words, with its
-        // own fix. The exit code adds nothing a person can act on.
+        // Already answered, in the exporter's own words. The exit code adds
+        // nothing a person can act on.
         Ok(_) if explained => {}
         Ok(status) if cancelled.load(Ordering::Relaxed) => {
             tracing::info!(

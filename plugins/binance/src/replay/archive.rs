@@ -7,6 +7,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use futures_util::future::try_join_all;
+use quantick_plugin_protocol::ReplayDay;
 
 use super::Failure;
 use crate::market::BinanceMarket;
@@ -20,7 +21,7 @@ const FIRST_YEAR: i64 = 2017;
 const CONNECT_LIMIT: Duration = Duration::from_secs(10);
 const SILENCE_LIMIT: Duration = Duration::from_secs(30);
 /// Bytes between two signs of life while a file comes in.
-const TICK_BYTES: u64 = 4 << 20;
+const TICK_BYTES: u64 = 1 << 20;
 
 /// A day's aggTrades, up to the day itself: what a file name starts with.
 fn folder(market: BinanceMarket, symbol: &str) -> String {
@@ -32,8 +33,8 @@ fn folder(market: BinanceMarket, symbol: &str) -> String {
     format!("data/{market_path}/daily/aggTrades/{symbol}/{symbol}-aggTrades-")
 }
 
-/// The days named by the zips of one listing page.
-fn listed(page: &str) -> Result<Vec<String>, Failure> {
+/// The days named by the zips of one listing page, each with its size.
+fn listed(page: &str) -> Result<Vec<ReplayDay>, Failure> {
     // A year is under the page's 1,000 keys: more means half a year is here.
     if !page.contains("<IsTruncated>false</IsTruncated>") {
         return Err(Failure::Broken("the day list is not whole".to_owned()));
@@ -41,9 +42,17 @@ fn listed(page: &str) -> Result<Vec<String>, Failure> {
     Ok(page
         .split("<Key>")
         .skip(1)
-        .filter_map(|rest| rest.split_once("</Key>")?.0.strip_suffix(".zip"))
-        .filter_map(|name| name.get(name.len().checked_sub(10)?..))
-        .map(str::to_owned)
+        .filter_map(|rest| {
+            let (key, facts) = rest.split_once("</Key>")?;
+            let name = key.strip_suffix(".zip")?;
+            let size = facts.split_once("<Size>").map(|(_, size)| size);
+            let size = size.and_then(|size| size.split_once("</Size>"));
+            Some(ReplayDay {
+                day: name.get(name.len().checked_sub(10)?..)?.to_owned(),
+                detail: "trades".to_owned(),
+                bytes: size.and_then(|(size, _)| size.parse().ok()),
+            })
+        })
         .collect())
 }
 
@@ -104,7 +113,7 @@ impl Archive {
         market: BinanceMarket,
         symbol: &str,
         this_year: i64,
-    ) -> Result<Vec<String>, Failure> {
+    ) -> Result<Vec<ReplayDay>, Failure> {
         let years = (FIRST_YEAR..=this_year).map(|year| async move {
             let prefix = format!("{}{year}-", folder(market, symbol));
             let query = [("delimiter", "/"), ("prefix", prefix.as_str())];
@@ -121,7 +130,7 @@ impl Archive {
         symbol: &str,
         day: &str,
         into: &Path,
-        mut tick: impl FnMut(),
+        mut tick: impl FnMut(u64, Option<u64>),
     ) -> Result<bool, Failure> {
         let url = format!("{FILES}/{}{day}.zip", folder(market, symbol));
         let Some(mut response) = self.get(FILES, self.client.get(&url)).await? else {
@@ -131,14 +140,15 @@ impl Archive {
         let published = self.text(FILES, checksum).await?;
         let mut file = File::create(into)?;
         let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
-        let mut unsaid = 0;
+        let (mut unsaid, mut got, total) = (0, 0, response.content_length());
         while let Some(chunk) = response.chunk().await.map_err(unreachable_host)? {
             digest.update(&chunk);
             file.write_all(&chunk)?;
             unsaid += chunk.len() as u64;
+            got += chunk.len() as u64;
             if unsaid >= TICK_BYTES {
                 unsaid = 0;
-                tick();
+                tick(got, total);
             }
         }
         check(digest.finish().as_ref(), &published)?;

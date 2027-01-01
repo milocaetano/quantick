@@ -22,12 +22,17 @@ fn each_line_reads_as_its_answer() {
                 days: vec![ReplayDay {
                     day: "2026-03-16".into(),
                     detail: "trades".into(),
+                    bytes: None,
                 }],
             },
         ),
         (
             r#"{"replay":"progress","trades":9,"event_code":"ANY"}"#,
-            ReplayAnswer::Progress { trades: 9 },
+            ReplayAnswer::Progress {
+                trades: 9,
+                bytes: None,
+                total_bytes: None,
+            },
         ),
         (
             r#"{"replay":"context","sessions":2,"complete":false}"#,

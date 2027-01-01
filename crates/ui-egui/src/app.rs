@@ -303,6 +303,8 @@ impl QuantickApp {
             workspace.replay_folder.as_deref(),
             workspace.replay_day_before,
         );
+        let sources = quantick_shell_runtime::replay_source::lookup(&app.config.broker.plugins);
+        app.surfaces.replay_browser.view.io.get_data.lookup = sources;
         crate::surfaces::feed_notice::initialize(&mut app.surfaces.feed_notice, FIRST_TAB_ID);
         // Recording is not a display choice: it starts with the feed, so
         // hiding the map later never leaves a hole in what was captured.

@@ -20,10 +20,17 @@ fn only_the_published_checksum_passes() {
 #[test]
 fn a_listing_names_its_zips_days_and_must_be_whole() {
     let page = "<IsTruncated>false</IsTruncated>\
-        <Key>data/x/X-aggTrades-2025-01-01.zip</Key>\
+        <Key>data/x/X-aggTrades-2025-01-01.zip</Key><Size>7340032</Size>\
         <Key>data/x/X-aggTrades-2025-01-01.zip.CHECKSUM</Key>\
         <Key>data/x/X-aggTrades-2025-01-02.zip</Key>";
-    assert_eq!(listed(page).expect("whole"), ["2025-01-01", "2025-01-02"]);
+    let days = listed(page).expect("whole");
+    let read: Vec<_> = (days.iter())
+        .map(|one| (one.day.as_str(), one.bytes))
+        .collect();
+    assert_eq!(
+        read,
+        [("2025-01-01", Some(7_340_032)), ("2025-01-02", None)]
+    );
     let cut = page.replace("false", "true");
     assert!(matches!(listed(&cut), Err(Failure::Broken(_))));
 }

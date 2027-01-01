@@ -11,21 +11,22 @@
 //! recording off disk on its own thread and hands it over once.
 
 use quantick_engine::invariant::Invariant;
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use quantick_engine::civil::CivilDate;
 use quantick_replay::download_selection::{
-    DayBeforeTarget, DownloadDays, held_days, parse_day, size_label, tape_bytes,
+    DayBeforeTarget, DownloadDays, held_days, parse_day, prints, size_label, tape_bytes,
 };
 use quantick_replay::{Library, ParseOptions, Session, SessionError};
-use quantick_sources::config::{METATRADER, provider_manifest};
 use quantick_sources::plugin::{ReplayAnswer, ReplayAsk};
 
+#[cfg(test)]
+use crate::replay_download::SessionSource;
 use crate::replay_download::{
     self, DEFAULT_CONTEXT_SESSIONS, DEFAULT_JOIN_DAY_BEFORE, DownloadError, DownloadJob,
-    DownloadRequest, ManifestSource, SessionSource,
+    DownloadRequest, Lookup,
 };
 
 /// Context choices offered. A week is the default; the ends are there because
@@ -169,21 +170,31 @@ pub struct GetDataPanel {
     /// Set while folding a `Done` event and acted on by the drain: starting a
     /// job mid-drain would have it thrown out as the finished one's remains.
     pub chain_day: Option<String>,
-    /// Who serves downloads for this panel.
-    ///
-    /// Held rather than built per request, so the panel can answer *whose*
-    /// instruments it is able to fetch — the interface has to know that before
-    /// it offers a contract to click, not after the download refuses.
-    pub source: Box<dyn SessionSource>,
+    /// Whose market `symbol` is.
+    pub provider: String,
+    /// Finds who downloads `provider`'s days, as each request starts.
+    pub lookup: Lookup,
+    /// Whose market the request being served is.
+    asked_of: String,
+    /// The download size the source gave for a day.
+    sizes: BTreeMap<String, u64>,
+    /// Bytes downloaded, and of how many, as the source last said.
+    coming: Option<(u64, Option<u64>)>,
     /// The day Play asked for, while that is still what the user wants.
     play: Option<String>,
 }
 
+impl Default for GetDataPanel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl GetDataPanel {
-    /// An empty panel, opening on the current month. `shelf` is the folder the
-    /// bridge keeps its files on.
+    /// An empty panel, opening on the current month. It downloads nothing until
+    /// [`Self::lookup`] is set.
     #[must_use]
-    pub fn new(shelf: Option<&Path>) -> Self {
+    pub fn new() -> Self {
         Self {
             symbol: String::new(),
             month: PLACEHOLDER_MONTH,
@@ -204,26 +215,50 @@ impl GetDataPanel {
             day_before_change: None,
             pending_tape: None,
             chain_day: None,
-            source: Box::new(ManifestSource::new(provider_manifest(METATRADER), shelf)),
+            provider: String::new(),
+            lookup: Box::new(|_| Err(DownloadError::NoCommand)),
+            asked_of: String::new(),
+            sizes: BTreeMap::new(),
+            coming: None,
             play: None,
         }
     }
 
-    /// The provider whose instruments this panel can actually fetch.
+    /// How far the running download is: megabytes while it downloads.
     #[must_use]
-    pub fn provider(&self) -> &'static str {
-        self.source.provider()
+    pub fn progress_line(&self, ticks: u64) -> String {
+        match self.coming {
+            Some((bytes, Some(total))) => {
+                format!("{} of {}", size_label(bytes), size_label(total))
+            }
+            Some((bytes, None)) => size_label(bytes),
+            None => format!("{} prints", prints(ticks)),
+        }
     }
 
-    /// `symbol` becomes the market: nothing runs, and the calendar opens on
-    /// the latest day `library` holds of it.
+    /// Whether the source has said how many bytes are coming down.
+    #[must_use]
+    pub fn bytes_known(&self) -> bool {
+        self.coming.is_some()
+    }
+
+    /// `provider`'s `symbol` becomes the market: nothing runs, and the calendar
+    /// opens on the latest day `library` holds of it.
     ///
     /// A look-up under way is cancelled; a download keeps running, and saying
     /// how it goes, for its own market.
-    pub fn choose(&mut self, symbol: &str, library: Option<&Library>) {
+    pub fn choose(&mut self, provider: &str, symbol: &str, library: Option<&Library>) {
         if matches!(self.phase, Phase::Probing) {
             self.cancel();
             self.job = None;
+        }
+        // What one provider answered says nothing of another's.
+        if self.provider != provider {
+            self.provider = provider.to_string();
+            self.available = None;
+            self.sizes.clear();
+            self.ask = None;
+            self.answer = None;
         }
         self.symbol = symbol.to_string();
         self.days.selection.clear();
@@ -334,7 +369,8 @@ impl GetDataPanel {
         let cancelled = job.is_cancelled();
         let mut ended = false;
         let mut absorbed = Vec::new();
-        loop {
+        // Bounded: a source that never stops talking must not hold a frame.
+        while absorbed.len() < 1_024 {
             match job.events.try_recv() {
                 Ok(event) => absorbed.push(event),
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -359,7 +395,7 @@ impl GetDataPanel {
         // The worker is gone and never said why. Say so rather than leaving a
         // spinner turning forever.
         if disconnected && matches!(self.phase, Phase::Probing | Phase::Running { .. }) {
-            let fix = format!("Check {} is open, then try again.", self.source.label());
+            let fix = format!("Check {}, then try again.", self.source_name());
             let (headline, fix) = if cancelled {
                 ("Cancelled.", None)
             } else {
@@ -414,6 +450,12 @@ impl GetDataPanel {
     /// in is reachable from a test with no process, no MetaTrader and no
     /// network — which is the only way the failure paths get exercised at all.
     pub fn absorb(&mut self, event: ReplayAnswer) -> Option<GetDataAction> {
+        if let ReplayAnswer::Progress {
+            bytes, total_bytes, ..
+        } = &event
+        {
+            self.coming = bytes.map(|bytes| (bytes, *total_bytes));
+        }
         if matches!(self.day_before_stage, Some(DayBeforeStage::Running { .. })) {
             return self.absorb_day_before(event);
         }
@@ -425,12 +467,19 @@ impl GetDataPanel {
                 if let Some((year, month, _)) = days.last().and_then(|d| parse_day(&d.day)) {
                     self.month = CivilDate::from_ymd(year, i64::from(month), 1);
                 }
+                // A source may answer `solusdt` as `SOLUSDT`: its spelling.
+                if symbol.eq_ignore_ascii_case(self.symbol.trim()) {
+                    self.symbol.clone_from(&symbol);
+                }
                 self.available_for = symbol;
+                self.sizes = (days.iter())
+                    .filter_map(|one| Some((one.day.clone(), one.bytes?)))
+                    .collect();
                 self.available = Some(days.into_iter().map(|one| one.day).collect());
                 self.phase = Phase::Idle;
                 None
             }
-            ReplayAnswer::Progress { trades: ticks } => {
+            ReplayAnswer::Progress { trades: ticks, .. } => {
                 self.phase = Phase::Running { ticks };
                 None
             }
@@ -487,7 +536,7 @@ impl GetDataPanel {
         };
         let (day, ticks) = (day.clone(), *ticks);
         match event {
-            ReplayAnswer::Progress { trades: ticks } => {
+            ReplayAnswer::Progress { trades: ticks, .. } => {
                 self.day_before_stage = Some(DayBeforeStage::Running { day, ticks });
                 None
             }
@@ -529,7 +578,7 @@ impl GetDataPanel {
     pub fn absorb_batch(&mut self, event: ReplayAnswer) -> Option<GetDataAction> {
         self.days.running()?;
         match event {
-            ReplayAnswer::Progress { trades } => {
+            ReplayAnswer::Progress { trades, .. } => {
                 self.days.progress(trades);
             }
             ReplayAnswer::Done { .. } => {
@@ -608,13 +657,14 @@ impl GetDataPanel {
             context_sessions: 0,
             ..asked
         };
-        match replay_download::run(self.source.as_ref(), &request) {
+        self.coming = None;
+        match self.run(&request) {
             Ok(job) => {
                 tracing::info!(
                     target: "quantick::app",
                     schema_version = 1_u8,
                     event_code = "REPLAY_DAY_BEFORE_STARTED",
-                    source = self.source.label().as_str(),
+                    source = self.source_name().as_str(),
                     symbol = request.symbol.as_str(),
                     day,
                     "fetching the day before the chosen session"
@@ -679,6 +729,7 @@ impl GetDataPanel {
             self.day_before_stage = None;
             let request = self.request(None, self.context_sessions, PathBuf::from(out_dir));
             self.days.begin(request.template());
+            self.asked_of.clone_from(&self.provider);
             self.in_flight = Some(request);
             self.next_batch_day();
             return;
@@ -699,6 +750,7 @@ impl GetDataPanel {
         self.chain_day = None;
         self.days.forget_batch();
         self.in_flight = Some(request.clone());
+        self.asked_of.clone_from(&self.provider);
         self.phase = match self.launch(&request) {
             Ok(()) => phase,
             Err(e) => Phase::Failed {
@@ -708,14 +760,25 @@ impl GetDataPanel {
         };
     }
 
+    /// Start `request` on whoever downloads the provider's days right now.
+    fn run(&self, request: &DownloadRequest) -> Result<DownloadJob, DownloadError> {
+        replay_download::run((self.lookup)(&self.asked_of)?.as_ref(), request)
+    }
+
+    /// The name of whoever the request being served asks.
+    fn source_name(&self) -> String {
+        crate::plugin::replay_provider(&self.asked_of).1
+    }
+
     /// Launch `request` and keep its job, logging every download the same way.
     pub fn launch(&mut self, request: &DownloadRequest) -> Result<(), DownloadError> {
-        let job = replay_download::run(self.source.as_ref(), request)?;
+        self.coming = None;
+        let job = self.run(request)?;
         tracing::info!(
             target: "quantick::app",
             schema_version = 1_u8,
             event_code = "REPLAY_DOWNLOAD_STARTED",
-            source = self.source.label().as_str(),
+            source = self.source_name().as_str(),
             symbol = request.symbol.as_str(),
             day = if request.is_probe() {
                 "(probe)"
@@ -742,8 +805,9 @@ impl GetDataPanel {
         // A running download keeps the day before it was asked with, whatever
         // market the calendar shows meanwhile.
         let shown = (self.symbol.trim(), self.days.selection.only());
-        let moved = (self.in_flight.as_ref())
-            .is_some_and(|asked| (asked.symbol.as_str(), asked.day.as_deref()) != shown);
+        let moved = (self.in_flight.as_ref()).is_some_and(|asked| {
+            (asked.symbol.as_str(), asked.day.as_deref()) != shown || self.asked_of != self.provider
+        });
         if !(moved && self.is_busy()) {
             self.day_before_target = self.resolve_day_before();
         }
@@ -788,7 +852,7 @@ impl GetDataPanel {
         } else if self.days.selection.is_empty() {
             Some("Pick days from the calendar")
         } else if self.is_busy() {
-            Some("Waiting for the terminal")
+            Some("Waiting for the source")
         } else {
             None
         }
@@ -808,10 +872,18 @@ impl GetDataPanel {
         let day = self.days.selection.only()?;
         // Resolved here: a running download holds its own target.
         let before = self.resolve_day_before();
-        let (days, tapes) = match before.as_ref().and_then(DayBeforeTarget::to_fetch) {
+        let earlier = before.as_ref().and_then(DayBeforeTarget::to_fetch);
+        let (days, tapes) = match &earlier {
             Some(earlier) => (format!("{day} + {earlier}"), 2),
             None => (day.to_owned(), 1),
         };
+        let mut asked = std::iter::once(day).chain(earlier.as_deref());
+        let known: Option<u64> = asked.try_fold(0, |sum: u64, day| {
+            Some(sum.saturating_add(*self.sizes.get(day)?))
+        });
+        if let Some(bytes) = known {
+            return Some(format!("{days} · {} to download", size_label(bytes)));
+        }
         Some(format!("{days} · about {}", size_label(tape_bytes(tapes))))
     }
 

@@ -30,10 +30,10 @@ pub struct State {
     pub day_before: bool,
     pub day_before_stored: Option<bool>,
     pub stored: Option<String>,
-    pub offered_symbols: Vec<String>,
-    market_current: Option<String>,
-    market_catalogue: Vec<String>,
-    market_unserved: Vec<String>,
+    /// `(provider, symbol)`; no provider on a symbol only the folder holds.
+    pub offered_markets: Vec<(String, String)>,
+    market_current: Option<(String, String)>,
+    market_catalogue: Vec<(String, String)>,
     scan_selection: ScanSelection,
     /// The tab on screen.
     stand: Stand,
@@ -84,10 +84,9 @@ impl Default for State {
             day_before: true,
             day_before_stored: None,
             stored: None,
-            offered_symbols: Vec::new(),
+            offered_markets: Vec::new(),
             market_current: None,
             market_catalogue: Vec::new(),
-            market_unserved: Vec::new(),
             scan_selection: ScanSelection::First,
             stand: Stand::default(),
             wanted: None,
@@ -101,42 +100,38 @@ impl State {
         self.library.as_ref()?.sessions.get(self.selected?)
     }
 
+    /// The active chart's market, as `(provider, symbol)`.
+    #[must_use]
+    pub fn chart_market(&self) -> Option<(&str, &str)> {
+        let current = self.market_current.as_ref();
+        current.map(|(provider, symbol)| (provider.as_str(), symbol.as_str()))
+    }
+
     /// Compare the borrowed inputs before allocating or rebuilding offerings.
-    /// The active chart's instrument.
-    #[must_use]
-    pub fn chart_symbol(&self) -> Option<&str> {
-        self.market_current.as_deref()
-    }
-
-    /// Whether `symbol` belongs only to feeds that no source downloads.
-    #[must_use]
-    pub fn unserved(&self, symbol: &str) -> bool {
-        self.market_unserved.iter().any(|one| one == symbol)
-    }
-
     pub fn observe_market(
         &mut self,
-        current: Option<&str>,
-        catalogue: &[&str],
-        unserved: &[&str],
+        current: Option<(&str, &str)>,
+        catalogue: &[(&str, &str)],
     ) -> bool {
-        if !(self.market_unserved.iter().map(String::as_str)).eq(unserved.iter().copied()) {
-            self.market_unserved = unserved.iter().map(|one| (*one).to_owned()).collect();
-        }
-        if self.market_current.as_deref() == current
-            && self
-                .market_catalogue
-                .iter()
-                .map(String::as_str)
-                .eq(catalogue.iter().copied())
-        {
+        // A replayed symbol stays on the feed it was opened from, which may not
+        // list it: the one provider that does is its market, and of several none.
+        let current = current.and_then(|chart| {
+            let mut listers = catalogue.iter().filter(|listed| listed.1 == chart.1);
+            match (listers.next(), listers.next()) {
+                _ if catalogue.contains(&chart) => Some(chart),
+                (None, _) => Some(chart),
+                (Some(only), None) => Some(*only),
+                _ => None,
+            }
+        });
+        let held = self.market_catalogue.iter();
+        let held = held.map(|(provider, symbol)| (provider.as_str(), symbol.as_str()));
+        if self.chart_market() == current && held.eq(catalogue.iter().copied()) {
             return false;
         }
-        self.market_current = current.map(str::to_owned);
-        self.market_catalogue = catalogue
-            .iter()
-            .map(|symbol| (*symbol).to_owned())
-            .collect();
+        let own = |(provider, symbol): (&str, &str)| (provider.to_owned(), symbol.to_owned());
+        self.market_current = current.map(own);
+        self.market_catalogue = catalogue.iter().copied().map(own).collect();
         self.rebuild_offerings();
         true
     }
@@ -185,22 +180,19 @@ impl State {
     }
 
     fn rebuild_offerings(&mut self) {
-        self.offered_symbols.clear();
-        let mut push = |symbol: &str| {
+        let offered = &mut self.offered_markets;
+        offered.clear();
+        let listed = self.market_current.iter().chain(&self.market_catalogue);
+        let saved = self.library.iter().flat_map(|library| &library.sessions);
+        let listed = listed.map(|(provider, symbol)| (provider.as_str(), symbol.as_str()));
+        for (provider, symbol) in listed.chain(saved.map(|entry| ("", entry.symbol.as_str()))) {
             let symbol = symbol.trim();
-            if !symbol.is_empty() && !self.offered_symbols.iter().any(|held| held == symbol) {
-                self.offered_symbols.push(symbol.to_owned());
-            }
-        };
-        if let Some(current) = self.market_current.as_deref() {
-            push(current);
-        }
-        for symbol in &self.market_catalogue {
-            push(symbol);
-        }
-        if let Some(library) = &self.library {
-            for entry in &library.sessions {
-                push(&entry.symbol);
+            // A saved symbol some provider lists has its chip already.
+            let held = offered
+                .iter()
+                .any(|(whose, held)| held == symbol && (provider.is_empty() || whose == provider));
+            if !symbol.is_empty() && !held {
+                offered.push((provider.to_owned(), symbol.to_owned()));
             }
         }
     }
@@ -310,7 +302,7 @@ pub enum Intent {
         play: bool,
     },
     LoadSelected,
-    /// Ask the download source which days `symbol` has.
+    /// Ask the chart's provider which days `symbol` has.
     LookUp(String),
     /// Play this recording now.
     Play(PathBuf),
@@ -334,10 +326,21 @@ pub enum Intent {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum LocalEffect {
-    Scan { folder: String },
-    PickFolder { folder: String },
-    Load { path: PathBuf, day_before: bool },
-    LookUp { folder: String, symbol: String },
+    Scan {
+        folder: String,
+    },
+    PickFolder {
+        folder: String,
+    },
+    Load {
+        path: PathBuf,
+        day_before: bool,
+    },
+    LookUp {
+        folder: String,
+        provider: String,
+        symbol: String,
+    },
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -438,8 +441,10 @@ impl crate::Model for Model {
             Intent::LoadSelected => return state.load_selected(),
             Intent::LookUp(symbol) => {
                 state.browser_open = true;
+                let provider = state.chart_market().map(|(provider, _)| provider);
                 return Effects::local(LocalEffect::LookUp {
                     folder: state.folder.clone(),
+                    provider: provider.unwrap_or_default().to_owned(),
                     symbol,
                 });
             }

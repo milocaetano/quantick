@@ -1,4 +1,6 @@
 use super::*;
+use quantick_sources::config::{METATRADER, provider_manifest};
+use quantick_sources::plugin::PluginReplay;
 
 fn request() -> DownloadRequest {
     DownloadRequest {
@@ -69,7 +71,6 @@ fn the_built_in_command_runs_its_script_with_the_user_s_data_folder() {
         dir.and_then(|(_, value)| value),
         Some("/docs/Quantick".as_ref())
     );
-    assert_eq!(source.provider(), "metatrader");
 }
 
 #[test]
@@ -133,10 +134,6 @@ impl SessionSource for Silent {
         "silent".to_string()
     }
 
-    fn provider(&self) -> &'static str {
-        "silent"
-    }
-
     fn commands(&self, _: &DownloadRequest) -> Result<Vec<Command>, DownloadError> {
         let (program, args): (_, &[&str]) = if cfg!(windows) {
             ("ping", &["-n", "60", "127.0.0.1"])
@@ -159,4 +156,143 @@ fn cancel_ends_a_command_that_says_nothing() {
         job.events.recv_timeout(Duration::from_secs(10)),
         Err(RecvTimeoutError::Disconnected)
     );
+}
+
+/// What [`stand_in_process`] is to do; unset, it is a test that does nothing.
+const ROLE: &str = "QUANTICK_TEST_STAND_IN";
+
+/// A provider's command that behaves badly: this test binary, run as it.
+#[test]
+fn stand_in_process() {
+    let Ok(role) = std::env::var(ROLE) else {
+        return;
+    };
+    if role != "silent" {
+        eprintln!("\n{{\"replay\":\"days\",\"symbol\":\"X\",\"days\":[]}}");
+    }
+    let mark = role.strip_prefix("cleans ");
+    let nap = if mark.is_some() { 1 } else { 60 };
+    std::thread::sleep(Duration::from_secs(nap));
+    if let Some(mark) = mark {
+        std::fs::write(mark, "").expect("the stand-in cleans up");
+    }
+}
+
+fn stand_in(role: &str) -> Command {
+    let mut command = Command::new(std::env::current_exe().expect("the test binary"));
+    command.args(["stand_in_process", "--nocapture"]);
+    command.env(ROLE, role);
+    command
+}
+
+/// Closing stderr is not leaving: the wait for the exit still hears Cancel.
+#[test]
+fn the_wait_for_an_exit_hears_cancel() {
+    let mut command = stand_in("silent");
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = command.spawn().expect("launches");
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let job = Arc::clone(&cancelled);
+    let asked = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        job.store(true, Ordering::Relaxed);
+        job
+    });
+    let started = Instant::now();
+    leave(&mut child, &cancelled, None).expect("the command is waited on");
+    assert!(started.elapsed() < Duration::from_secs(30));
+    asked.join().expect("the job outlives the wait");
+}
+
+/// A command gets a grace to leave once it has answered, or once its job is
+/// dropped, and no more.
+#[test]
+fn a_command_nothing_more_is_awaited_of_is_stopped_after_a_grace() {
+    let scratch = crate::scratch::ScratchDir::new("replay_grace");
+    let mark = scratch.path().join("cleaned");
+    let cleans = format!("cleans {}", mark.display());
+    for (case, role, dropped) in [
+        ("answered, then hangs", "hangs", false),
+        ("answered, then cleans up", cleans.as_str(), false),
+        ("its job dropped while it says nothing", "silent", true),
+    ] {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let job = (!dropped).then(|| Arc::clone(&cancelled));
+        let started = Instant::now();
+        pump(vec![stand_in(role)], case, scratch.path(), &tx, &cancelled);
+        assert!(started.elapsed() < Duration::from_secs(30), "{case}");
+        drop((tx, job));
+        let failed = rx
+            .iter()
+            .any(|one| matches!(one, ReplayAnswer::Failed { .. }));
+        assert!(dropped || !failed, "{case}: stopping it is not a failure");
+    }
+    assert!(mark.is_file(), "a healthy command finished its cleanup");
+}
+
+/// An installed plugin's command is started only as its live program is.
+#[test]
+fn a_plugin_s_command_starts_only_from_its_own_folder_as_declared() {
+    let scratch = crate::scratch::ScratchDir::new("replay_plugin_command");
+    let folder = scratch.path().join("plugins").join("replay-rules");
+    std::fs::create_dir_all(&folder).expect("folder");
+    let tool = if cfg!(windows) { "tool.exe" } else { "tool" };
+    std::fs::write(folder.join(tool), "x").expect("program");
+    std::fs::write(scratch.path().join("plugins").join(tool), "x").expect("neighbour");
+    let manifest = |program: String| {
+        let mut manifest = provider_manifest(METATRADER).clone();
+        manifest.id = "replay-rules".to_owned();
+        manifest.replay = Some(PluginReplay {
+            command: vec![program, "replay".to_owned()],
+        });
+        manifest
+    };
+    let start = |program: String, hash: Option<&str>| {
+        let hash = hash.map(str::to_owned);
+        ManifestSource::installed(manifest(program), folder.clone(), hash).commands(&request())
+    };
+
+    let commands = start("tool".to_owned(), None).expect("its own program");
+    let args: Vec<_> = commands[0].get_args().collect();
+    assert_eq!(args[..3], ["replay", "--symbol", "WINQ26"]);
+    assert_eq!(commands[0].get_current_dir(), Some(folder.as_path()));
+    assert!(
+        commands[0]
+            .get_envs()
+            .any(|(key, value)| { key == "QUANTICK_PLUGIN_DATA_DIR" && value.is_some() })
+    );
+
+    let wrong = "0".repeat(64);
+    for (case, program, hash) in [
+        ("a program beside the folder", format!("../{tool}"), None),
+        ("a program left to PATH", "python".to_owned(), None),
+        ("another hash", "tool".to_owned(), Some(wrong.as_str())),
+    ] {
+        let refused = start(program, hash);
+        assert!(matches!(refused, Err(DownloadError::Refused(_))), "{case}");
+    }
+}
+
+#[test]
+fn a_day_outside_the_replay_folder_is_a_failed_download() {
+    let scratch = crate::scratch::ScratchDir::new("replay_tape_outside");
+    let out = scratch.path().join("replay");
+    std::fs::create_dir_all(&out).expect("folder");
+    std::fs::write(out.join("day.csv"), "x").expect("inside");
+    std::fs::write(scratch.path().join("other.csv"), "x").expect("outside");
+    for (case, tape, kept) in [
+        ("inside", out.join("day.csv"), true),
+        ("beside the folder", out.join("..").join("other.csv"), false),
+        ("never written", out.join("none.csv"), false),
+        ("the folder itself", out.clone(), false),
+    ] {
+        let done = ReplayAnswer::Done { tape };
+        let told = trusted(done.clone(), "a source", &out);
+        assert_eq!(told == done, kept, "{case}");
+        assert!(
+            kept || matches!(told, ReplayAnswer::Failed { .. }),
+            "{case}"
+        );
+    }
 }
