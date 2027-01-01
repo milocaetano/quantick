@@ -321,6 +321,8 @@ pub struct ArmedStrategy {
     /// state machine deliberately left out. The alarm's closed-bar reading;
     /// the order path never consults it.
     last_close_opportunity: Option<Opportunity>,
+    /// Whether the retest limit last rested carries a target to cancel at.
+    resting_target: bool,
     /// Paused from the strategy desk: the trigger keeps warming and a live
     /// operation still completes, but no closed bar presents an opportunity
     /// and no signal becomes an order until it is resumed.
@@ -351,6 +353,7 @@ impl ArmedStrategy {
             note: None,
             last_hold: None,
             last_close_opportunity: None,
+            resting_target: false,
             paused: false,
             desk_id: None,
         }

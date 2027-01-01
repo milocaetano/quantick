@@ -1,6 +1,7 @@
 //! Firing: judging a closed bar through every gate and turning a signal into an order.
 
 use quantick_engine::{Bar, Side};
+use quantick_indicators::javascript::Entry;
 use quantick_trading::{Bracket, Command};
 use rust_decimal::Decimal;
 
@@ -100,13 +101,17 @@ impl ArmedStrategy {
         // badge still names what held a silent alarm. It is not disarmed
         // and not spent: it keeps watching, which is the whole reason a
         // trader arms one.
-        if self.params.execution == Execution::AlarmOnly {
+        if self.params.execution == Execution::AlarmOnly || signal.entry == Entry::RingOnly {
             // Something *was* judged and it qualified, so the standing
             // refusal is spent: a badge reading "last held: opposite side"
             // over a bar that just rang the alarm is the misinformation
             // `last_hold` exists to end.
             self.last_hold = None;
-            self.note = Some(Note::Aside("alarm only — no order placed"));
+            self.note = Some(Note::Aside(if signal.entry == Entry::RingOnly {
+                "alert only — no order placed"
+            } else {
+                "alarm only — no order placed"
+            }));
             return Vec::new();
         }
         if !account_flat {
@@ -159,6 +164,7 @@ impl ArmedStrategy {
             return Vec::new();
         }
         self.clear_notes();
+        self.resting_target = bracket.take_profit().is_some();
         self.state = ArmedState::Fired {
             order_id: None,
             retest: true,
@@ -186,19 +192,31 @@ impl ArmedStrategy {
     /// reason not to fire, never a reason to fire unprotected — and one
     /// definition of that refusal serves both the market entry and the
     /// retest limit. Fixed distances price off `entry`, where the order
-    /// enters; the multiples off the signal's reference.
+    /// enters, and win over what the signal states; that and the multiples
+    /// price off the signal's reference.
     fn project(&mut self, signal: &Signal, entry: Decimal) -> Option<Bracket> {
         let side = self.params.side;
         let bracket = match self.params.bracket {
             // A distance is a multiple of a unit projection.
             Some(legs) => project_bracket(side, entry, Decimal::ONE, legs.gain, legs.stop),
-            None => project_bracket(
-                side,
-                signal.reference,
-                signal.projection,
-                self.params.tp_mult,
-                self.params.sl_mult,
-            ),
+            None => match signal.entry {
+                Entry::Unstated => project_bracket(
+                    side,
+                    signal.reference,
+                    signal.projection,
+                    self.params.tp_mult,
+                    self.params.sl_mult,
+                ),
+                Entry::Stated { stop, gain } => {
+                    project_bracket(side, signal.reference, Decimal::ONE, gain, stop)
+                }
+                Entry::Invalid => {
+                    self.hold("the entry's stop or gain is not a distance");
+                    return None;
+                }
+                // Held above: a ring-only signal never reaches the bracket.
+                Entry::RingOnly => return None,
+            },
         };
         if bracket.is_none() {
             self.hold("the projection is not priceable");

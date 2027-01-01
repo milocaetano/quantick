@@ -18,6 +18,7 @@ let __values = {};
 let __plots = [];
 let __row = [];
 let __alerts = [];
+let __entries = false;
 let __paint = null;
 let __preview = false;
 // The recursive ta.* values carried from bar to bar, one slot per call in
@@ -407,6 +408,8 @@ function strategy(title, options) {
   __declare("strategy", title, options);
 }
 
+strategy.entry = __entry;
+
 // A lock reads nothing but its question. What a script over bars reads is
 // taken away, so touching it stops the lock instead of reading as empty or flat.
 function __onlyTheQuestion() {
@@ -619,7 +622,41 @@ function alert(message, options) {
   const { side } = __options("alert()", options, ["side"]);
   if (side !== "buy" && side !== "sell") __fail('alert(message, { side }): side must be "buy" or "sell"');
   __first("alert()");
-  if (!__declaring) __alerts.push([message, side]);
+  if (__declaring) return;
+  // In a script that never names `strategy.entry`, a strategy's alert is its entry.
+  if (__declared.kind === "strategy" && !__entries) __alerts.push([message, side]);
+  else __alerts.push([message, side, false]);
+}
+
+// Whether the body's code names `strategy.entry`, comments and strings aside.
+const __NOT_CODE = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`/g;
+const __namesEntry = (body) => /\bstrategy\s*\.\s*entry\b/.test(String(body).replace(__NOT_CODE, " "));
+
+function __entry(side, options = {}) {
+  __barsOnly("strategy.entry()");
+  __first("strategy.entry()");
+  if (__declared.kind !== "strategy") __fail("strategy.entry belongs to strategy(): an indicator() only rings");
+  // A call the host could not see left the script's alerts entering too.
+  if (!__entries) __fail("write the call as strategy.entry(side, options)");
+  if (side !== "buy" && side !== "sell") __fail('strategy.entry(side, options): side must be "buy" or "sell"');
+  const { message = "" } = __options("strategy.entry()", options, ["message", "stop", "gain"]);
+  if (typeof message !== "string") __fail("strategy.entry(): the message must be a string");
+  if (__declaring) return;
+  // A key that is there asks for a leg, also when it holds `undefined`.
+  if (!("stop" in options) && !("gain" in options)) __alerts.push([message, side]);
+  else __alerts.push([message, side, __distances(options)]);
+}
+
+// An entry's `[stop, gain]` as text to 8 places, "0" for the one it leaves out;
+// `null`, which places no order, when one is not a number above zero.
+function __distances(options) {
+  const text = (name) => {
+    if (!(name in options)) return "0";
+    const value = options[name];
+    return typeof value === "number" && value >= 1e-8 && value <= 1e12 ? value.toFixed(8) : null;
+  };
+  const both = [text("stop"), text("gain")];
+  return both.includes(null) ? null : both;
 }
 
 // Refuses a lock's list that holds decimal text, which compares letter by letter: "99" is
@@ -790,11 +827,13 @@ function __quantickDeclare(input) {
   __declaring = true;
   __slotKinds = [];
   __slotAt = 0;
+  __entries = __namesEntry(__quantickBody);
   try {
     __quantickBody();
   } finally {
     __declaring = false;
   }
+  if (__entries && __declared?.kind === "indicator") __fail("strategy.entry belongs to strategy(): an indicator() only rings");
   state = {};
   return { declared: __declared, inputs: __inputs, plots: __plots };
 }

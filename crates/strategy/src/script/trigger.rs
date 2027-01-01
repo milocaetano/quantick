@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use quantick_engine::{Bar, Side};
-use quantick_indicators::javascript::WarmingUp;
+use quantick_indicators::javascript::{Entry, WarmingUp};
 use quantick_trading::Fill;
 use rust_decimal::Decimal;
 
@@ -197,9 +197,10 @@ impl ScriptRun {
         false
     }
 
-    /// Run the script over one closed bar, answering the side of the alert
-    /// or intent that held, if any.
-    fn judge(&mut self, cx: &TriggerContext<'_>) -> Option<Side> {
+    /// Run the script over one closed bar, answering the side of the signal
+    /// that held and what it asks, if any: an entry of the hunted side first,
+    /// then an alert of it.
+    fn judge(&mut self, cx: &TriggerContext<'_>) -> Option<(Side, Entry)> {
         let poc = self.poc.take();
         self.caught_up = 0;
         if self.fault.is_some() {
@@ -212,24 +213,28 @@ impl ScriptRun {
                 return None;
             }
         };
-        let chosen = (held.iter().find(|intent| intent.side == self.hunted)).or(held.first());
+        let ours = || held.iter().filter(|intent| intent.side == self.hunted);
+        let chosen = (ours().find(|intent| intent.entry != Entry::RingOnly))
+            .or_else(|| ours().next())
+            .or(held.first());
         self.last = match chosen {
             Some(intent) => Last::Fired(intent.text.clone()),
             None => Last::Quiet,
         };
-        chosen.map(|intent| intent.side)
+        chosen.map(|intent| (intent.side, intent.entry))
     }
 }
 
 impl Trigger for ScriptTrigger {
     fn on_closed_bar(&mut self, cx: &TriggerContext<'_>) -> Option<Signal> {
-        let side = self.run.borrow_mut().judge(cx)?;
+        let (side, entry) = self.run.borrow_mut().judge(cx)?;
         // The close is what fired: the script judged the closed bar, and the
         // bar's range is the one projection an alarm-only instance has.
         Some(Signal {
             side,
             reference: cx.bar.close,
             projection: cx.bar.high - cx.bar.low,
+            entry,
         })
     }
 

@@ -40,6 +40,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use quantick_engine::Side;
+use rust_decimal::Decimal;
 use serde_json::{Map, Value, json};
 
 use crate::bar::IndicatorBar;
@@ -113,7 +114,8 @@ const PLOT_COLORS: [Rgba8; 3] = [EMA_COLOR, CVD_COLOR, AVWAP_COLOR];
 pub enum ScriptKind {
     /// `indicator()`: draws, and its alerts only ring.
     Indicator,
-    /// `strategy()`: an alert's side is an entry intent.
+    /// `strategy()`: `strategy.entry` is its entry intent, or an alert's side
+    /// in a script that never names it.
     Strategy,
 }
 
@@ -134,11 +136,27 @@ pub struct Declaration {
     pub at_limit: AtLimit,
 }
 
-/// One `alert(message, { side })`.
+/// One `alert(message, { side })` or `strategy.entry(side, options)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Alert {
     pub message: String,
     pub side: Side,
+    pub entry: Entry,
+}
+
+/// What a signal asks of an instance that places orders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Entry {
+    /// Enter, with the legs the instance says: none are stated.
+    #[default]
+    Unstated,
+    /// In price, from the close of the bar the alert was raised on; zero is
+    /// no leg.
+    Stated { stop: Decimal, gain: Decimal },
+    /// A stated distance is not a number above zero: no order may rest on it.
+    Invalid,
+    /// An alert that is no entry: it rings and places nothing.
+    RingOnly,
 }
 
 /// What the body left for one committed bar.
@@ -537,8 +555,12 @@ fn ran(output: &Value) -> Option<(Vec<Ran>, String)> {
                 .collect::<Option<_>>()?;
             let alerts = (alerts.as_array()?.iter())
                 .map(|alert| {
-                    let [message, side] = alert.as_array()?.as_slice() else {
-                        return None;
+                    let (message, side, entry) = match alert.as_array()?.as_slice() {
+                        [message, side] => (message, side, Entry::Unstated),
+                        [message, side, Value::Null] => (message, side, Entry::Invalid),
+                        [message, side, Value::Bool(false)] => (message, side, Entry::RingOnly),
+                        [message, side, stated] => (message, side, distances(stated)?),
+                        _ => return None,
                     };
                     let side = match side.as_str()? {
                         "buy" => Side::Buy,
@@ -546,7 +568,11 @@ fn ran(output: &Value) -> Option<(Vec<Ran>, String)> {
                         _ => return None,
                     };
                     let message = message.as_str()?.to_owned();
-                    Some(Alert { message, side })
+                    Some(Alert {
+                        message,
+                        side,
+                        entry,
+                    })
                 })
                 .collect::<Option<_>>()?;
             let output = BarOutput {
@@ -559,6 +585,18 @@ fn ran(output: &Value) -> Option<(Vec<Ran>, String)> {
         })
         .collect::<Option<_>>()?;
     Some((outputs, state))
+}
+
+/// `[stop, gain]` as the prelude writes them, decimal text to 8 places.
+fn distances(stated: &Value) -> Option<Entry> {
+    let [stop, gain] = stated.as_array()?.as_slice() else {
+        return None;
+    };
+    let read = |text: &Value| Some(Decimal::from_str(text.as_str()?).ok()?.normalize());
+    Some(Entry::Stated {
+        stop: read(stop)?,
+        gain: read(gain)?,
+    })
 }
 
 /// What the declaring run read, or the sentence the trader reads.

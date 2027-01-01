@@ -349,7 +349,8 @@ impl<D: Copy> ScriptInstance<D> {
 }
 
 /// The kernel's terms for `action`; an order sized by the ticket takes
-/// `ticket`, and zero — which holds — when that is unknown.
+/// `ticket`, and zero — which holds — when that is unknown. An order given
+/// neither stop nor gain leaves the bracket to what its entries state.
 fn kernel_terms(
     action: SignalAction,
     ticket: Option<Decimal>,
@@ -361,7 +362,9 @@ fn kernel_terms(
                 OrderQuantity::Fixed(quantity) => quantity,
                 OrderQuantity::Ticket => ticket.unwrap_or(Decimal::ZERO),
             };
-            (Execution::Paper, quantity, Some(order.bracket()))
+            let stated = order.stop.is_zero() && order.gain.is_zero();
+            let bracket = (!stated).then(|| order.bracket());
+            (Execution::Paper, quantity, bracket)
         }
     }
 }
