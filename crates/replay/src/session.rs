@@ -321,7 +321,6 @@ impl Session {
         })
     }
 
-    /// Instrument and day, e.g. `WINJ26 · 2026-03-16`.
     /// Every hole named by the day played and the one joined in front of it,
     /// oldest first.
     #[must_use]
@@ -331,6 +330,7 @@ impl Session {
         before.chain(own).copied().collect()
     }
 
+    /// Instrument and day, e.g. `WINJ26 · 2026-03-16`.
     #[must_use]
     pub fn label(&self) -> String {
         match self.date {
