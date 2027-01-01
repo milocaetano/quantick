@@ -679,3 +679,37 @@ fn only_a_switched_off_tape_takes_a_saved_drag_mark() {
         assert_eq!(lane.tape_dragged_shut(), takes.then_some(true), "{row}");
     }
 }
+
+/// A side dragged shut comes back at the size it had through a layer switch
+/// too, not only through its header button.
+#[test]
+fn a_layer_switch_reopens_a_dragged_side_at_the_size_it_had() {
+    type Door = fn(&mut LiveLaneStyle) -> bool;
+    let doors: [(LaneView, Door); 2] = [
+        (LaneView::CandlesOnly, |s| s.set_enabled(true)),
+        (LaneView::TapeOnly, |s| s.set_tape_only(false)),
+    ];
+    for (from, door) in doors {
+        let mut style = LiveLaneStyle {
+            width_share: 0.6,
+            ..shut(from)
+        };
+        assert!(door(&mut style), "{from:?}");
+        assert_eq!(style.view(), LaneView::Beside, "{from:?}");
+        assert_eq!(style.width_share, 0.6, "{from:?}");
+    }
+}
+
+/// A workspace's answer lands only on a Trail that is off.
+#[test]
+fn only_a_switched_off_trail_takes_a_saved_drag_mark() {
+    for (view, takes) in [
+        (LaneView::TapeOnly, true),
+        (LaneView::Beside, false),
+        (LaneView::CandlesOnly, false),
+    ] {
+        let mut style = lane(view);
+        assert_eq!(style.restore_trail_dragged_shut(true), takes, "{view:?}");
+        assert_eq!(style.trail_dragged_shut(), takes, "{view:?}");
+    }
+}

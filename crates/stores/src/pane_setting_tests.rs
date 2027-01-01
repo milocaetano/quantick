@@ -2,7 +2,7 @@
 //! in this file alone reaches the recipe, the signal, the diff and the
 //! setter, an on/off one and a choice of words alike.
 use super::*;
-use quantick_orderflow::HeatmapConfig;
+use quantick_orderflow::{HeatmapConfig, LaneView};
 use quantick_workspace::workspace_recipe::DeclaredLayout;
 use std::hash::DefaultHasher;
 
@@ -366,6 +366,28 @@ fn a_saved_layout_keeps_why_the_tape_is_off() {
     }
 }
 
+/// The mirror for the Trail: its handle is kept with the layout too.
+#[test]
+fn a_saved_layout_keeps_why_the_trail_is_off() {
+    for (saved, held) in [(true, false), (false, true)] {
+        let trail_off = |shut| {
+            let mut pane = opened(CONTEXT);
+            pane.flow.0.live_lane.set_view(LaneView::TapeOnly);
+            pane.flow.0.live_lane.restore_trail_dragged_shut(shut);
+            pane
+        };
+        let mut recipe = pair();
+        capture(&mut recipe, CONTEXT, trail_off(saved).read(), PANE_SETTINGS);
+        let mut reopened = trail_off(held);
+        apply(&recipe, CONTEXT, &mut reopened.write(), PANE_SETTINGS);
+        assert_eq!(
+            reopened.flow.0.live_lane.trail_dragged_shut(),
+            saved,
+            "saved {saved} over a pane holding {held}"
+        );
+    }
+}
+
 /// A closed price axis is kept by the recipe a workspace saves and put back on
 /// the pane that reopens it. A recipe from before the setting, like a new pane,
 /// opens it open and saves nothing about it.
@@ -417,6 +439,10 @@ fn another(setting: &PaneSetting, value: &PaneSettingValue) -> Value {
 fn every_setting_reads_its_value_and_a_change_to_it() {
     for setting in PANE_SETTINGS {
         let mut pane = opened(CONTEXT);
+        // The Trail takes its mark only while it is off.
+        if setting.id == TRAIL_DRAGGED_SHUT.id {
+            pane.flow.0.live_lane.set_view(LaneView::TapeOnly);
+        }
         let mut expected = values(pane.read(), PANE_SETTINGS);
         let ids: Vec<&str> = expected.keys().map(|id| &**id).collect();
         let mut registered: Vec<&str> = PANE_SETTINGS.iter().map(|row| row.id).collect();

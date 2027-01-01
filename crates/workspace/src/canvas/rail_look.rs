@@ -12,8 +12,8 @@ use super::presets::PaneKind;
 use super::state::CanvasState;
 use super::tree::{CanvasRect, PaneSlot, PaneTree, SplitAxis};
 
-/// The handle, thick across its line by long along it: at rest, under the
-/// pointer, and with a count of the panes behind it.
+/// The handle, thick across its line by long along it: at rest and under the
+/// pointer with no pane behind it, and with a count of more than one.
 pub const HANDLE_PX: (f32, f32) = (4.0, 36.0);
 pub const HANDLE_LIT_PX: (f32, f32) = (6.0, 52.0);
 pub const HANDLE_COUNT_PX: (f32, f32) = (14.0, 36.0);
@@ -204,8 +204,8 @@ impl Rail {
 
     /// Where it stands on `canvas` among what is drawn `beside` it. On an edge
     /// its line is the canvas's outermost pixels, but over a row of layout tabs
-    /// at the bottom the tabs' own top. More than one pane folded to the right
-    /// writes a count, and stands off the prices.
+    /// at the bottom the tabs' own top. The handle of more than one pane folded
+    /// to the right stands off the prices.
     #[must_use]
     pub fn stand(&self, canvas: CanvasRect, beside: &Beside) -> RailStand {
         let (mut rail, mut line) = (self.clone(), None);

@@ -424,8 +424,10 @@ impl BubbleLook {
         if self.refused_preset_name(&name) {
             return;
         }
-        self.presets
-            .upsert(BubblePreset::capture_look(&name, config, appearance));
+        let mut look = BubblePreset::capture_look(&name, config, appearance);
+        // A drag's mark is the pane's, never a named look's.
+        look.live_lane.shut_by_drag = false;
+        self.presets.upsert(look);
         self.look_name = name.clone();
         self.note_edit();
         self.persist(format!("'{name}' saved"), writer);

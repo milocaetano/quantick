@@ -2,9 +2,9 @@
 //!
 //! The screen calls the candles side the Trail. [`LaneView`] is not a third
 //! switch: it is the lane's `enabled` and `tape_only` read together, and a side
-//! closed by dragging the divider is this same view. Beside the candles has one
-//! door, [`LiveLaneStyle::open_beside`], at the default width; only a hand opens
-//! at another ([`LiveLaneStyle::show_by_hand`]).
+//! closed by dragging the divider is this same view. Back beside the candles
+//! has one door, [`LiveLaneStyle::set_view`]: a side dragged shut returns at the
+//! size it had, any other at the default width ([`LiveLaneStyle::open_beside`]).
 
 use super::lane::{DEFAULT_LIVE_LANE_SHARE, LiveLaneStyle};
 use super::lane_fold::LaneFold;
@@ -132,8 +132,8 @@ impl LiveLaneStyle {
         }
     }
 
-    /// Move beside the candles at the default width: the one door every way back
-    /// but a hand's takes. A pane already beside stays where it is. Stands the
+    /// Move beside the candles at the default width, as every way back does but a
+    /// hand's and a dragged side's. A pane already beside stays where it is. Stands the
     /// market's hold down, or the hold would take straight back what was opened.
     pub fn open_beside(&mut self) -> bool {
         let released = self.market_held();
