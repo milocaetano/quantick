@@ -5,9 +5,17 @@
 //! becomes the source until another source replaces it. Its broker, if one is
 //! attached, stays the host's lock's. The time told to it is that of the
 //! prints: nothing passes while the recording is paused or waits for its next
-//! print, whatever its speed. A jump back starts its day again at the first
-//! print told after it; a jump ahead goes on with the same day, a pause running
-//! included. Closes the jump itself forces belong to the day left.
+//! print, whatever its speed. Its session date is the recorded day
+//! ([`RecordedDay`]) from that day's first print on, across local midnight
+//! too; a print before it, of the day joined in front, has its own local
+//! date. The hour stays the print's local one, and a cutoff ends at local
+//! midnight within the recorded day too. A jump back starts its day
+//! again at the first print told after it; a jump ahead goes on with the same
+//! day, a pause running included. Closes the jump itself forces belong to the
+//! day left.
+//! A hand lock or kill switch pressed while the chart still stands on the day
+//! joined in front belongs to that day: it ends when the recorded day's first
+//! print plays.
 
 use quantick_engine::civil::{CivilDate, TzOffset};
 use quantick_sim::history::SessionSource;
@@ -16,6 +24,10 @@ use super::PaperAccount;
 use crate::route::Route;
 use crate::trading_lock::{ClockTime, LockHandle, LockSeat};
 
+/// The day a recording is of: when its first print of that day was made, and
+/// the date it is named for. One with no name takes that print's local date.
+pub type RecordedDay = (i64, Option<CivilDate>);
+
 /// The recording's lock, while one plays.
 #[derive(Default)]
 pub(super) struct ReplayLock {
@@ -23,6 +35,7 @@ pub(super) struct ReplayLock {
     /// The day before a jump, until the next print says which way it went.
     left: Option<LockSeat>,
     zone: TzOffset,
+    day: Option<RecordedDay>,
 }
 
 impl PaperAccount {
@@ -30,6 +43,11 @@ impl PaperAccount {
     /// and local time as it does the live day's.
     pub fn set_lock_zone(&mut self, zone: TzOffset) {
         self.replay_lock.zone = zone;
+    }
+
+    /// The day the recording playing here is of; `None` while none plays.
+    pub fn set_recorded_day(&mut self, day: Option<RecordedDay>) {
+        self.replay_lock.day = day;
     }
 
     /// The host's lock, whose day is the live one, also while this chart
@@ -109,11 +127,19 @@ impl PaperAccount {
             return;
         };
         let zone = self.replay_lock.zone;
-        let (date, time) = (
-            CivilDate::from_ms(now_ms, zone),
-            ClockTime::from_ms(now_ms, zone),
-        );
-        seat.handle().tell(now_ms, date, time);
+        let local = CivilDate::from_ms(now_ms, zone);
+        let date = match self.replay_lock.day {
+            Some((from_ms, named)) if now_ms >= from_ms => {
+                let told = seat.handle().told_ms();
+                if told.is_ok_and(|told| CivilDate::from_ms(told, zone) < local) {
+                    seat.handle().lift_cutoffs();
+                }
+                named.unwrap_or_else(|| CivilDate::from_ms(from_ms, zone))
+            }
+            _ => local,
+        };
+        seat.handle()
+            .tell(now_ms, date, ClockTime::from_ms(now_ms, zone));
     }
 }
 

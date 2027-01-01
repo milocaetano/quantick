@@ -20,6 +20,7 @@ pub mod outbound;
 mod quiet;
 pub mod reconnect;
 pub mod reference;
+pub mod replay;
 pub mod stream;
 pub mod symbols;
 pub mod tape;
