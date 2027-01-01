@@ -2,15 +2,17 @@
 //! per symbol and one queue of candle requests, over one plugin session.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use quantick_plugin_protocol::{
     HostToPluginMsg, PLUGIN_PROTOCOL_VERSION_V1, PluginBookCoverage, PluginDataMode,
-    PluginNoticeLevel, PluginToHostMsg,
+    PluginNoticeLevel, PluginSymbolInfoWire, PluginToHostMsg,
 };
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::TcpStream;
 use tokio::net::tcp::OwnedWriteHalf;
+use tokio::sync::OnceCell;
 use tokio::sync::mpsc::{self, Receiver, Sender};
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
@@ -23,7 +25,8 @@ use crate::depth::{BookSignal, run_depth_with_reconnect};
 use crate::history::{self, CandleRequest};
 use crate::stream::{TradeSignal, run_trades_with_reconnect};
 use crate::wire::{MappedBatch, TradeMapper};
-use crate::{CAPABILITIES, PLUGIN_ID, PLUGIN_VERSION};
+use crate::{CAPABILITIES, PLUGIN_ID, PLUGIN_VERSION, symbols};
+use quantick_plugin_kit::list;
 
 /// How long a new tape waits for the venue's first trades before it opens
 /// empty, so the chart stops loading.
@@ -111,6 +114,10 @@ struct Bridge {
     tapes: BTreeMap<String, Tape>,
     books: BTreeMap<String, Book>,
     epochs: u64,
+    /// Where an answer that was fetched off the session loop goes.
+    frames: Sender<PluginToHostMsg>,
+    /// The venue's list, kept for the session once it was read.
+    listing: Arc<OnceCell<Vec<PluginSymbolInfoWire>>>,
 }
 
 impl Bridge {
@@ -142,7 +149,7 @@ impl Bridge {
     fn start_tape(&mut self, symbol: &str) {
         self.epochs += 1;
         let epoch = self.epochs;
-        let (url, coin) = (self.opts.venue_url.clone(), symbol.to_uppercase());
+        let (url, coin) = (self.opts.venue_url.clone(), crate::coin(symbol));
 
         let (trades, signals) = mpsc::channel(CHANNEL);
         let (stream_url, stream_coin) = (url.clone(), coin.clone());
@@ -187,7 +194,7 @@ impl Bridge {
     fn start_book(&mut self, symbol: &str) {
         self.epochs += 1;
         let epoch = self.epochs;
-        let (url, coin) = (self.opts.venue_url.clone(), symbol.to_uppercase());
+        let (url, coin) = (self.opts.venue_url.clone(), crate::coin(symbol));
         let (signals, from) = mpsc::channel(CHANNEL);
         let capture = tokio::spawn(async move {
             let backoff = Backoff::for_feed(DEPTH_RECONNECT_SEED ^ epoch);
@@ -205,6 +212,20 @@ impl Bridge {
             _tasks: [Task(capture), forwarded],
         };
         self.books.insert(symbol.to_owned(), book);
+    }
+
+    /// Answer off the session loop: the first answer reads the venue's list.
+    fn list_symbols(&self, request_id: u64, query: Option<String>) {
+        let listing = Arc::clone(&self.listing);
+        let url = self.opts.venue_url.clone();
+        let out = self.frames.clone();
+        tokio::spawn(async move {
+            let read = listing.get_or_try_init(|| symbols::listing(&url));
+            let message = list::answer(request_id, query.as_deref(), read.await);
+            if out.send(message).await.is_err() {
+                warn!("the session ended before the symbols were listed");
+            }
+        });
     }
 
     /// `false` once quantick asked the plugin to end.
@@ -251,13 +272,8 @@ impl Bridge {
                 })
                 .await?;
             }
-            HostToPluginMsg::ListSymbols { request_id, .. } => {
-                self.send(&PluginToHostMsg::SymbolsList {
-                    request_id,
-                    symbols: Vec::new(),
-                    error: None,
-                })
-                .await?;
+            HostToPluginMsg::ListSymbols { request_id, query } => {
+                self.list_symbols(request_id, query);
             }
             HostToPluginMsg::Shutdown => return Ok(false),
             _ => warn!("a message a market-data plugin does not take was ignored"),
@@ -452,7 +468,7 @@ pub async fn run(opts: Options) -> Result<(), String> {
     let _history = Task(tokio::spawn(history::serve(
         opts.venue_url.clone(),
         requests,
-        frames,
+        frames.clone(),
         wall_clock_ms,
     )));
     let mut bridge = Bridge {
@@ -463,6 +479,8 @@ pub async fn run(opts: Options) -> Result<(), String> {
         tapes: BTreeMap::new(),
         books: BTreeMap::new(),
         epochs: 0,
+        frames,
+        listing: Arc::default(),
     };
     bridge
         .send(&PluginToHostMsg::Hello {
