@@ -745,6 +745,8 @@ class SymbolState:
     book_print_msc: int | None = None
     book_print_seen_ms: float = 0.0
     last_book_stamp_ms: int = 0
+    # The terminal was reattached: ticks past the cursor are recovered, not live.
+    catching_up: bool = False
 
     def tick_flags(self) -> int:
         return COPY_TICKS_TRADE if self.tape == "trades" else COPY_TICKS_ALL
@@ -877,6 +879,9 @@ class Mt5PluginSession:
             return True
 
         if self.backend.initialize():
+            # Symbols already held mean the terminal was lost and is back.
+            for held in self.symbols.values():
+                held.catching_up = True
             self._terminal_ready = True
             self._unavailable_notified = False
             return True
@@ -1092,6 +1097,7 @@ class Mt5PluginSession:
             return
 
         state.tape_subscribed = True
+        state.catching_up = False
         state.mapper.reset()
         self._emit_symbol_capabilities(state)
         self._check_settlement(state, force=True)
@@ -1341,6 +1347,7 @@ class Mt5PluginSession:
                     )
                 return
             if not ticks:
+                state.catching_up = False
                 return
 
             deals: int | None = None
@@ -1358,7 +1365,15 @@ class Mt5PluginSession:
                 if mapped is not None:
                     mapped_batch.append(mapped)
 
-            if len(mapped_batch) == 1:
+            if state.catching_up and mapped_batch:
+                self.send(
+                    {
+                        "type": "recovered_trades",
+                        "symbol": state.symbol,
+                        "trades": mapped_batch,
+                    }
+                )
+            elif len(mapped_batch) == 1:
                 self.send(
                     {
                         "type": "trade",
@@ -1387,6 +1402,7 @@ class Mt5PluginSession:
                 )
 
             if len(ticks) < count:
+                state.catching_up = False
                 return
             if not fresh:
                 if count >= MAX_TICKS_PER_REQUEST:

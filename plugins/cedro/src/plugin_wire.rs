@@ -854,13 +854,21 @@ async fn handle_cedro_message(
                 .pending_tape_backfill
                 .remove(&symbol)
                 .unwrap_or_default();
+            let through = state.host_through_ms.get(&symbol).copied();
             let (trades, gaps) = journal_snapshot(state, &symbol, snapshot);
             if let Some(last) = trades.last() {
                 state
                     .host_through_ms
                     .insert(symbol.clone(), last.timestamp_ms);
             }
-            for frame in backfill_frames(&symbol, trades) {
+            // A host that holds the tape gets what it missed as recovered prints:
+            // a second backfill is not its opening.
+            for mut frame in backfill_frames(&symbol, trades) {
+                if through.is_some()
+                    && let PluginToHostMsg::TapeBackfill { symbol, trades, .. } = frame
+                {
+                    frame = PluginToHostMsg::RecoveredTrades { symbol, trades };
+                }
                 send_host_msg(host_write, &frame).await?;
             }
             for gap in gaps {

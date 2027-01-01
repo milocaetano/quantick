@@ -850,6 +850,23 @@ impl HubActor {
                 self.answer_venue_last(&symbol);
                 self.deliver_prints(&symbol, reading, || FeedEvent::LiveBatch(converted.clone()));
             }
+            PluginToHostMsg::RecoveredTrades { symbol, trades } => {
+                if trades.is_empty() {
+                    return;
+                }
+                // Before the symbol's first print they are its opening, which a chart
+                // kept across a reconnect screens for what it holds; a refill is not.
+                let opening = !self.newest_print_ms.contains_key(&symbol);
+                let (reading, converted) = self.convert_prints(&symbol, &trades);
+                self.tell_owed_gap(&symbol, &converted);
+                self.tape_cache.live(&symbol, &converted);
+                let event = if opening {
+                    FeedEvent::Backfilled
+                } else {
+                    FeedEvent::Refilled
+                };
+                self.deliver_prints(&symbol, reading, || event(converted.clone()));
+            }
             PluginToHostMsg::TapeBackfill { symbol, trades, .. } => {
                 // A frame still in flight when the last tab closed would open a tape holding only
                 // the day's tail, and the resubscribe's full day joins it after that tail.
@@ -1396,6 +1413,7 @@ fn tape_symbol(msg: &PluginToHostMsg) -> Option<&str> {
     match msg {
         PluginToHostMsg::Trade { symbol, .. }
         | PluginToHostMsg::TradesBatch { symbol, .. }
+        | PluginToHostMsg::RecoveredTrades { symbol, .. }
         | PluginToHostMsg::TapeBackfill { symbol, .. }
         | PluginToHostMsg::TapeGap { symbol, .. }
         | PluginToHostMsg::DealCounter { symbol, .. }

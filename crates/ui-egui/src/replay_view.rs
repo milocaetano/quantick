@@ -22,6 +22,8 @@ pub enum ReplayAction {
     Open(Box<ReplayRequest>),
     Control(quantick_replay::clock::ReplayControl),
     Close,
+    /// A named call of the day-end strip.
+    Call(quantick_control_wire::command::Invoke),
 }
 /// A small speed button, e.g. `10×`.
 pub(crate) fn speed_chip(ui: &mut egui::Ui, speed: f32, selected: bool) -> egui::Response {

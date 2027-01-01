@@ -112,6 +112,10 @@ pub struct ReplaySessionSnapshot {
     pub speed: Option<CanonicalDecimal>,
     pub rewinds: WireU64,
     pub trace: ReplayTraceSnapshot,
+    /// How the day went on one line, once its last print is out: this run's
+    /// own trades in simulator points after fees. Additive within v1.
+    #[serde(default)]
+    pub result: Option<String>,
 }
 
 /// What the capture can honestly say about the control trace beside the

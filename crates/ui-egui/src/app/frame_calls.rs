@@ -184,7 +184,7 @@ pub(super) fn settle_replay_browser(
     app: &mut QuantickApp,
     (action, asked): (Option<crate::replay_view::ReplayAction>, Effects),
 ) {
-    use crate::replay_view::ReplayAction::{Close, Control, Open};
+    use crate::replay_view::ReplayAction::{Call, Close, Control, Open};
     match action {
         Some(Open(request)) => {
             let (tab, config) = app.active_with_config();
@@ -195,6 +195,7 @@ pub(super) fn settle_replay_browser(
             let call = quantick_control_handlers::replay::by_hand(control);
             _ = app.as_window().invoke(call);
         }
+        Some(Call(call)) => hand_calls::run_all(app.as_window(), [call]),
         None => {}
     }
     if let Some(pick) = asked.folder_change {
