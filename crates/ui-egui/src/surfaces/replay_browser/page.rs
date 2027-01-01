@@ -267,7 +267,7 @@ impl BrowserPaint<'_, '_> {
             let button = egui::Button::new(label).fill(palette.replay_plate());
             play = ui
                 .add_enabled(saved.is_some() || (one && blocked.is_none()), button)
-                .on_disabled_hover_text("Pick one day")
+                .on_disabled_hover_text(blocked.unwrap_or("Pick one day"))
                 .clicked();
             let mut button = ui.add_enabled(blocked.is_none(), egui::Button::new("Download"));
             if saved.is_some() {
@@ -367,10 +367,10 @@ impl BrowserPaint<'_, '_> {
         let mut first: Option<&SessionEntry> = None;
         let mut others: Vec<(PathBuf, String)> = Vec::new();
         for entry in &library.sessions {
-            let day = |one: &SessionEntry| (one.symbol.clone(), one.date);
             if entry.date.is_none() {
                 others.push((entry.path.clone(), row(entry)));
-            } else if first.is_some_and(|first| day(first) == day(entry)) {
+            } else if first.is_some_and(|one| one.symbol == entry.symbol && one.date == entry.date)
+            {
                 let file = entry.path.file_name().unwrap_or_default();
                 let label = format!("{} · {}", row(entry), file.to_string_lossy());
                 others.push((entry.path.clone(), label));
