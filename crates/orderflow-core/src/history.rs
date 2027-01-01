@@ -318,6 +318,9 @@ pub struct LiquidityHistory<C: CaptureSettings = CaptureConfig> {
     /// [`Self::book_eviction`]: where the recorded book began, and the first
     /// instant whose book retention or a cap has kept.
     book_eviction: Option<BookEviction>,
+    /// The latest instant a run or byte cap cut the book at, which tells its
+    /// cuts from retention's.
+    memory_cut_ms: Option<i64>,
     /// The print count cap leaves every print at or after this instant: the
     /// drawn tape's live half (`protect_prints_from`).
     protected_from_ms: Option<i64>,
@@ -376,6 +379,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             runs_evicted_through_ms: None,
             truncated_through_ms: None,
             book_eviction: None,
+            memory_cut_ms: None,
             protected_from_ms: None,
             archived: ClosedRuns::default(),
             active: BTreeMap::new(),

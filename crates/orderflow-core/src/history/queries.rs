@@ -171,10 +171,8 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         let from_ms = self.coverage.front()?.start_ms;
         let limit = match self.book_eviction {
             None => HeldLimit::Start,
-            Some(cut) if self.retention_start_ms() >= Some(cut.retained_from_ms) => {
-                HeldLimit::Retention
-            }
-            Some(_) => HeldLimit::Memory,
+            Some(cut) if self.memory_cut_ms >= Some(cut.retained_from_ms) => HeldLimit::Memory,
+            Some(_) => HeldLimit::Retention,
         };
         Some(BookHeld {
             span_ms: self.latest_book_ms?.saturating_sub(from_ms),

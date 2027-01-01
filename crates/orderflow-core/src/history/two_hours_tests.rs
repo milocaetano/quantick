@@ -119,6 +119,28 @@ fn the_held_book_names_its_limit() {
     assert_eq!(history.book_held(), Some(held));
 }
 
+/// Retention cuts from the newest event: a print ahead of the book must not
+/// make that cut read as a cap's.
+#[test]
+fn a_print_ahead_of_the_book_leaves_retention_the_limit() {
+    let mut history = recorded(60);
+    let config = CaptureConfig {
+        price_grouping: Decimal::new(5, 1),
+        retention_ms: 30_000,
+        ..CaptureConfig::default()
+    };
+    history.update_config(config).unwrap();
+    history.record_aggression(&quantick_engine::Trade {
+        agg_id: 1,
+        timestamp_ms: 60_005,
+        price: Decimal::from(BusyBook::TOUCH),
+        quantity: Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    });
+    let held = history.book_held().unwrap();
+    assert_eq!((held.span_ms, held.limit), (29_995, HeldLimit::Retention));
+}
+
 /// Release measurement: the busy book and a quiet one (a tenth of the
 /// updates), synthetic. It reads only what the history had before it packed
 /// its runs, so it runs on both sides of that change.

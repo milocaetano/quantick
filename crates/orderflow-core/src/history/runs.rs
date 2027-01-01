@@ -171,7 +171,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             let Some(end_ms) = self.archived.front_end_ms() else {
                 break;
             };
-            self.truncate_before(end_ms);
+            self.truncate_for_memory(end_ms);
         }
         while self.aggressions.len() > self.capture.max_aggressions
             && self.aggressions.front().is_some_and(|trade| {
@@ -187,11 +187,17 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             let aggression_time = self.aggressions.front().map(|trade| trade.timestamp_ms);
             match (run_time, aggression_time) {
                 (Some(run), Some(trade)) if trade < run => self.pop_aggression_front(),
-                (Some(run), _) => self.truncate_before(run),
+                (Some(run), _) => self.truncate_for_memory(run),
                 (None, Some(_)) => self.pop_aggression_front(),
                 (None, None) => break,
             }
         }
+    }
+
+    /// [`Self::truncate_before`] for a cap rather than retention.
+    fn truncate_for_memory(&mut self, cutoff: i64) {
+        self.memory_cut_ms = self.memory_cut_ms.max(Some(cutoff));
+        self.truncate_before(cutoff);
     }
 
     fn truncate_before(&mut self, cutoff: i64) {

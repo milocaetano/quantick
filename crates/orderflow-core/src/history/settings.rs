@@ -119,6 +119,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         self.heat_scales.clear();
         self.coverage.clear();
         self.book_eviction = None;
+        self.memory_cut_ms = None;
         self.truncated_through_ms = None;
         self.gaps.clear();
         self.pending_gap = None;
