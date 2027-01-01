@@ -462,6 +462,7 @@ pub fn play_detached(tab: &mut TestTab, session: Session) {
     tab.link.replay = Some(ReplayView {
         session: std::sync::Arc::new(session),
         status: playback,
+        result: None,
     });
 }
 

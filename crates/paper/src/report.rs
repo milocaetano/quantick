@@ -24,6 +24,7 @@ pub mod ledger_state;
 pub mod merge;
 pub mod positions;
 pub mod readout;
+pub mod replay_day;
 pub mod scope;
 pub mod scroll_probe;
 pub mod session_edit;

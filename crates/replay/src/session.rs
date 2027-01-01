@@ -353,6 +353,16 @@ impl Session {
         before.chain(own).copied().collect()
     }
 
+    /// What the day's own file says of its holes; `None` when it was checked
+    /// and is whole.
+    #[must_use]
+    pub fn holes_note(&self) -> Option<String> {
+        match &self.header.gaps {
+            None => Some("holes not checked".to_owned()),
+            Some(gaps) => (!gaps.is_empty()).then(|| holes(gaps.len())),
+        }
+    }
+
     /// Instrument and day, e.g. `WINJ26 · 2026-03-16`.
     #[must_use]
     pub fn label(&self) -> String {

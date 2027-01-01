@@ -252,6 +252,24 @@ impl<S: TabShell> Tab<S> {
     /// its drain begins.
     pub fn tell_feed(&mut self) {
         self.link.tell(S::reading(&self.port));
+        let Some(replay) = self.link.replay.as_mut() else {
+            return;
+        };
+        // Nothing of the day is summed before its last print; a close that
+        // lands after it is read again.
+        if !replay.status.finished {
+            replay.result = None;
+            return;
+        }
+        let account = self.paper.account_mut().borrow_mut();
+        let closes = account.simulator_trades().len();
+        if replay.result.as_ref().is_none_or(|r| r.closes != closes) {
+            let day = replay.session.day_start_ms()..=replay.status.end_ms;
+            replay.result = Some(account.day_result(day));
+        }
+        if let Some(result) = &mut replay.result {
+            result.open = !account.is_flat();
+        }
     }
 
     /// Drop the transient pointer state of every pane's overlay, for a change

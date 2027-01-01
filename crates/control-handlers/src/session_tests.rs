@@ -31,6 +31,7 @@ impl SessionTab for Tab {
             speed: 2.0,
             rewinds: 1,
             day_prints: (1, 3),
+            result: None,
         })
     }
 }

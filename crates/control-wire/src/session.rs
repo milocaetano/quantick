@@ -112,6 +112,23 @@ pub struct ReplaySessionSnapshot {
     pub speed: Option<CanonicalDecimal>,
     pub rewinds: WireU64,
     pub trace: ReplayTraceSnapshot,
+    /// How the day went, once its last print is out. Additive within v1.
+    #[serde(default)]
+    pub result: Option<ReplayResultSnapshot>,
+}
+
+/// One run of a replayed day, in simulator points after fees.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ReplayResultSnapshot {
+    pub trades: WireU64,
+    pub wins: WireU64,
+    pub net_points: CanonicalDecimal,
+    pub largest_loss_points: CanonicalDecimal,
+    pub max_drawdown_points: CanonicalDecimal,
+    /// Another run of this market traded inside the day.
+    pub repeated: bool,
+    /// Holes the day's file names; absent when never checked.
+    pub holes: Option<WireU64>,
 }
 
 /// What the capture can honestly say about the control trace beside the

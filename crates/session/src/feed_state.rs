@@ -11,6 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use quantick_engine::civil::{CivilDate, ClockPrecision, TzOffset, fmt_clock};
+use quantick_paper::report::replay_day::DayResult;
 use quantick_replay::Session;
 use quantick_replay::clock::{Playback, position_at_fraction};
 use quantick_replay::format::FileHeader;
@@ -98,6 +99,8 @@ pub struct ReplayView {
     pub session: Arc<Session>,
     /// The playhead, as last told.
     pub status: Playback,
+    /// How the day went, once its last print is out.
+    pub result: Option<DayResult>,
 }
 
 impl ReplayView {
@@ -322,6 +325,7 @@ impl FeedState {
         self.replay = recording.map(|session| ReplayView {
             session,
             status: reading.playback.unwrap_or_default(),
+            result: None,
         });
         self.tell(reading);
     }
