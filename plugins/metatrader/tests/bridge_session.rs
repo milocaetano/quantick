@@ -293,7 +293,7 @@ fn block(kind: &str, ticks: Vec<String>) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn a_dropped_bridge_reconnects_and_its_history_is_not_replayed_as_live() {
+async fn a_dropped_bridge_reconnects_and_its_history_is_recovered_not_replayed_as_live() {
     let mut quantick = Quantick::start().await;
     let addr = quantick.subscribe("WIN$N", true).await;
 
@@ -328,12 +328,14 @@ async fn a_dropped_bridge_reconnects_and_its_history_is_not_replayed_as_live() {
     second.extend(block(
         "backfill",
         vec![
-            tick(1, 2_000, 110),
-            tick(2, 3_000, 115),
-            tick(3, 4_000, 120),
+            // The tick rule gives a block's first tick no side, so it is not a print.
+            tick(1, 1_001, 105),
+            tick(2, 2_000, 110),
+            tick(3, 3_000, 115),
+            tick(4, 4_000, 120),
         ],
     ));
-    second.push(tick(4, 5_000, 125));
+    second.push(tick(5, 5_000, 125));
     let mut stream = bridge(&addr, &second).await;
     let seen = quantick
         .until(|m| matches!(m, PluginToHostMsg::TradesBatch { .. }))
@@ -341,10 +343,12 @@ async fn a_dropped_bridge_reconnects_and_its_history_is_not_replayed_as_live() {
     let mut counts = BTreeMap::new();
     for message in &seen {
         match message {
-            PluginToHostMsg::TapeGap { from_ms, to_ms, .. } => {
-                assert_eq!((*from_ms, *to_ms), (2_000, 4_000));
-                *counts.entry("gap").or_insert(0) += 1;
+            PluginToHostMsg::RecoveredTrades { trades, .. } => {
+                let times: Vec<i64> = trades.iter().map(|t| t.timestamp_ms).collect();
+                assert_eq!(times, [3_000, 4_000]);
+                *counts.entry("recovered").or_insert(0) += 1;
             }
+            PluginToHostMsg::TapeGap { .. } => panic!("the block overlaps: no hole"),
             PluginToHostMsg::TradesBatch { trades, .. } => {
                 let times: Vec<i64> = trades.iter().map(|t| t.timestamp_ms).collect();
                 assert_eq!(times, [5_000]);
@@ -353,7 +357,7 @@ async fn a_dropped_bridge_reconnects_and_its_history_is_not_replayed_as_live() {
             _ => {}
         }
     }
-    assert_eq!(counts.get("gap"), Some(&1), "{seen:?}");
+    assert_eq!(counts.get("recovered"), Some(&1), "{seen:?}");
 
     // A page the chart asks for reaches the bridge and comes back.
     quantick

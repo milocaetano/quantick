@@ -5,8 +5,9 @@
 //!
 //! - A history block that arrives before any print is `tape_backfill`. A later
 //!   one comes from a bridge that reconnected: what it holds past the newest print
-//!   sent is **not** replayed as live (it would fill orders and ring alarms),
-//!   it is marked as a `tape_gap`.
+//!   sent is **not** replayed as live (it would fill orders and ring alarms), it
+//!   is `recovered_trades`. A block that starts after that print leaves a hole,
+//!   marked as a `tape_gap`.
 //! - The opening slices that follow the block cannot be prepended unasked, so
 //!   they are held and answer *load older*.
 //! - A *load older* is answered exactly once.
@@ -260,30 +261,36 @@ impl Symbol {
 
     /// A reconnected bridge's history over a chart that holds prints.
     fn resume(&mut self, block: &[Trade], seam: Newest) -> Vec<PluginToHostMsg> {
-        let at_seam = block.iter().filter(|t| t.timestamp_ms == seam.ms).count();
-        let past = block.iter().map(|t| t.timestamp_ms).max();
-        let unseen = past.filter(|&ms| ms > seam.ms || (ms == seam.ms && at_seam > seam.held));
-        let Some(to_ms) = unseen else {
+        let mut held = seam.held;
+        let unseen: Vec<Trade> = (block.iter())
+            .filter(|trade| {
+                let repeat = trade.timestamp_ms == seam.ms && held > 0;
+                held -= usize::from(repeat);
+                !repeat && trade.timestamp_ms >= seam.ms
+            })
+            .cloned()
+            .collect();
+        if unseen.is_empty() {
             // Nothing new in it: the live tape may still repeat what was sent.
-            self.repeats = Some(Newest {
-                ms: seam.ms,
-                held: seam.held.saturating_sub(at_seam),
-            });
+            self.repeats = Some(Newest { ms: seam.ms, held });
             return Vec::new();
-        };
-        for trade in block {
-            if trade.timestamp_ms >= seam.ms {
-                self.sent(trade.timestamp_ms);
-            }
         }
         self.repeats = None;
-        vec![PluginToHostMsg::TapeGap {
-            symbol: self.name.clone(),
-            from_ms: seam.ms,
-            to_ms,
-            missing_messages: None,
-            non_monotonic: false,
-        }]
+        for trade in &unseen {
+            self.sent(trade.timestamp_ms);
+        }
+        let mut out = Vec::new();
+        if let Some(first) = block.first().filter(|t| t.timestamp_ms > seam.ms) {
+            out.push(PluginToHostMsg::TapeGap {
+                symbol: self.name.clone(),
+                from_ms: seam.ms,
+                to_ms: first.timestamp_ms,
+                missing_messages: None,
+                non_monotonic: false,
+            });
+        }
+        out.extend(wire::recovered(&self.name, &unseen));
+        out
     }
 
     fn on_live(&mut self, trade: &Trade) -> Vec<PluginToHostMsg> {

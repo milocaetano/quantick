@@ -42,6 +42,17 @@ fn live(out: &[Out]) -> Vec<i64> {
         .collect()
 }
 
+fn recovered(out: &[Out]) -> Vec<i64> {
+    out.iter()
+        .filter_map(|message| match message {
+            Out::RecoveredTrades { trades, .. } => Some(trades),
+            _ => None,
+        })
+        .flatten()
+        .map(|trade| trade.timestamp_ms)
+        .collect()
+}
+
 fn gap(out: &[Out]) -> Option<(i64, i64)> {
     out.iter().find_map(|message| match message {
         Out::TapeGap { from_ms, to_ms, .. } => Some((*from_ms, *to_ms)),
@@ -73,6 +84,7 @@ fn a_reconnect_never_replays_recovered_prints_as_live() {
         what: &'static str,
         block: &'static [i64],
         gap: Option<(i64, i64)>,
+        recovered: &'static [i64],
         then: &'static [i64],
         live: &'static [i64],
     }
@@ -80,21 +92,24 @@ fn a_reconnect_never_replays_recovered_prints_as_live() {
         Row {
             what: "the block holds prints nobody saw",
             block: &[10, 20, 20, 30, 40],
-            gap: Some((20, 40)),
+            gap: None,
+            recovered: &[30, 40],
             then: &[50],
             live: &[50],
         },
         Row {
             what: "the block starts after the chart's last print",
             block: &[90, 95],
-            gap: Some((20, 95)),
+            gap: Some((20, 90)),
+            recovered: &[90, 95],
             then: &[96],
             live: &[96],
         },
         Row {
             what: "one more print of the newest millisecond",
             block: &[20, 20, 20],
-            gap: Some((20, 20)),
+            gap: None,
+            recovered: &[20],
             then: &[21],
             live: &[21],
         },
@@ -102,6 +117,7 @@ fn a_reconnect_never_replays_recovered_prints_as_live() {
             what: "nothing new, and the live tape repeats what was sent",
             block: &[10, 20],
             gap: None,
+            recovered: &[],
             then: &[15, 20, 20, 25],
             live: &[20, 25],
         },
@@ -111,6 +127,7 @@ fn a_reconnect_never_replays_recovered_prints_as_live() {
         symbol.on_event(connected());
         let out = symbol.on_event(Mt5Event::Backfilled(prints(row.block)));
         assert_eq!(gap(&out), row.gap, "{}", row.what);
+        assert_eq!(recovered(&out), row.recovered, "{}", row.what);
         assert!(live(&out).is_empty(), "{}", row.what);
         assert!(
             !out.iter().any(|m| matches!(m, Out::TapeBackfill { .. })),

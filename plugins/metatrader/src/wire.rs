@@ -79,6 +79,19 @@ pub(crate) fn backfill(symbol: &str, prints: &[Trade]) -> Vec<PluginToHostMsg> {
     }
 }
 
+/// `prints` a reconnect recovered, in frames.
+pub(crate) fn recovered<'a>(
+    symbol: &'a str,
+    prints: &'a [Trade],
+) -> impl Iterator<Item = PluginToHostMsg> + 'a {
+    prints
+        .chunks(PRINTS_PER_FRAME)
+        .map(move |frame| PluginToHostMsg::RecoveredTrades {
+            symbol: symbol.to_owned(),
+            trades: trades(frame),
+        })
+}
+
 pub(crate) fn notice(
     level: PluginNoticeLevel,
     symbol: Option<&str>,

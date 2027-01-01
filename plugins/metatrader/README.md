@@ -25,7 +25,9 @@ feed's own listener and decoder (`crates/feed-mt5`), linked.
 
 ## What the built-in feed does and this does not
 
-- A reconnect marks what was missed as a gap; it does not refill it.
+- A reconnect refills what was missed as recovered prints (no order, strategy
+  or alarm reacts to them); what the bridge's history no longer reaches is
+  marked as a gap.
 - The session's opening slices are not drawn on their own: *load older* shows them.
 - The bridge is not started for you.
 - No settlement reference (day change), no latency split, no day download for replay.
