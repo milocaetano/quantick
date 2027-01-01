@@ -94,12 +94,15 @@ impl Open {
         assert_eq!(self.orders(), before, "{when}: no order call");
         let switch = &self.h.state().surfaces.bar_switch.model_state;
         assert!(switch.open().is_none(), "{when}: no type-ahead");
+        assert_eq!(self.typed(), Some(5), "{when}: all of it in the field");
+    }
+
+    fn typed(&self) -> Option<usize> {
         let form = self.form.borrow();
-        let typed = form.fields.iter().find_map(|field| match &field.draft {
+        form.fields.iter().find_map(|field| match &field.draft {
             Draft::Secret { typed, .. } => Some(typed.chars()),
             _ => None,
-        });
-        assert_eq!(typed, Some(5), "{when}: all of it in the field");
+        })
     }
 }
 
@@ -130,6 +133,17 @@ fn a_password_stays_in_the_field_it_was_typed_into() {
     open.click_field();
     open.key(egui::Key::A, egui::Modifiers::COMMAND, None);
     open.types_a_password("after a refused Save");
+
+    // A press on the chart takes the keyboard at once: no letter follows it in.
+    open.h.drag_at(egui::pos2(400.0, 450.0));
+    open.h.step();
+    assert!(
+        !open.h.ctx.egui_wants_keyboard_input(),
+        "pressed on the chart"
+    );
+    open.h.event(egui::Event::Text("q".to_owned()));
+    open.h.run_steps(2);
+    assert_eq!(open.typed(), Some(5), "typed after the press");
 }
 
 #[test]
