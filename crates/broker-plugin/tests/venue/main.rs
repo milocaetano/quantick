@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod amend;
+mod bare;
 mod exits;
 mod exits_at_random;
 mod fills;

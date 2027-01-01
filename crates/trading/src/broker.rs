@@ -376,6 +376,11 @@ pub trait BrokerVenue: TradingVenue {
         None
     }
 
+    /// Whether [`Self::protect_again`] has anything to set or to say.
+    fn has_stop_to_set_again(&self) -> bool {
+        true
+    }
+
     /// The trader asks for the wanted stop and target to be set again. The
     /// default has none to set and says nothing.
     fn protect_again(&mut self) -> Vec<VenueEvent> {
