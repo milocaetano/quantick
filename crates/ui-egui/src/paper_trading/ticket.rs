@@ -7,27 +7,26 @@
 //! which is where the money path lives.
 
 use eframe::egui;
-use egui_phosphor::regular as icons;
 use quantick_engine::Side;
-use quantick_paper::EntryKind;
 use quantick_paper::account::ExitChoice;
+use quantick_paper::{EntryKind, OrderRole};
 use quantick_session::paper::{SharedChange, TradeCommand};
+use quantick_workspace::dock::TicketSections;
 use rust_decimal::Decimal;
 
 use quantick_paper::desk::ticket::context_entries;
 use quantick_paper::format::order_row_text;
 use quantick_paper::route::KillNotice;
 
-use super::{
-    ArmedPlacement, PaperTrading, TradingTabAction, cmd, kind_word, side_word_upper, strategies,
-};
-use crate::paper_chrome::{caption, financial_text, pill_toggle, pnl_mode_switch, points_color};
+use super::{ArmedPlacement, PaperTrading, TradingTabAction, shape, side_word_upper, strategies};
+use crate::paper_chrome::caption;
 use crate::paper_report::LedgerAction;
 use crate::theme;
 use quantick_engine::civil::TzOffset;
 
 mod entry_pair;
 mod position_card;
+mod rows;
 
 use entry_pair::{EntryPress, entry_pair};
 use position_card::PositionCard;
@@ -72,48 +71,24 @@ impl PaperTrading {
     // Dock tab
     // ------------------------------------------------------------------
 
-    /// The Trading dock tab: position, ticket, working orders, session
-    /// strip. See `docs/ux/paper-trading.md` §3.
+    /// The Trading dock tab: position, ticket, the rows that open, working
+    /// orders. See `docs/ux/paper-trading.md` §3.
     pub fn draw_trading_tab(
         &mut self,
         ui: &mut egui::Ui,
         kill: Option<&KillNotice>,
+        open: TicketSections,
     ) -> Option<TradingTabAction> {
-        let palette = theme::get(ui.ctx());
         self.paper.desk.gesture.hovered_order = None;
-        // Said only while orders go to the simulator; a broker route says its own.
-        if !self.paper.account().route_kind().is_broker() {
-            ui.label(
-                egui::RichText::new("Simulated fills from the tape - no broker.")
-                    .color(palette.text_muted()),
-            )
-            .on_hover_text(
-                "A market order fills at the next print; a limit at its own price when \
-             the tape trades at or through it; a stop at the print that triggers it. \
-             Nothing here touches a real account. Money comes from the point value \
-             you declared, else from instruments.toml.",
-            );
-        }
-        let pnl_mode_changed = ui.horizontal(|ui| self.draw_pnl_mode_switch(ui)).inner;
-        ui.add_space(6.0);
-
+        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.add_space(4.0);
         self.draw_position_card(ui);
-        ui.separator();
-        let changed = self.draw_order_entry(ui, kill);
-        ui.separator();
+        ui.add_space(4.0);
+        let clear = self.draw_order_entry(ui, kill);
+        ui.add_space(4.0);
+        let asked = self.draw_rows(ui, open);
         self.draw_pending_orders(ui);
-        ui.separator();
-        for (queued, change) in [
-            (changed.strategies, SharedChange::OrderStrategies),
-            (changed.cmd_trading, SharedChange::CmdTrading),
-            (changed.risk || pnl_mode_changed, SharedChange::RiskSettings),
-        ] {
-            if queued {
-                self.paper.share_later(change);
-            }
-        }
-        let asked = self.draw_session_summary(ui);
-        changed.clear.map(TradingTabAction::Route).or(asked)
+        clear.map(TradingTabAction::Route).or(asked)
     }
 
     /// The position block, drawn by [`PositionCard`] from a snapshot; its
@@ -128,32 +103,48 @@ impl PaperTrading {
         } else {
             (None, None)
         };
+        let prices = self.paper.account().prices();
+        let resting = [OrderRole::StopLoss, OrderRole::TakeProfit].map(|role| {
+            let legs = venue.working_orders().iter().filter(|o| o.role == role);
+            let at = legs.filter_map(|order| order.price);
+            let words: Vec<_> = at.map(|price| prices.order(price)).collect();
+            words.join(" · ")
+        });
+        let mut report = false;
         let card = PositionCard {
             chip: self.paper.account().position_chip().unwrap_or_default(),
             position: position.as_ref(),
-            prices: self.paper.account().prices(),
+            prices,
             mark: venue.mark_price(),
             realized: self.paper.account().realized_pnl_tint(),
-            realized_text: self.paper.account().realized_pnl_text(),
+            realized_text: self.paper.account().realized_pnl_headline(),
             open_text: self.paper.account().open_pnl_text(),
             brackets: self.paper.account().bracket_pnl(),
             has_working_orders: !venue.working_orders().is_empty(),
+            resting,
             stop_offset,
             profit_offset,
             actions: self.paper.position_actions(),
+            trades: self.paper.account().session_position_count(),
+            report: &mut report,
         };
         if let Some(command) = card.show(ui) {
             self.paper.send(command);
         }
+        if report {
+            let (report, env) = self.paper.account_mut().report_parts();
+            report.open(&env);
+        }
     }
 
+    /// The order form, down to BUY and SELL. Answers the press that clears
+    /// the kill switch.
     fn draw_order_entry(
         &mut self,
         ui: &mut egui::Ui,
         kill: Option<&KillNotice>,
-    ) -> OrderEntryChanges {
+    ) -> Option<quantick_paper::route::RoutePress> {
         let palette = theme::get(ui.ctx());
-        ui.label(caption(&palette, "ORDER"));
         // What the risk per trade makes of the entry the ticket is holding.
         // Read once for the whole form: the quantity field, the support line
         // and the entry pair must all be talking about the same aim.
@@ -168,6 +159,7 @@ impl PaperTrading {
         let derived_quantity = risk_state.derived_quantity();
         let risk_blocks = risk_state.blocks_entry(account.lock_mode());
         self.paper.desk.ticket.follow_derived(derived_quantity);
+        self.draw_order_fields(ui);
         self.draw_quantity_row(ui, derived_quantity.is_none());
         // The discreet line: what the number means, or why there is none.
         // Supporting body text keeps the size explanation readable.
@@ -178,31 +170,12 @@ impl PaperTrading {
             } else {
                 palette.text_support()
             };
-            ui.label(egui::RichText::new(sentence).color(colour));
+            ui.label(egui::RichText::new(&sentence).color(colour));
         }
-        self.draw_order_fields(ui);
         let (desk, account) = self.paper.desk_and_account();
-        let strategies_changed =
-            strategies::draw_exit_row(ui, account, &mut desk.ticket, &mut desk.strategy_editor);
-        // The whole risk surface, in its own module: this file already
-        // carries the order form, and a second feature inside it is how the
-        // trunk grew the first time.
-        let mut draft = self.paper.account().risk_draft();
-        let risk_changed = crate::risk_sizing::draw_risk_block(
-            ui,
-            crate::risk_sizing::RiskBlock {
-                symbol: &draft.symbol,
-                settings: &mut draft.settings,
-                capital: &mut draft.capital,
-                book: &mut draft.book,
-                seeded: draft.seeded.take(),
-                amount_text: &mut self.paper.desk.ticket.risk_amount_text,
-                percent_text: &mut self.paper.desk.ticket.risk_percent_text,
-                capital_text: &mut self.paper.desk.ticket.capital_text,
-                money: &mut self.paper.desk.ticket.money,
-            },
-        );
-        self.paper.account_mut().apply_risk_draft(draft);
+        if strategies::draw_exit_row(ui, account, &mut desk.ticket, &mut desk.strategy_editor) {
+            self.paper.share_later(SharedChange::OrderStrategies);
+        }
         ui.add_space(4.0);
 
         // Held as the toolbar's are; under a lock the armed side still disarms.
@@ -221,71 +194,83 @@ impl PaperTrading {
                 });
             }
         }
-        let mut clear = None;
+        // Why a side is off is said here, not only in a hover - unless the
+        // exit plan's card already says it.
+        let account = self.paper.account();
+        let quantity = self.paper.desk.ticket.quantity_preview();
+        let carded = account.selected_order_strategy().and_then(|plan| {
+            let shown = account.plan_preview(plan, quantity.unwrap_or(Decimal::ONE));
+            shown.err().map(|error| account.plan_sentence(error))
+        });
+        let [buy, sell] = blocks;
+        for reason in [buy, sell.filter(|reason| Some(*reason) != buy)]
+            .into_iter()
+            .flatten()
+            .filter(|reason| *reason != sentence && Some(*reason) != carded.as_deref())
+        {
+            ui.label(egui::RichText::new(reason).color(palette.warn()));
+        }
         // Below the pair, so BUY and SELL stay where they were.
         if let Some(kill) = kill {
-            clear = super::account_route::draw_kill(ui, kill);
-        } else {
-            let hint = egui::RichText::new(self.paper.desk.entry_hint());
+            return super::account_route::draw_kill(ui, kill);
+        }
+        let desk = &self.paper.desk;
+        if desk.armed.is_some() || desk.ticket.order_type != EntryKind::Market {
+            let hint = egui::RichText::new(desk.entry_hint());
             ui.label(hint.color(palette.text_support()));
         }
-        let (desk, account) = self.paper.desk_and_account();
-        OrderEntryChanges {
-            cmd_trading: cmd::draw_cmd_trading_settings(
-                ui,
-                &mut desk.cmd_trading,
-                &mut desk.ruler,
-                account,
-            ),
-            strategies: strategies_changed,
-            risk: risk_changed,
-            clear,
-        }
+        None
     }
 
-    /// Qty: free decimal text (empty must keep meaning "fix me"), with
-    /// steppers beside it; Shift steps by ten. Derived and read-only while
-    /// the risk per trade is deciding it (`typed` false).
+    /// Quantity: free decimal text (empty must keep meaning "fix me") in one
+    /// field with its steppers; Shift steps by ten. Derived and read-only
+    /// while the risk per trade is deciding it (`typed` false).
     fn draw_quantity_row(&mut self, ui: &mut egui::Ui, typed: bool) {
         let palette = theme::get(ui.ctx());
-        ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new("Qty").color(palette.text_muted()));
-            let step = if ui.input(|input| input.modifiers.shift) {
-                Decimal::TEN
-            } else {
-                Decimal::ONE
-            };
-            let hint = self.paper.account().quantity_step_hint(step);
+        let step = if ui.input(|input| input.modifiers.shift) {
+            Decimal::TEN
+        } else {
+            Decimal::ONE
+        };
+        let hint = self.paper.account().quantity_step_hint(step);
+        shape::field_row(ui, "Quantity", None, |ui| {
+            let field = egui::Frame::NONE
+                .fill(palette.control())
+                .stroke(egui::Stroke::new(1.0_f32, palette.border()))
+                .corner_radius(egui::CornerRadius::same(shape::RADIUS));
             ui.add_enabled_ui(typed, |ui| {
-                if ui
-                    .small_button("−")
-                    .on_hover_text(format!("{hint} less (Shift: ten steps)"))
-                    .clicked()
-                {
-                    self.step_quantity(-step);
-                }
-                let width = ui
-                    .painter()
-                    .layout_no_wrap(
-                        self.paper.desk.ticket.qty_text.clone(),
-                        egui::TextStyle::Monospace.resolve(ui.style()),
-                        palette.text_primary(),
-                    )
-                    .size()
-                    .x
-                    + 12.0;
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.paper.desk.ticket.qty_text)
-                        .font(egui::TextStyle::Monospace)
-                        .desired_width(width.max(56.0).min(ui.available_width() - 28.0)),
-                );
-                if ui
-                    .small_button("+")
-                    .on_hover_text(format!("{hint} more (Shift: ten steps)"))
-                    .clicked()
-                {
-                    self.step_quantity(step);
-                }
+                field.show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let stepper = |label| {
+                        egui::Button::new(label)
+                            .frame(false)
+                            .min_size(egui::vec2(28.0, shape::FIELD_HEIGHT - 2.0))
+                    };
+                    let less = ui.add(stepper("−"));
+                    if less
+                        .on_hover_text(format!("{hint} less (Shift: ten steps)"))
+                        .clicked()
+                    {
+                        self.step_quantity(-step);
+                    }
+                    ui.separator();
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.paper.desk.ticket.qty_text)
+                            .font(egui::TextStyle::Monospace)
+                            .frame(egui::Frame::NONE)
+                            .align(egui::Align2::CENTER_CENTER)
+                            .min_size(egui::vec2(0.0, shape::FIELD_HEIGHT - 2.0))
+                            .desired_width((ui.available_width() - 34.0).max(40.0)),
+                    );
+                    ui.separator();
+                    let more = ui.add(stepper("+"));
+                    if more
+                        .on_hover_text(format!("{hint} more (Shift: ten steps)"))
+                        .clicked()
+                    {
+                        self.step_quantity(step);
+                    }
+                });
             })
             .response
             .on_disabled_hover_text(
@@ -294,23 +279,33 @@ impl PaperTrading {
         });
     }
 
-    /// The order's shape: the type pills.
+    /// The order's shape: one segment per type. Picking Limit or Stop is a
+    /// promise of an accent line on the chart, so the picked one wears it.
     fn draw_order_fields(&mut self, ui: &mut egui::Ui) {
-        let palette = theme::get(ui.ctx());
-        // Type: three pills. Picking Limit or Stop is a promise of an
-        // accent line on the chart, so the selected pill wears the accent.
-        ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new("Type").color(palette.text_muted()));
-            for kind in [EntryKind::Market, EntryKind::Limit, EntryKind::Stop] {
-                let on = self.paper.desk.ticket.order_type == kind;
-                if pill_toggle(ui, kind_word(kind), on, "how the entry meets the market").clicked()
-                    && !on
-                {
-                    self.paper.desk.ticket.order_type = kind;
-                    self.paper.desk.armed = None;
-                }
-            }
-        });
+        let kinds = [EntryKind::Market, EntryKind::Limit, EntryKind::Stop];
+        let order_type = self.paper.desk.ticket.order_type;
+        let choices = [
+            (
+                "Market",
+                "how the entry meets the market. Market orders fill at the next print.",
+            ),
+            (
+                "Limit",
+                "how the entry meets the market. A limit rests at the price you click.",
+            ),
+            (
+                "Stop",
+                "how the entry meets the market. A stop rests at the price you click.",
+            ),
+        ];
+        let choices =
+            std::array::from_fn(|at| (choices[at].0, kinds[at] == order_type, choices[at].1));
+        if let Some(at) = shape::segments(ui, choices)
+            && kinds[at] != order_type
+        {
+            self.paper.desk.ticket.order_type = kinds[at];
+            self.paper.desk.armed = None;
+        }
     }
 
     fn draw_pending_orders(&mut self, ui: &mut egui::Ui) {
@@ -321,6 +316,10 @@ impl PaperTrading {
         let queued_entries = in_flight.len();
         let queued_closes = self.paper.account().closes_in_flight();
         let orders: Vec<_> = self.paper.account().working_orders().to_vec();
+        if orders.is_empty() && queued_entries == 0 && queued_closes == 0 {
+            return;
+        }
+        ui.add_space(4.0);
         ui.label(caption(
             &palette,
             &format!("WORKING ORDERS · {}", orders.len()),
@@ -335,14 +334,6 @@ impl PaperTrading {
         }
         if queued_closes > 0 {
             ui.label(egui::RichText::new("closing at the next print…").color(palette.text_muted()));
-        }
-        if orders.is_empty() && queued_entries == 0 {
-            ui.label(egui::RichText::new("No working orders.").color(palette.text_muted()));
-            ui.label(
-                egui::RichText::new("Pick Limit or Stop, then click a price on the chart.")
-                    .color(palette.text_support()),
-            );
-            return;
         }
         let prices = self.paper.account().prices();
         for order in orders {
@@ -384,87 +375,6 @@ impl PaperTrading {
                 self.paper.desk.gesture.hovered_order = Some(order.id);
             }
         }
-    }
-
-    /// The P&L mode switch: which figure leads every readout; the other
-    /// always follows it. True when the trader picked another one.
-    fn draw_pnl_mode_switch(&mut self, ui: &mut egui::Ui) -> bool {
-        let account = self.paper.account();
-        pnl_mode_switch(ui, account.pnl_primary(), account.pnl_modes())
-            .inspect(|primary| self.paper.account_mut().set_pnl_primary(*primary))
-            .is_some()
-    }
-
-    fn draw_session_summary(&mut self, ui: &mut egui::Ui) -> Option<TradingTabAction> {
-        let palette = theme::get(ui.ctx());
-        let mut action = None;
-        let realized = self.paper.account().realized_pnl_tint();
-        ui.label(financial_text(
-            &palette,
-            &self.paper.account().realized_pnl_text(),
-            palette.mono_font(12.0),
-            points_color(&palette, realized),
-        ));
-        ui.horizontal_wrapped(|ui| {
-            ui.label(
-                egui::RichText::new(format!(
-                    "realized · {} trades",
-                    self.paper.account().session_position_count()
-                ))
-                .color(palette.text_muted()),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .button("Report…")
-                    .on_hover_text("performance metrics computed from the saved history")
-                    .clicked()
-                {
-                    let (report, env) = self.paper.account_mut().report_parts();
-                    report.open(&env);
-                }
-            });
-        });
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .small_button(icons::FOLDER_OPEN)
-                .on_hover_text(
-                    "choose where trades are saved — applies to every tab and is \
-                     remembered across restarts",
-                )
-                .clicked()
-            {
-                action = Some(TradingTabAction::PickTradesDir);
-            }
-            if ui
-                .add(
-                    egui::Button::new(
-                        egui::RichText::new(format!(
-                            "trades saved to: {}",
-                            self.paper.account().trades_dir().display()
-                        ))
-                        .color(palette.text_muted()),
-                    )
-                    .fill(palette.control())
-                    .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-                    .corner_radius(egui::CornerRadius::same(3))
-                    .wrap_mode(egui::TextWrapMode::Wrap),
-                )
-                .on_hover_text(format!(
-                    "click to open the folder — {}\nthe folder button beside this picks a \
-                     new one; [paper] trades_dir in quantick.toml sets the base and \
-                     QUANTICK_TRADES_DIR overrides it for one run. Anything writing the \
-                     quantick-trades format here (a future bot included) shows up in the \
-                     ledger, the report and the export.",
-                    std::path::absolute(self.paper.account().trades_dir())
-                        .unwrap_or_else(|_| self.paper.account().trades_dir().to_path_buf())
-                        .display()
-                ))
-                .clicked()
-            {
-                quantick_platform::folders::reveal(self.paper.account().trades_dir());
-            }
-        });
-        action
     }
 
     // ------------------------------------------------------------------
@@ -545,17 +455,4 @@ impl PaperTrading {
     ) {
         self.paper.account_mut().report_parts()
     }
-}
-
-/// What the order form changed this frame; all but the last are app-wide
-/// settings the host persists and fans out to every tab.
-#[derive(Debug, Clone, Copy, Default)]
-struct OrderEntryChanges {
-    cmd_trading: bool,
-    strategies: bool,
-    /// The risk per trade, the capital or an instrument's money moved, so
-    /// the sidecar wants writing and the other tabs want telling.
-    risk: bool,
-    /// The press on the row that clears the kill switch.
-    clear: Option<quantick_paper::route::RoutePress>,
 }

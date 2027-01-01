@@ -36,6 +36,8 @@ fn dock_intents_delegate_to_the_workspace_owner() {
             Intent::Restore { visible, tab } => owner.restore(visible, tab),
             Intent::OpenTab(tab) => owner.open_tab(tab),
             Intent::Collapse => owner.collapse(),
+            // The rows are screen state the saved owner does not hold.
+            Intent::ToggleTicket(_) | Intent::ShowTicket(_) => {}
             Intent::Select(tab) => owner.select(tab),
             Intent::RememberWidth { tab, width } => owner.remember_width(tab, width),
         }
