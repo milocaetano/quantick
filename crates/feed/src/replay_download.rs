@@ -8,11 +8,13 @@
 use quantick_engine::invariant::Invariant;
 use quantick_feed_plugin::DATA_DIR_ENV;
 use std::collections::VecDeque;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{ChildStderr, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::time::Duration;
 
 use quantick_replay::download_selection::DayTemplate;
 use quantick_sources::plugin::{PluginManifest, ReplayAnswer};
@@ -271,8 +273,8 @@ impl DownloadJob {
 impl DownloadJob {
     /// Ask the download to stop.
     ///
-    /// The exporter writes each file beside its destination and moves it into
-    /// place only once whole, so a cancelled download leaves nothing the
+    /// The process is killed at once, silent or not. The exporter writes each
+    /// file beside its destination and moves it into place only once whole, so a cancelled download leaves nothing the
     /// session browser would list as a playable day.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
@@ -328,6 +330,23 @@ fn last_words<'a>(tail: impl Iterator<Item = &'a str>) -> Option<String> {
     Some(format!("It last said:\n{}", body.join("\n")))
 }
 
+/// How long a cancel may wait on a command that says nothing.
+const CANCEL_POLL: Duration = Duration::from_millis(50);
+
+/// The lines of `stderr`, read on their own thread: a read that blocks must not
+/// keep a cancel waiting.
+fn lines_of(stderr: ChildStderr) -> Receiver<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("quantick-replay-stderr".into())
+        .spawn(move || {
+            let mut lines = BufReader::new(stderr).lines().map_while(Result::ok);
+            let _ = lines.try_for_each(|line| tx.send(line));
+        })
+        .invariant("spawn replay stderr thread");
+    rx
+}
+
 /// Run the command and translate its stderr until it ends or is cancelled.
 fn pump(
     mut commands: Vec<Command>,
@@ -335,8 +354,6 @@ fn pump(
     tx: &Sender<ReplayAnswer>,
     cancelled: &AtomicBool,
 ) {
-    use std::io::{BufRead, BufReader};
-
     // Try each candidate interpreter in turn: on Windows `python` is often a
     // Store stub, and the working one answers to `py`.
     let mut last_error = None;
@@ -381,7 +398,17 @@ fn pump(
     // words. Those are plain sentences with a fix attached; the exit code that
     // follows them explains nothing and must not overwrite them.
     let mut explained = false;
-    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+    let lines = lines_of(stderr);
+    loop {
+        if cancelled.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            break;
+        }
+        let line = match lines.recv_timeout(CANCEL_POLL) {
+            Ok(line) => line,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         // Verbatim to the log, recognised or not: a diagnostic this build does
         // not know about is still the thing a person needs when it goes wrong.
         tracing::info!(
@@ -392,10 +419,6 @@ fn pump(
             line = line.as_str(),
             "exporter said"
         );
-        if cancelled.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            break;
-        }
         let answer = serde_json::from_str::<ReplayAnswer>(line.trim()).ok();
         match answer.map(ReplayAnswer::checked) {
             Some(event) => {

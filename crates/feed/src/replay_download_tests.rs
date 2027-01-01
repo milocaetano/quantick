@@ -124,3 +124,39 @@ fn an_unexplained_exit_carries_the_exporter_s_last_words() {
 fn an_exit_that_said_nothing_offers_no_empty_box() {
     assert_eq!(last_words(std::iter::empty()), None);
 }
+
+/// A command that stays alive for a minute and says nothing on stderr.
+struct Silent;
+
+impl SessionSource for Silent {
+    fn label(&self) -> String {
+        "silent".to_string()
+    }
+
+    fn provider(&self) -> &'static str {
+        "silent"
+    }
+
+    fn commands(&self, _: &DownloadRequest) -> Result<Vec<Command>, DownloadError> {
+        let (program, args): (_, &[&str]) = if cfg!(windows) {
+            ("ping", &["-n", "60", "127.0.0.1"])
+        } else {
+            ("sleep", &["60"])
+        };
+        let mut command = Command::new(program);
+        command.args(args);
+        Ok(vec![command])
+    }
+}
+
+#[test]
+fn cancel_ends_a_command_that_says_nothing() {
+    let job = run(&Silent, &request()).expect("launches");
+    std::thread::sleep(Duration::from_millis(200));
+    job.cancel();
+    // The sender drops only once the process has been waited on.
+    assert_eq!(
+        job.events.recv_timeout(Duration::from_secs(10)),
+        Err(RecvTimeoutError::Disconnected)
+    );
+}
