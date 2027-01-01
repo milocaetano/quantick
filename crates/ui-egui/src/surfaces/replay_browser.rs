@@ -6,27 +6,21 @@ use crate::replay_view::{
 use crate::theme;
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_feed::replay_desk::{GetDataAction, GetDataPanel, SessionLoader};
+use quantick_feed::replay_desk::GetDataAction;
 use quantick_feed::{ReplayOptions, ReplayRequest};
-use quantick_platform::dialog::{self, DialogAnswer, DialogKind, DialogRequest, DialogSlot};
-use quantick_replay::{clock::ReplayControl, clock::SPEEDS, library};
+use quantick_replay::{clock::ReplayControl, clock::SPEEDS};
 use quantick_session::feed_state::ReplayView;
+pub(crate) use quantick_shell_runtime::replay_desk::ReplayIo;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::{
     UpdateSession,
-    replay_browser::{Effects, Intent, LocalEffect, Model},
+    replay_browser::{Effects, Intent, Model},
 };
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 #[path = "replay_browser/page.rs"]
 mod page;
 
 pub(crate) type ReplayBrowser = Adapter<Model, View>;
-#[derive(Default)]
-pub(crate) struct ReplayIo {
-    loader: SessionLoader,
-    picker: DialogSlot,
-    pub(crate) get_data: GetDataPanel,
-}
 #[derive(Default)]
 pub(crate) struct View {
     pub(crate) io: ReplayIo,
@@ -37,6 +31,7 @@ pub(crate) struct View {
     asked: Effects,
     /// Whether the page was drawn since the last pump.
     shown: bool,
+    was_shown: bool,
     /// Whether this pass is another window's.
     background: bool,
     /// The page took the chart's market, once.
@@ -52,60 +47,16 @@ pub(crate) fn dispatch(session: &mut UpdateSession<'_, Model>, io: &mut ReplayIo
         |session| session.update(intent),
     );
 }
-impl ReplayIo {
-    fn execute(&mut self, operation: LocalEffect) -> Intent {
-        match operation {
-            LocalEffect::Scan { folder } => {
-                let root = PathBuf::from(folder.trim());
-                let library = library::scan(&root);
-                tracing::info!(target: "quantick::app", schema_version = 1_u8, event_code = "REPLAY_FOLDER_SCANNED", folder = %root.display(), sessions = library.sessions.len(), problems = library.problems.len(), "scanned a replay folder");
-                self.get_data.folder_rescanned();
-                Intent::ScanCompleted(library)
-            }
-            LocalEffect::PickFolder { folder } => {
-                let request = DialogRequest {
-                    thread: "quantick-replay-picker",
-                    title: "Choose a replay folder",
-                    kind: DialogKind::PickFolder,
-                    filter: None,
-                    start_dir: Some(PathBuf::from(folder.trim())),
-                    file_name: None,
-                };
-                self.picker.hold((), dialog::open(request));
-                Intent::PickerStarted
-            }
-            LocalEffect::Load { path, day_before } => {
-                // Every play goes through here, and the newest one wins.
-                self.get_data.forget_play();
-                self.loader.start(path, day_before);
-                Intent::LoadStarted
-            }
-            LocalEffect::LookUp {
-                folder,
-                provider,
-                symbol,
-            } => {
-                self.get_data.choose(&provider, &symbol, None);
-                self.get_data.probe(&folder);
-                Intent::LookedUp
-            }
-        }
-    }
-    fn picker_event(&mut self) -> Option<Intent> {
-        let folder = match self.picker.poll()?.1 {
-            DialogAnswer::Cancelled | DialogAnswer::Lost => None,
-            DialogAnswer::Chosen(path) => Some(path.display().to_string()),
-        };
-        Some(Intent::PickerCompleted(folder))
-    }
-}
 impl View {
     fn pump(&mut self, session: &mut UpdateSession<'_, Model>, ctx: &egui::Context) {
         // A day that lands opens on the focused window's chart, never another.
         if self.background {
             return;
         }
-        if !std::mem::take(&mut self.shown) {
+        // Closing the page forgets the Play asked on it; a call's Play, made
+        // with the page closed, stands.
+        let shown = std::mem::take(&mut self.shown);
+        if std::mem::replace(&mut self.was_shown, shown) && !shown {
             self.io.get_data.forget_play();
         }
         if let Some(event) = self.io.picker_event() {
@@ -115,7 +66,7 @@ impl View {
             .io
             .get_data
             .pump(session.state().library.as_ref(), session.state().day_before);
-        if self.io.get_data.is_busy() {
+        if self.io.get_data.is_busy() || self.io.loader.is_loading() {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
         let play = match &landed {

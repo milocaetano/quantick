@@ -127,3 +127,40 @@ pub struct LibraryListResult {
     /// cover part of it; a `scan_truncated` problem says so too.
     pub scan_truncated: bool,
 }
+
+pub const DAY_FETCH_CAPABILITY_ID: &str = "replay.day.fetch";
+
+/// The most days one answer carries, the newest kept.
+pub const MAX_LISTED_DAYS: usize = 512;
+
+/// Whose days of what, and which one to fetch.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DayFetchInput {
+    /// The provider's id.
+    pub provider: String,
+    /// The instrument, as the provider names it.
+    pub symbol: String,
+    /// `YYYY-MM-DD`; absent to look the market's days up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<String>,
+    /// Play `day`: at once when saved, else once it lands.
+    #[serde(default)]
+    pub play: bool,
+}
+
+/// What the page knows of one market.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct DayFetchResult {
+    pub provider: String,
+    /// In the source's spelling once it has answered.
+    pub symbol: String,
+    /// A look-up, a download or a load is running.
+    pub busy: bool,
+    /// `YYYY-MM-DD`, oldest first.
+    pub days: Vec<String>,
+    /// Those of `days` on disk.
+    pub saved: Vec<String>,
+    /// What the page says now, on one line.
+    pub status: String,
+}
