@@ -3,7 +3,8 @@
 
     python tools/ci/plugin_folders.py
 
-  * its own Cargo workspace: format, clippy, build and test, `--locked`;
+  * its own Cargo workspace: format, clippy, build and test, `--locked`, then
+    its tests/test_*.py;
   * a member of the root workspace: its tests alone, so it gets no feature or
     crate another member turns on;
   * no Cargo.toml: it needs a plugin.toml, and its tests/test_* run.
@@ -70,10 +71,12 @@ def commands(folder):
             return dirs, [["cargo", "test", "--locked", "-p", package] for package in packages]
         manifest = ["--manifest-path", f"{name}/Cargo.toml"]
         build = manifest + ["--locked", "--workspace", "--target-dir", "target/plugins"]
+        scripts = sorted(folder.glob("tests/test_*.py"))
         return dirs, [["cargo", "fmt", *manifest, "--all", "--", "--check"],
                       ["cargo", "clippy", *build, "--all-targets", "--", "-D", "warnings"],
                       ["cargo", "build", *build],
-                      ["cargo", "test", *build]]
+                      ["cargo", "test", *build],
+                      *([sys.executable, relative(path)] for path in scripts)]
     if not (folder / "plugin.toml").is_file():
         raise SystemExit(f"{name} has no Cargo.toml and no plugin.toml")
     tests = sorted(path for path in folder.glob("tests/test_*") if path.is_file())
