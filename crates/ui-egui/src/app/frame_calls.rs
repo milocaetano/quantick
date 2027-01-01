@@ -195,7 +195,7 @@ pub(super) fn settle_replay_browser(
             let call = quantick_control_handlers::replay::by_hand(control);
             _ = app.as_window().invoke(call);
         }
-        Some(Call(call)) => hand_calls::run_all(&mut app.as_window(), [call]),
+        Some(Call(call)) => hand_calls::run_all(app.as_window(), [call]),
         None => {}
     }
     if let Some(pick) = asked.folder_change {

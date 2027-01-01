@@ -354,7 +354,8 @@ impl View {
     ) -> Option<ReplayAction> {
         let line = link.result_line()?;
         let run = link.result.as_ref()?.run.as_ref();
-        let (look_up, next) = replay_desk::day_end(state, &mut self.io, &link.session);
+        let focused = !self.background;
+        let (look_up, next) = replay_desk::day_end(state, &mut self.io, &link.session, focused);
         let fetch = |ask| ReplayAction::Call(replay::fetch_by_hand(ask));
         let mut action = look_up.as_ref().map(fetch);
         let id = egui::Id::unique((ui.ctx().viewport_id(), "replay_day_end"));

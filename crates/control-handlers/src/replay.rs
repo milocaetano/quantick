@@ -165,7 +165,7 @@ pub const DAY_FETCH: Spec = Spec {
     module: REPLAY_MODULE_ID,
     title: "Look up, download or play a replay day",
     description: spec_text!(Text(
-        "Without `day`, shows `provider`'s `symbol` on the replay page and looks its days up: call again while `busy`. A failed look-up is answered with `busy` false, and the next call asks anew. With `day`, runs the page's Download, or its Play with `play`: a saved day plays at once, another downloads first. `status` says what the page says, a source's question included, which is answered on the page. Refused with details code `replay.source_busy` (retryable) while the source or a load runs, and `replay.refused` otherwise: a turned-off plugin, a day neither saved nor listed, or a Play over a position, order or armed strategy."
+        "Without `day`, shows `provider`'s `symbol` on the replay page and looks its days up: call again while `busy`. A failed look-up is answered with `busy` false, and the next call asks anew. With `day`, runs the page's Download, or its Play with `play`: a saved day plays at once, another downloads first. `status` says what the page says, a source's question included, which is answered on the page. Refused with details code `replay.source_busy` (retryable) while the source or a load runs, and `replay.refused` otherwise: a turned-off plugin, a day neither saved nor listed, or a Play over a position, order or armed strategy (a finished replay's simulated position does not count)."
     )),
     permissions: LAYOUT_PERMISSIONS,
     stale_input_safety: Some(

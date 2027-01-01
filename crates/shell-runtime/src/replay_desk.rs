@@ -105,6 +105,7 @@ pub fn day_end(
     state: &State,
     io: &mut ReplayIo,
     over: &Session,
+    focused: bool,
 ) -> (Option<DayFetchInput>, Result<DayFetchInput, String>) {
     let (panel, symbol) = (&io.get_data, over.symbol.as_str());
     let shown = panel.symbol.trim().eq_ignore_ascii_case(symbol);
@@ -138,8 +139,10 @@ pub fn day_end(
         }
         _ => Err("no later day known".to_owned()),
     };
-    // Noted only when asked: a busy source is asked once it is free.
-    let first = !busy && io.ended.replace(over.path.clone()).as_ref() != Some(&over.path);
+    // One window asks, or two finished replays would ask in turns each frame;
+    // noted only when asked, so a busy source is asked once it is free.
+    let asks = focused && !busy;
+    let first = asks && io.ended.replace(over.path.clone()).as_ref() != Some(&over.path);
     let look_up = first.then(|| ask(None));
     (look_up, next)
 }

@@ -80,14 +80,16 @@ fn a_finished_day_looks_its_market_up_once_and_offers_the_next_saved_day() {
     apply(&mut state, &mut io, Intent::Rescan);
     let session = |day: &str| Session::load(&path(day), Default::default()).expect("loads");
 
-    let (look_up, next) = day_end(&state, &mut io, &session("20260316"));
+    let (unfocused, _) = day_end(&state, &mut io, &session("20260316"), false);
+    assert!(unfocused.is_none(), "only the focused window asks");
+    let (look_up, next) = day_end(&state, &mut io, &session("20260316"), true);
     let look_up = look_up.expect("asked when the day ends");
     assert_eq!((look_up.day, look_up.play), (None, false));
     let next = next.expect("a later saved day");
     assert_eq!((next.day.as_deref(), next.play), (Some("2026-03-18"), true));
-    let (again, _) = day_end(&state, &mut io, &session("20260316"));
+    let (again, _) = day_end(&state, &mut io, &session("20260316"), true);
     assert!(again.is_none(), "once for one recording");
 
-    let (_, last) = day_end(&state, &mut io, &session("20260318"));
+    let (_, last) = day_end(&state, &mut io, &session("20260318"), true);
     assert_eq!(last.expect_err("the last day"), "no later day known");
 }
