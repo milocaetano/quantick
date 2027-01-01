@@ -36,7 +36,8 @@ impl Screen {
     /// The trader's edit, as the view commits one.
     fn ignore_opening(&mut self, on: bool) {
         let before = self.config.clone();
-        assert!(self.config.set_ignore_opening_burst_in_scale(on));
+        assert_ne!(self.config.volume_dots.ignore_opening_burst_in_scale, on);
+        self.config.volume_dots.ignore_opening_burst_in_scale = on;
         self.look.note_config_change(&before, &self.config);
     }
 

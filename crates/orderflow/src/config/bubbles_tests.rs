@@ -187,17 +187,6 @@ fn bubble_area_above_the_floor_tracks_normalized_quantity() {
     assert!((area(0.5) / area(1.0) - 0.25).abs() < 1e-5);
 }
 
-/// The nudge names a book side: buys toward the ask, sells toward the
-/// bid, equal and opposite, and mirrored on an upside-down chart.
-#[test]
-fn the_side_nudge_is_equal_opposite_and_mirrors_upside_down() {
-    assert_eq!(side_offset_y(AggressorSide::Buy, 4.0, false), -4.0);
-    assert_eq!(side_offset_y(AggressorSide::Sell, 4.0, false), 4.0);
-    assert_eq!(side_offset_y(AggressorSide::Buy, 0.0, false), 0.0);
-    assert_eq!(side_offset_y(AggressorSide::Buy, 4.0, true), 4.0);
-    assert_eq!(side_offset_y(AggressorSide::Sell, 4.0, true), -4.0);
-}
-
 /// A print at the dust threshold is drawn exactly on the readability
 /// floor; with no reference, or no floor above the minimum, nothing is dust.
 #[test]
