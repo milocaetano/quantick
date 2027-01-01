@@ -1,11 +1,16 @@
 # quantick-plugin-kit
 
-A library, not a plugin: the code the Binance and Hyperliquid plugins share, linked by path.
+A library, not a plugin: what data plugins share, linked by path. It links
+`quantick-plugin-protocol` and no other quantick crate.
 
-- `backoff`: the delays between reconnects, the silence and connect limits.
-- `connect`: one bounded websocket connection attempt.
-- `plan`: how a candle span is cut into slices, newest first.
-- `candles`: one candle request and the frames that answer it.
+A new broker:
 
-It links `quantick-plugin-protocol` and no other quantick crate, so a plugin outside
-quantick's repository can use it too.
+1. `plugin.toml`, and `hello` saying the same capabilities.
+2. `main`: `cli::init_logging`, `cli::session`, `cli::exit`.
+3. A type implementing `session::Plugin`, run by `session::serve`.
+4. The venue's wire format, connections and pages.
+
+[`plugins/hyperliquid`](../hyperliquid) is the example.
+
+Also here: `candles` and `plan` (history slices), `day` (the day's open), `list`,
+`backoff` and `connect`.

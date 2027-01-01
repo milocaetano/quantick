@@ -1,6 +1,6 @@
 # Creating a plugin
 
-A new broker, data source or feature is a plugin: one folder that says what it offers in `plugin.toml`. quantick starts it, asks it and paints what it answers. It never reaches into quantick, and quantick never knows it by name.
+A new broker, data source or feature is a plugin: one folder that says what it offers in `plugin.toml`. quantick starts it, asks it and paints what it answers, and never knows it by name.
 
 ## Which kind
 
@@ -13,15 +13,19 @@ A new broker, data source or feature is a plugin: one folder that says what it o
 |---|---|---|
 | Can reach | only the calls quantick lists | everything the user can: installing one means trusting it |
 | Read | [PANELS.md](PANELS.md) for a screen, [quantick.d.ts](../../crates/indicators/src/quantick.d.ts) for a chart | [PROTOCOL.md](PROTOCOL.md); orders also [EXECUTION.md](EXECUTION.md) and [CORE.md](CORE.md) |
-| Copy | no example yet | [`plugins/cedro`](../../plugins/cedro) |
+| Copy | no example yet | [`plugins/hyperliquid`](../../plugins/hyperliquid) |
 
-quantick finds a folder at `plugins/<id>/` in its data folder (`QUANTICK_DATA_DIR` moves it).
+## A broker or data program
 
-Do not copy what is compiled into quantick: the `feed-*` and `broker-*` crates, `plugins/trade-notes` and `plugins/trading-lock`.
+In Rust, start from [`plugins/kit`](../../plugins/kit). You write the manifest, the venue's wire format, its connections, and three methods of `Plugin`; the kit runs the session.
 
 ## Shipped with quantick
 
-quantick also reads `plugins/<id>/` beside its executable, read only. A program there is on until the user turns it off; an upgrade replaces the folder and keeps the switch and the data folder; the user's own folder of the same id is used instead. [`tools/release/build.py`](../../tools/release/build.py) lists what ships, packs it in a release and, run without arguments, builds the app with it locally.
+quantick finds a folder at `plugins/<id>/` in its data folder (`QUANTICK_DATA_DIR` moves it).
+
+Do not copy what is compiled into quantick: `feed-*`, `broker-*`, `plugins/trade-notes`, `plugins/trading-lock`.
+
+quantick also reads `plugins/<id>/` beside its executable, read only. A program there is on until the user turns it off; an upgrade keeps the switch and data folder; the user's folder of the same id wins. [`tools/release/build.py`](../../tools/release/build.py) lists what ships and builds it.
 
 ## Rules
 
@@ -55,7 +59,7 @@ Messages and names
 
 ## A new kind of chart
 
-Try in this order: an indicator drawing on the chart there is; rows by price on that chart (door not built); a rule that says only after which trade a bar ends, quantick building the bar (door not built); a pane with its own axes (last resort, door not built). quantick always owns axes, zoom, crosshair and orders, and never waits for the plugin to drag.
+Try in order: an indicator on the existing chart; rows by price on it; a rule saying only which trade ends a bar; last, a pane with its own axes. Only the first is built. quantick owns axes, zoom, crosshair and orders, and never waits for the plugin to drag.
 
 ## Not built yet
 
@@ -64,7 +68,6 @@ Open each with the first plugin that needs it, then delete its line here.
 - Scripts and a program in one folder.
 - A program that is neither market data nor orders.
 - A little saved data for scripts, kept over a reinstall. A program has [a folder of its own](PROTOCOL.md#data-folder).
-- A screen call beyond those [PANELS.md](PANELS.md#what-a-press-may-ask) lists. quantick decides which are allowed and what each may touch.
-- A form and calls for the [settings](PROTOCOL.md#settings) a manifest declares.
+- A screen call beyond those [PANELS.md](PANELS.md#what-a-press-may-ask) lists.
 - A notice naming a saved tab whose feed is gone (rule 5): only the log says it.
-- `replay` as a part, and the chart doors above.
+- The chart doors above.
