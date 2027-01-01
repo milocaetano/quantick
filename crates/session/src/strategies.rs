@@ -395,6 +395,14 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         self.panes.values().any(|pane| !pane.is_empty())
     }
 
+    /// Whether a drawn instance or a script is still watching on any pane.
+    #[must_use]
+    pub fn any_watching(&self) -> bool {
+        self.panes.values().any(|pane| {
+            pane.anchors.watching() > 0 || pane.scripts.iter().any(ScriptInstance::watching)
+        })
+    }
+
     /// The instances riding pane `id`'s drawings, if any.
     #[must_use]
     pub fn anchors(&self, id: u64) -> Option<&StrategyAnchors<D>> {

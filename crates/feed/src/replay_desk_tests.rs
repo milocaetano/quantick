@@ -763,27 +763,32 @@ fn a_cancelled_queue_stays_busy_until_its_worker_has_ended() {
     );
 }
 
-/// The page hides Download and the look-up while the terminal works; the
-/// panel refuses them too, so no other caller can start a probe mid-chain
-/// and strand the tape held for the day before.
+/// A probe and a Download are refused while the terminal works, so neither can
+/// strand a queue. Another market may be looked at: the queue keeps its own.
 #[test]
-fn download_probe_and_pick_are_refused_while_busy() {
+fn another_market_is_looked_at_while_a_queue_keeps_its_own() {
     let (mut panel, log) = panel_picking(&["2026-08-27", "2026-08-28"], false);
     panel.download("replay");
-    assert!(panel.is_busy());
 
     panel.probe("replay");
-    panel.choose("p", "WINQ26", None);
     panel.download("replay");
+    panel.choose("p", "WINQ26", None);
 
     assert_eq!(
         asked(&log),
         ["2026-08-27"],
         "nothing else reached the source"
     );
-    assert!(panel.available.is_some(), "the calendar was not cleared");
-    assert_eq!(panel.symbol, "WINV26", "the pick did not take");
-    assert_eq!(panel.days.selection.len(), 2, "the picks stand");
+    assert!(panel.is_busy(), "the queue runs on");
+    assert_eq!(panel.other_market(), Some("WINV26"));
+    assert!(
+        panel.resolve_day_before().is_none(),
+        "another market's list"
+    );
+
+    land(&mut panel, vec![done("2026-08-27")]);
+    assert_eq!(asked(&log), ["2026-08-27", "2026-08-28"]);
+    assert_eq!(log.lock().unwrap()[1].symbol, "WINV26");
 }
 
 #[test]

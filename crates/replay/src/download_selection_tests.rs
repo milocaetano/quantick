@@ -533,3 +533,29 @@ fn a_day_is_parsed_out_of_the_provider_s_own_spelling() {
     assert_eq!(parse_day("2026-08-12"), Some((2026, 8, 12)));
     assert_eq!(parse_day("nonsense"), None);
 }
+
+#[test]
+fn a_plain_press_picks_one_day_while_ctrl_and_shift_pick_more() {
+    let mut selection = DaySelection::default();
+    let rows: [(&str, bool, bool, &[&str]); 6] = [
+        ("2026-07-29", false, false, &["2026-07-29"]),
+        ("2026-07-31", false, false, &["2026-07-31"]),
+        ("2026-07-31", false, false, &["2026-07-31"]),
+        (
+            "2026-08-04",
+            false,
+            true,
+            &["2026-07-31", "2026-08-03", "2026-08-04"],
+        ),
+        ("2026-08-03", true, false, &["2026-07-31", "2026-08-04"]),
+        ("2026-08-01", false, false, &["2026-07-31", "2026-08-04"]),
+    ];
+    for (day, ctrl, shift, expected) in rows {
+        selection.press(day, &offered(), ctrl, shift);
+        assert_eq!(
+            picked(&selection),
+            expected,
+            "{day} ctrl {ctrl} shift {shift}"
+        );
+    }
+}

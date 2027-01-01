@@ -5,6 +5,7 @@
 //! Each function answers what the panel asked for; the frame applies it.
 
 use eframe::egui;
+use quantick_workspace::arrangement::strip::StripSurface;
 
 use crate::app::arrangement_host::ArrangementHost;
 use crate::loading::LoadingTask;
@@ -30,12 +31,15 @@ pub(super) fn draw_replay_browser(
     config: &AppConfig,
     asked: &mut std::collections::BTreeSet<&'static str>,
     chart: Option<u64>,
+    surface: &mut StripSurface,
 ) -> (Option<ReplayAction>, Effects) {
     let ctx = &ui.ctx().clone();
     for intent in quantick_ui_model::replay_browser::asked(asked) {
         surfaces.replay_browser.dispatch(intent);
     }
     if surfaces.replay_browser.model_state.browser_open {
+        // The drawer is drawn beside a market only.
+        surface.show_market();
         surfaces
             .dock
             .open_tab(quantick_workspace::dock::DockTab::Session);
@@ -59,6 +63,21 @@ pub(super) fn draw_replay_browser(
     surfaces
         .replay_browser
         .bind_pass(tab.link.replay.as_ref(), &market);
+    if let Some(id) = chart {
+        let held = if !tab.paper.is_flat() {
+            Some("a position or order is open")
+        } else {
+            let armed = tab.core.market.strategies.any_watching();
+            armed.then_some("a strategy is armed")
+        };
+        let replay = tab.link.replay.as_ref();
+        surfaces.replay_browser.model_state.observe_stand(
+            id,
+            (&tab.core.feed_id, &tab.core.symbol),
+            replay.map(|link| link.session.path.as_path()),
+            held,
+        );
+    }
     let response = surfaces.draw_slot_unscoped(
         quantick_ui_model::Slot::EarlyEdgePanels,
         &mut ViewContext { ctx, ui: Some(ui) },
