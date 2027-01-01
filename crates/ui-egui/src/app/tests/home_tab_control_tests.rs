@@ -49,3 +49,24 @@ fn home_show_and_leave_are_authorized_idempotent_and_read_back() {
     assert_eq!(app.runtime.tabs.len(), 1);
     disable_test_gateway(&mut app, &ctx);
 }
+
+/// The replay page lives in the drawer, which Home does not draw: every way of
+/// opening it brings the market back first.
+#[test]
+fn opening_the_replay_page_from_home_shows_it_beside_the_market() {
+    let ctx = egui::Context::default();
+    let (mut app, _, _, _) = test_app();
+    run_frame(&mut app, &ctx);
+    quantick_control_handlers::home_tab::show_home(app.as_window());
+    run_frame(&mut app, &ctx);
+    let open = quantick_session::window_act::WindowAct::Open(
+        quantick_control_wire::windows::REPLAY_BROWSER,
+    );
+    quantick_shell_runtime::hand_calls::window_act(app.as_window(), open).expect("opens");
+    run_frame(&mut app, &ctx);
+    assert!(!app.chrome.title_bar.surface.is_home());
+    assert_eq!(
+        app.surfaces.dock.tab(),
+        Some(quantick_workspace::dock::DockTab::Session)
+    );
+}

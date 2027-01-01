@@ -80,7 +80,7 @@ const DEFAULT_INTERPRETER: &str = "python";
 const INTERPRETER_FALLBACKS: [&str; 2] = ["python", "py"];
 
 /// The step for a failure that names none of its own.
-const SETUP_GUIDE_STEP: &str = "See bridge/mt5/README.md for this bridge's setup.";
+const SETUP_GUIDE_STEP: &str = "See plugins/metatrader/bridge/README.md for this bridge's setup.";
 
 /// What Windows' `python.exe` stub exits with when no Python is installed: the
 /// shell's own code for a command it does not know.
@@ -165,8 +165,25 @@ fn flag_takes_next(flag: &str) -> Option<bool> {
     }
 }
 
+/// Where the scripts lived before they moved into their plugin's folder. Saved
+/// configurations still name it; drop the mapping once none has to be read.
+const OLD_SCRIPT_DIR: &str = "bridge/mt5/";
+const SCRIPT_DIR: &str = "plugins/metatrader/bridge/";
+
+/// `arg` in the new folder, when it names a script of the old one.
+fn moved_script(arg: &str) -> Option<PathBuf> {
+    let slashed = arg.replace('\\', "/");
+    let (before, file) = slashed.rsplit_once(OLD_SCRIPT_DIR)?;
+    let whole_name = before.is_empty() || before.ends_with('/');
+    whole_name.then(|| PathBuf::from(format!("{before}{SCRIPT_DIR}{file}")))
+}
+
 /// Find the bridge script named by `arg`, looking beside the executable and
 /// then in `roots` in order.
+///
+/// A path naming the old script folder also finds the script in the new one.
+/// The file as written wins, except beside the executable: there the shipped
+/// one wins over what an update left behind.
 ///
 /// An absolute path is taken as given (present or not — reporting "not found"
 /// for the path someone explicitly wrote is clearer than searching elsewhere
@@ -174,25 +191,44 @@ fn flag_takes_next(flag: &str) -> Option<bool> {
 /// executable's own folder, so an installed copy runs the scripts it shipped
 /// with whatever folder it was started from. It is then resolved against each
 /// root and, for every root, against its ancestors: a binary in
-/// `target/release` is three levels below the repository's `bridge/` folder.
+/// `target/release` is three levels below the repository's `plugins/` folder.
 #[must_use]
 pub fn resolve_script(arg: &str, roots: &[PathBuf]) -> Option<PathBuf> {
-    let relative = Path::new(arg);
-    if relative.is_absolute() {
-        return relative.exists().then(|| relative.to_path_buf());
+    let written = Path::new(arg);
+    let moved = moved_script(arg);
+    if written.is_absolute() {
+        let found = [Some(written), moved.as_deref()];
+        return found
+            .into_iter()
+            .flatten()
+            .find(|path| path.exists())
+            .map(Path::to_path_buf);
     }
-    resolve_relative(relative, executable_dir().as_deref(), roots)
+    resolve_relative(
+        written,
+        moved.as_deref(),
+        executable_dir().as_deref(),
+        roots,
+    )
 }
 
 /// The search order of [`resolve_script`] for a relative path.
-fn resolve_relative(relative: &Path, exe_dir: Option<&Path>, roots: &[PathBuf]) -> Option<PathBuf> {
+fn resolve_relative(
+    written: &Path,
+    moved: Option<&Path>,
+    exe_dir: Option<&Path>,
+    roots: &[PathBuf],
+) -> Option<PathBuf> {
+    let shipped = exe_dir
+        .into_iter()
+        .flat_map(|dir| [moved, Some(written)].map(|path| path.map(|path| dir.join(path))));
     let climbed = roots
         .iter()
-        .flat_map(|root| root.ancestors().take(ANCESTOR_SEARCH_DEPTH));
-    exe_dir
-        .into_iter()
+        .flat_map(|root| root.ancestors().take(ANCESTOR_SEARCH_DEPTH))
+        .flat_map(|base| [Some(written), moved].map(|path| path.map(|path| base.join(path))));
+    shipped
         .chain(climbed)
-        .map(|base| base.join(relative))
+        .flatten()
         .find(|candidate| candidate.is_file())
 }
 
@@ -805,9 +841,10 @@ async fn report_missing_script(script: &str, roots: &[PathBuf], sup: &Supervisio
     let notice = FeedNotice::attention(
         "The MetaTrader bridge script was not found",
         format!(
-            "Looked for {script}{searched}. The Windows package has it in bridge/mt5 beside \
-             the app, a source checkout in bridge/mt5 at its root. Restore it and press \
-             {button}, or correct bridge_command in your configuration and restart quantick."
+            "Looked for {script}{searched}. The Windows package has it in \
+             plugins/metatrader/bridge beside the app, a source checkout at the same place under \
+             its root. Restore it and press {button}, or correct bridge_command in your \
+             configuration and restart quantick."
         ),
     );
     sup.latch.raise(Some(notice.clone()), None);

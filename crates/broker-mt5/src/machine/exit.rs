@@ -719,7 +719,7 @@ const NO_RESULT: &str = "order_send returned nothing (";
 const NEVER_CALLED: [&str; 2] = ["-2)", "-8)"];
 
 /// What the bridge says of a request it refused before `order_send`. The
-/// texts are pinned on both sides by `bridge/mt5/tests/unsent_refusals.json`.
+/// texts are pinned on both sides by `plugins/metatrader/bridge/tests/unsent_refusals.json`.
 const UNSENT: [&str; 11] = [
     "not executed",
     "is not open: nothing to close",

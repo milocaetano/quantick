@@ -75,7 +75,7 @@ pub struct FeedCapabilities {
     ///
     /// MetaTrader folds several deals into one tick and publishes only the
     /// session's running total, which the bridge stamps on every live tick
-    /// (`deals` in `bridge/mt5/PROTOCOL.md`). A deal bar — the chart's
+    /// (`deals` in `plugins/metatrader/bridge/PROTOCOL.md`). A deal bar — the chart's
     /// `trades` kind — can be cut only where that count exists, so the kind
     /// is offered only here. Per session, learned at hello; never true of a
     /// quoted CFD, of a bridge older than the stamp, or of a feed that has
@@ -258,7 +258,7 @@ pub enum Mt5SideSource {
     /// Infer the side by the tick rule (uptick = buy). The safe default.
     TickRule,
     /// Trust the BUY/SELL tick flags. Only for brokers verified honest
-    /// (verify with `tools/mt5/record_ticks.py`).
+    /// (verify with `plugins/metatrader/tools/record_ticks.py`).
     Flags,
 }
 
@@ -306,7 +306,7 @@ impl Default for MetaTraderSettings {
             bridge_autostart: true,
             bridge_command: vec![
                 "python".to_string(),
-                "bridge/mt5/quantick_bridge.py".to_string(),
+                "plugins/metatrader/bridge/quantick_bridge.py".to_string(),
             ],
         }
     }

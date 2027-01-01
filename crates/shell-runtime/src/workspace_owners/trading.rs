@@ -5,11 +5,13 @@
 
 use std::path::PathBuf;
 
+use quantick_control::error::ControlError;
 use quantick_control_handlers::built_in::PLUGINS;
 use quantick_control_handlers::lock_list::LockList;
 use quantick_control_handlers::lock_script::{LockDesk, files};
 use quantick_control_handlers::plugin_list::Shelf;
 use quantick_control_handlers::plugin_storage::PluginFiles;
+use quantick_control_handlers::replay::wire::{DayFetchInput, DayFetchResult};
 use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
 use quantick_control_handlers::script_strategy::LastListing;
 use quantick_control_handlers::session_journal_export::ExportRefusal;
@@ -29,6 +31,7 @@ use quantick_ui_model::paper_report::LedgerAction;
 
 use super::WorkspaceOwners;
 use crate::paper_account::{PaperAccount, apply_journal_edit_across, journal_scope};
+use crate::replay_desk;
 
 /// What the trading owners need of the window's painted chrome.
 pub trait TradingChrome<S: TabShell> {
@@ -161,11 +164,18 @@ impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for PluginFil
 impl<S: TabShell + 'static, C> ReplayTransportPort for WorkspaceOwners<'_, S, C>
 where
     S::Port: ReplayTransport,
+    S::Desk: TradeDesk + PrintPaper<Account = PaperAccount> + 'static,
 {
     fn replay_transport(&mut self, index: usize) -> Option<&mut dyn ReplayTransport> {
         Some(&mut self.runtime.tabs.get_mut(index)?.port)
     }
     fn replay_folder(&self) -> PathBuf {
         self.replay.folder.trim().into()
+    }
+    fn replay_fetch(&mut self, ask: &DayFetchInput) -> Result<DayFetchResult, ControlError> {
+        let tabs = &self.runtime.tabs;
+        let held = tabs.get(tabs.active_index()).and_then(replay_desk::held);
+        let served = quantick_feed::plugin::replay_provider(&ask.provider).0;
+        replay_desk::fetch(self.replay, self.replay_io, held, served, ask)
     }
 }

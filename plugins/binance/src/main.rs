@@ -1,10 +1,12 @@
 //! `quantick-plugin-binance --host 127.0.0.1 --port <PORT> --secret-file <PATH>`
+//! serves a session; `quantick-plugin-binance replay ...` answers one question
+//! about days to replay ([`replay`]) and exits.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use quantick_plugin_binance::book_feed::book_depth;
-use quantick_plugin_binance::{BinanceMarket, Options, Venue, run};
+use quantick_plugin_binance::{BinanceMarket, Options, Venue, replay, run};
 use tracing::error;
 
 const USAGE: &str =
@@ -38,7 +40,11 @@ async fn main() -> ExitCode {
         .with_env_filter(filter)
         .init();
 
-    let Some((host_addr, secret_file)) = arguments(std::env::args().skip(1)) else {
+    let mut args = std::env::args().skip(1).peekable();
+    if args.next_if(|argument| argument == "replay").is_some() {
+        return replay::run(args).await;
+    }
+    let Some((host_addr, secret_file)) = arguments(args) else {
         error!("{USAGE}");
         return ExitCode::FAILURE;
     };

@@ -89,7 +89,8 @@ store keeps no secret. Quantick has no action that removes a plugin: delete its
 `quantick/...` entries in the Credential Manager.
 
 `plugin.settings.read` answers each setting with its source (saved, inherited,
-default or unset) and value, and of a secret only whether a start gets one. An
+default or unset) and value, and of a secret only whether a start gets one and
+whether it is saved or inherited. An
 inherited variable's value is never answered, and of a plugin that declares a
 secret or sends orders only the trader's own hand is told values and sets
 anything. Both calls go by the manifest the plugin was on with at launch.
@@ -117,6 +118,14 @@ same call changes it.
 A program plugin first seen on a computer is not started until the user turns it
 on in the Plugins panel; one [shipped with quantick](README.md#shipped-with-quantick)
 is on until turned off.
+
+The puzzle panel shows a gear beside a plugin that declares settings; it opens
+the form in the drawer, where the trader types them. `plugin.settings.form` opens
+or closes that form and says whose is open; nothing is typed or saved through it.
+While the form has unsaved edits, an agent's call that would close it, open
+another, or hide or turn the drawer is refused (`plugin_settings.form_in_use`).
+A typed secret is held in one buffer, wiped when saved, cancelled or closed, and
+between Save and the credential store it is copied in memory only.
 
 ## Manifest Schema (`plugin.toml`, v1)
 
@@ -196,6 +205,19 @@ asset_families = []
   drawings and their loss limit. One without `*`, or only `*`, joins nothing;
   the launch notice says so and the plugin still loads.
 
+## Days to replay
+
+A plugin that can download days declares it:
+
+```toml
+[replay]
+command = ["quantick-plugin-example", "replay"]
+```
+
+quantick runs it once per question, with `--symbol`, `--out` and `--probe` (which days) or `--day` and `--context-sessions`. The program is one of the plugin's own folder, started as the live one is: the plugin turned on, its declared `binary_sha256` checked, its data folder in the environment, no secret and no setting. Cancel kills it. `--out` is the plugin's own folder of the replay folder; write each day as `<out>/<SYMBOL>/<YYYY-MM-DD>.csv`.
+
+It answers on stderr, one JSON object a line, as [`replay.rs`](../../crates/plugin-protocol/src/replay.rs) defines: `days`, `progress`, `context`, `done`, `failed`. `done.tape` is a file under `--out`, or the download fails. A day may give `bytes`, and `progress` `bytes` and `total_bytes`: the page then shows megabytes. Long lists and texts are cut.
+
 ## Message Framing
 
 Every message carries a `"type"` discriminator in `snake_case`.
@@ -237,7 +259,7 @@ On a market-data session the host drops a line it cannot read (also one over the
 | `history_prepended` | `request_id: u64`, `symbol: String`, `trades: PluginTradeWire[]`, `exhausted?: bool`, `by_trade_id?: bool` | Response to `load_older`, in timestamp order. The host drops trades at or after `before_ms` (after it, with `by_trade_id`) and refuses a page out of order. `exhausted` is not read: see `history_retention_reached`. |
 | `quote_reference` | `symbol: String`, `timestamp_ms?: i64`, `prev_close?: Decimal`, `open?: Decimal`, `high?: Decimal`, `low?: Decimal`, `last?: Decimal`, `tick_size?: Decimal`, `data_mode?: PluginDataMode`, `day_open?: Decimal` | Venue session reference prices (previous close, OHLC, last), optional tick size, and timeliness mode. `day_open` is the open of the UTC day holding `timestamp_ms`, for a venue that measures its day from it; it wins over `prev_close`, and `open` is not read for this. A plugin that declared `stops: "limit"` has to say the tick size of the watched symbol: without it the core cannot work out a `stop_limit` and sends no stop. Until the first live print, a `last` that differs from the newest print and is stated 5 s or more after it hides that print's price on the tab. |
 | `deal_counter` | `symbol: String`, `timestamp_ms: i64`, `deals: u64` | Venue-reported running session deal counter. |
-| `symbols_list` | `request_id: u64`, `symbols: PluginSymbolInfoWire[]` | Response to `list_symbols`. |
+| `symbols_list` | `request_id: u64`, `symbols: PluginSymbolInfoWire[]`, `error?: String` | Response to `list_symbols`. `error` when the venue's list could not be read: an empty `symbols` alone means nothing matches. |
 
 ### Enumerations
 

@@ -48,7 +48,7 @@ pub fn closed_market<S: TabShell>(
             symbol: tab.core.symbol.clone(),
             at: stamp.get(11..).unwrap_or_default().to_owned(),
             price: quantick_ui_model::tab_record::last_price(&tab.flow_pane),
-            bar: tab.flow_pane.series.bar_config(),
+            bar: tab.flow_pane.chosen_spec().to_config_string(),
             context_bars: quantick_ui_model::tab_record::saved_tab_of(tab).context_bars,
         }
     })

@@ -23,7 +23,7 @@ kind counts what the venue counts.
 
 | Feed | `trades` kind | REC | Count |
 | --- | --- | --- | --- |
-| MetaTrader 5 — B3 (`WIN`, `WDO`) | yes | yes, beside the symbol | the session counter, which the terminal refreshes about every 31 s (measured over a whole session: 592 readings, median interval 31.2 s, 1 500 to 10 000 deals apart); the bridge reads it every poll and stamps every live tick (`deals` in `bridge/mt5/PROTOCOL.md`), so a new reading reaches the chart within one poll of the terminal publishing it |
+| MetaTrader 5 — B3 (`WIN`, `WDO`) | yes | yes, beside the symbol | the session counter, which the terminal refreshes about every 31 s (measured over a whole session: 592 readings, median interval 31.2 s, 1 500 to 10 000 deals apart); the bridge reads it every poll and stamps every live tick (`deals` in `plugins/metatrader/bridge/PROTOCOL.md`), so a new reading reaches the chart within one poll of the terminal publishing it |
 | Cedro plugin — B3 | yes | yes | the plugin folds the fills of one aggression into one print and stamps its `deal_count`; the host sums them into a reading per tape second, counted from the first print it saw, so bars fall on multiples since the feed connected, not the session's; a backfill batch gives one reading, so its prints go uncounted. A Cedro `tick:N` now counts aggressions, as on MetaTrader |
 | MetaTrader 5 — a quoted CFD (`XAUUSD`, `US500`) | not offered | none | the broker prints no deals; the hello says `deal_counter: false` |
 | Binance, Hyperliquid | not offered | none | out of scope for now. Binance's aggTrades carry the first and last deal id of every print, so the count would need no recording there — a later mission |
@@ -126,7 +126,7 @@ encoded; see `crates/replay/src/recorder.rs`). The directory is
 
 ## Follow-ups recorded
 
-- Replay and `tools/mt5/export_session.py` neither read nor write the
+- Replay and `plugins/metatrader/tools/export_session.py` neither read nor write the
   `.deals` file yet — so `quantick-backtest --bars trades:N` refuses the
   kind, saying why, until a headless reader of the recording exists.
 - A control-plane call that sets the flow pane's bar spec (`trades:N` as

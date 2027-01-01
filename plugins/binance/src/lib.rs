@@ -8,10 +8,8 @@
 
 pub mod admission;
 pub mod backfill;
-pub mod backoff;
 pub mod book_feed;
 pub mod bridge;
-mod connect;
 pub mod continuity;
 pub mod day;
 pub mod depth;
@@ -19,16 +17,19 @@ pub mod history;
 pub mod klines;
 pub mod market;
 pub mod outbound;
-pub mod plan;
 mod quiet;
 pub mod reconnect;
 pub mod reference;
+pub mod replay;
 pub mod stream;
+pub mod symbols;
 pub mod tape;
 pub mod wire;
 
 pub use bridge::{Options, Venue, run};
 pub use market::BinanceMarket;
+use quantick_plugin_kit::connect;
+pub use quantick_plugin_kit::{backoff, plan};
 use quantick_plugin_protocol::PluginCapabilitiesWire;
 
 pub const PLUGIN_ID: &str = "binance";

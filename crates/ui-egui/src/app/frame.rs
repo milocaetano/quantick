@@ -26,7 +26,7 @@ use quantick_chart_interaction::frame_plan::StageScope;
 use quantick_chart_interaction::frame_tail_plan::{FrameTailPlan, FrameTailStage};
 use quantick_control_wire::{market_palette::show_palette, settings_sections::SettingsSection};
 use quantick_session::tab_shell::TabShell as _;
-use quantick_shell_runtime::frame_upkeep::{self, listed_markets};
+use quantick_shell_runtime::frame_upkeep;
 use quantick_shell_runtime::hand_calls::Hand as _;
 use quantick_sources::recovery::Stall;
 use quantick_ui_model::frame_settlement::{apply_layout_switches, maintain_indicators};
@@ -288,7 +288,7 @@ impl QuantickApp {
                     delete_confirm(&mut self.layout_adapter(), ctx);
                 }
             }
-            FrameStage::ReplayBrowser => self.draw_replay_browser_stage(ui),
+            FrameStage::ReplayBrowser => self.draw_replay_browser_stage(ui, is_focused),
             FrameStage::DrawingRail => self.draw_drawing_rail_stage(ui),
             FrameStage::Dock => self.draw_dock_stage(ui),
             FrameStage::PinnedInspector => {
@@ -353,8 +353,10 @@ impl QuantickApp {
     /// this repo's own bug class.
     fn draw_surface_stage(&mut self, ui: &mut egui::Ui, now: Instant) {
         let palette = &self.surfaces.market_palette.model_state;
-        let markets = (self.surfaces.hooks_pending() || palette.is_open())
-            .then(|| std::sync::Arc::new(listed_markets(self.as_window())));
+        let query = palette.open.as_ref().map(|open| open.query().to_owned());
+        let hooks = self.surfaces.hooks_pending();
+        let markets = frame_upkeep::palette_markets(self.as_window(), hooks, query.as_deref())
+            .map(std::sync::Arc::new);
         // On Home too: a save over a version that lands under the quit
         // question is refused once.
         let close = &self.chrome.window_menu.tab_workspace.close;
@@ -403,9 +405,12 @@ impl QuantickApp {
         }
     }
 
-    fn draw_replay_browser_stage(&mut self, ui: &mut egui::Ui) {
+    fn draw_replay_browser_stage(&mut self, ui: &mut egui::Ui, focused: bool) {
         let (asked, tabs, config) = (&mut self.chrome.windows, &self.runtime.tabs, &self.config);
-        let action = panels::draw_replay_browser(ui, &mut self.surfaces, tabs, config, asked);
+        let chart = focused.then(|| tabs.active_id());
+        let surface = &mut self.chrome.title_bar.surface;
+        let surfaces = &mut self.surfaces;
+        let action = panels::draw_replay_browser(ui, surfaces, tabs, config, asked, chart, surface);
         frame_calls::settle_replay_browser(self, action);
     }
 
@@ -414,6 +419,9 @@ impl QuantickApp {
         let open = self.surfaces.dock.tab() == Some(DockTab::Plugins);
         let dark = crate::theme::get(ui.ctx()).resolved.dark;
         let plugins = quantick_shell_runtime::plugin_panel::shown(self.as_window(), open, dark);
+        if plugins.as_ref().is_some_and(|shown| shown.raise) {
+            self.surfaces.dock.open_tab(DockTab::Plugins);
+        }
         let tabs = (rail.as_ref(), plugins.as_ref());
         let dock = panels::draw_dock(ui, &mut self.surfaces, &mut self.runtime, tabs);
         frame_calls::settle_dock(self, ui, dock)

@@ -30,7 +30,7 @@ pub use error::PluginError;
 pub use exec_session::{ExecSession, SILENCE_LIMIT_MS, SendRefused, SessionEvent, exec_session};
 pub use hub::{
     BOOK_EVENT_CHANNEL_CAPACITY, PluginNotice, PluginSessionHub, PluginSubscription,
-    SubscriberCommand,
+    SubscriberCommand, SymbolsAnswer, SymbolsRefused,
 };
 pub use process_end::may_still_run;
 pub use quantick_sources::plugin::{
@@ -40,9 +40,9 @@ pub use quantick_sources::plugin::{
     PluginTradeSide, PluginTradeWire, validate_plugin_id,
 };
 pub use supervisor::{
-    HANDSHAKE_TIMEOUT, LaunchOptions, MAX_LINE_BYTES, PluginHello, SHUTDOWN_GRACE_TIMEOUT,
-    SessionReader, SessionTransport, SessionWriter, SupervisedProcess, connect_accepted_stream,
-    generate_secret_hex, plugin_data_path, set_data_home,
+    DATA_DIR_ENV, HANDSHAKE_TIMEOUT, LaunchOptions, MAX_LINE_BYTES, PluginHello,
+    SHUTDOWN_GRACE_TIMEOUT, SessionReader, SessionTransport, SessionWriter, SupervisedProcess,
+    connect_accepted_stream, generate_secret_hex, plugin_data_path, set_data_home, tool_command,
 };
 
 /// Parse one NDJSON line received from a provider plugin.

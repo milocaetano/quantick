@@ -17,7 +17,9 @@ fn library(days: &[&str]) -> Library {
                 side_source: None,
                 has_quotes: false,
                 notes: Vec::new(),
+                provider: None,
                 has_context: false,
+                holed: false,
             })
             .collect(),
         problems: Vec::new(),
@@ -154,7 +156,6 @@ fn replay_scan_completion_preserves_requested_selection() {
         Some(2),
         "batch refresh follows the same path after its index moves"
     );
-    state.tab = BrowserTab::GetData;
     let downloaded = PathBuf::from("recordings/WINJ26/20260313.csv");
     assert!(
         Model::update(&mut state, Intent::Downloaded(downloaded))
@@ -173,7 +174,6 @@ fn replay_scan_completion_preserves_requested_selection() {
         Some(1),
         "final download picks the downloaded path"
     );
-    assert_eq!(state.tab, BrowserTab::Sessions);
     let missed = Model::update(
         &mut state,
         Intent::AutostartSelection {
@@ -326,56 +326,58 @@ fn replay_picker_and_arrival_request_one_local_operation() {
     assert_eq!(picked.folder_change, Some(Some("selected".into())));
     assert_eq!(state.stored.as_deref(), Some("selected"));
     assert!(matches!(
-        Model::update(
-            &mut state,
-            Intent::EnterDownload {
-                symbol: Some("WINJ26".into()),
-                explicit: false
-            }
-        )
-        .local,
-        Some(LocalEffect::EnterDownload { .. })
+        Model::update(&mut state, Intent::LookUp("WINJ26".into())).local,
+        Some(LocalEffect::LookUp { .. })
     ));
-    assert_eq!(
-        Model::update(
-            &mut state,
-            Intent::EnterDownload {
-                symbol: None,
-                explicit: false
-            }
-        ),
-        Effects::default(),
-        "staying on a tab is not another arrival"
-    );
-    assert!(
-        Model::update(
-            &mut state,
-            Intent::EnterDownload {
-                symbol: None,
-                explicit: true
-            }
-        )
-        .local
-        .is_some(),
-        "the explicit launch hook may ask again"
-    );
+    assert!(state.browser_open, "a look-up shows the page");
+    Model::update(&mut state, Intent::ScanCompleted(library(&["20260313"])));
+    let path = state.library.as_ref().unwrap().sessions[0].path.clone();
+    let played = Model::update(&mut state, Intent::Play(path.clone()));
+    assert!(state.autoplay, "Play plays");
+    assert!(matches!(played.local, Some(LocalEffect::Load { path: asked, .. }) if asked == path));
 }
 
 #[test]
 fn replay_offerings_rebuild_only_for_changed_borrowed_inputs_or_scan() {
     let mut state = State::default();
     Model::update(&mut state, Intent::ScanCompleted(library(&["20260313"])));
-    assert!(state.observe_market(Some("WINV26"), &["WINQ26", "WINV26", " "]));
-    assert_eq!(state.offered_symbols, ["WINV26", "WINQ26", "WINJ26"]);
-    let allocation = state.offered_symbols[0].as_ptr();
-    assert!(!state.observe_market(Some("WINV26"), &["WINQ26", "WINV26", " "]));
+    let listed = [
+        ("a", "WINQ26"),
+        ("a", "WINV26"),
+        ("b", "WINQ26"),
+        ("a", " "),
+    ];
+    assert!(state.observe_market(Some(("a", "WINV26")), &listed));
+    // Two providers of one symbol are two; a saved symbol keeps no provider.
     assert_eq!(
-        state.offered_symbols[0].as_ptr(),
+        offered(&state),
+        [
+            ("a", "WINV26"),
+            ("a", "WINQ26"),
+            ("b", "WINQ26"),
+            ("", "WINJ26")
+        ]
+    );
+    let allocation = state.offered_markets[0].1.as_ptr();
+    assert!(!state.observe_market(Some(("a", "WINV26")), &listed));
+    assert_eq!(
+        state.offered_markets[0].1.as_ptr(),
         allocation,
         "an unchanged paint retains the cached strings"
     );
-    assert!(state.observe_market(Some("WINJ26"), &["WINV26"]));
-    assert_eq!(state.offered_symbols, ["WINJ26", "WINV26"]);
+    assert!(state.observe_market(Some(("b", "WINJ26")), &[("a", "WINV26")]));
+    assert_eq!(offered(&state), [("b", "WINJ26"), ("a", "WINV26")]);
+    // A replayed symbol on a feed that does not list it gets no second chip.
+    assert!(state.observe_market(Some(("b", "WINV26")), &[("a", "WINV26")]));
+    assert_eq!(state.chart_market(), Some(("a", "WINV26")));
+    assert_eq!(offered(&state), [("a", "WINV26"), ("", "WINJ26")]);
+}
+
+fn offered(state: &State) -> Vec<(&str, &str)> {
+    let markets = state.offered_markets.iter();
+    markets
+        .map(|(provider, symbol)| (&**provider, &**symbol))
+        .collect()
 }
 
 // These semantic tests moved from app::replay_view. Their scan receipts are
@@ -508,7 +510,65 @@ fn an_emptied_field_forgets_the_pick_rather_than_storing_nothing() {
 fn the_offered_contracts_lead_with_the_chart_and_never_repeat() {
     let mut view = initialized(None, None);
     Model::update(&mut view, Intent::ScanCompleted(library(&[])));
-    view.observe_market(Some("WINV26"), &["WINQ26", "WINV26"]);
-    let offered = view.offered_symbols;
-    assert_eq!(offered, vec!["WINV26".to_owned(), "WINQ26".to_owned()]);
+    let catalogue = [("a", "WINQ26"), ("a", "WINV26")];
+    view.observe_market(Some(("a", "WINV26")), &catalogue);
+    assert_eq!(offered(&view), [("a", "WINV26"), ("a", "WINQ26")]);
+}
+
+/// A downloaded day takes the tab only while the tab still stands as Play
+/// left it, both when it lands and when its file is handed over.
+#[test]
+fn a_landed_day_plays_only_where_play_was_pressed() {
+    type Change = (
+        u64,
+        &'static str,
+        Option<&'static str>,
+        Option<&'static str>,
+    );
+    const SAME: Change = (1, "WINJ26", None, None);
+    let rows: [(Change, Option<&str>); 6] = [
+        (SAME, None),
+        ((2, "WINJ26", None, None), Some("you changed tabs")),
+        (
+            (1, "WDOJ26", None, None),
+            Some("the chart's source changed"),
+        ),
+        (
+            (1, "WINJ26", Some("other.csv"), None),
+            Some("the chart's source changed"),
+        ),
+        (
+            (1, "WINJ26", None, Some("a position or order is open")),
+            Some("a position or order is open"),
+        ),
+        (
+            (1, "WINJ26", None, Some("a strategy is armed")),
+            Some("a strategy is armed"),
+        ),
+    ];
+    let observe = |state: &mut State, (tab, symbol, replay, held): Change| {
+        state.observe_stand(tab, ("mt5", symbol), replay.map(Path::new), held);
+    };
+    let path = PathBuf::from("recordings/WINJ26/2026-03-16.csv");
+    for (change, why) in rows {
+        for before_landing in [true, false] {
+            let mut state = State::default();
+            observe(&mut state, SAME);
+            Model::update(&mut state, Intent::WantPlay);
+            if before_landing {
+                observe(&mut state, change);
+            }
+            let landed = Model::update(&mut state, Intent::Landed(path.clone()));
+            let loads = !before_landing || why.is_none();
+            assert_eq!(landed.local.is_some(), loads, "{change:?}");
+            observe(&mut state, change);
+            let opened = loads && {
+                let done = Model::update(&mut state, Intent::LoadCompleted(Ok(())));
+                done.open_loaded.is_some()
+            };
+            assert_eq!(opened, why.is_none(), "{change:?} {before_landing}");
+            let line = why.map(|why| format!("Saved, not played: {why}."));
+            assert_eq!(state.error, line, "{change:?} {before_landing}");
+        }
+    }
 }

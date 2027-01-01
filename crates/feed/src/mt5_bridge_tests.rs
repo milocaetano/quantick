@@ -26,10 +26,10 @@ impl TempTree {
 #[test]
 fn the_script_is_found_in_the_working_directory() {
     let tree = TempTree::new("cwd");
-    let script = tree.file("bridge/mt5/quantick_bridge.py");
+    let script = tree.file("plugins/metatrader/bridge/quantick_bridge.py");
     assert_eq!(
         resolve_script(
-            "bridge/mt5/quantick_bridge.py",
+            "plugins/metatrader/bridge/quantick_bridge.py",
             std::slice::from_ref(&tree.1)
         ),
         Some(script)
@@ -41,18 +41,18 @@ fn the_script_is_found_from_a_binary_deep_in_target() {
     // The case a double-clicked build hits: the executable sits three
     // levels below the folder that ships the bridge.
     let tree = TempTree::new("target");
-    let script = tree.file("bridge/mt5/quantick_bridge.py");
+    let script = tree.file("plugins/metatrader/bridge/quantick_bridge.py");
     std::fs::create_dir_all(tree.0.join("target/release")).expect("create target");
     let exe_dir = tree.0.join("target/release");
     assert_eq!(
-        resolve_script("bridge/mt5/quantick_bridge.py", &[exe_dir]),
+        resolve_script("plugins/metatrader/bridge/quantick_bridge.py", &[exe_dir]),
         Some(script)
     );
 }
 
 #[test]
 fn the_script_beside_the_executable_wins_and_the_old_order_follows() {
-    const SCRIPT: &str = "bridge/mt5/quantick_bridge.py";
+    const SCRIPT: &str = "plugins/metatrader/bridge/quantick_bridge.py";
     let tree = TempTree::new("order");
     let started_from = tree.file(&format!("started/{SCRIPT}"));
     let checkout = tree.file(&format!("checkout/{SCRIPT}"));
@@ -71,7 +71,7 @@ fn the_script_beside_the_executable_wins_and_the_old_order_follows() {
     ] {
         let roots = [cwd.clone(), exe_dir.clone()];
         assert_eq!(
-            resolve_relative(Path::new(SCRIPT), Some(exe_dir.as_path()), &roots).as_ref(),
+            resolve_relative(Path::new(SCRIPT), None, Some(exe_dir.as_path()), &roots).as_ref(),
             Some(found),
             "{row}"
         );
@@ -79,11 +79,60 @@ fn the_script_beside_the_executable_wins_and_the_old_order_follows() {
 }
 
 #[test]
+fn a_saved_old_script_path_finds_the_moved_script() {
+    let tree = TempTree::new("moved");
+    for name in ["quantick_bridge.py", "quantick_bridge_exec.py"] {
+        let new = tree.file(&format!("app/plugins/metatrader/bridge/{name}"));
+        let root = [tree.0.join("app")];
+        let absolute = tree.0.join("app/bridge/mt5").join(name);
+        for written in [
+            format!("bridge/mt5/{name}"),
+            format!("bridge\\mt5\\{name}"),
+            absolute.to_string_lossy().into_owned(),
+        ] {
+            let found = resolve_script(&written, &root);
+            assert_eq!(found.as_ref(), Some(&new), "{written}");
+        }
+    }
+}
+
+#[test]
+fn an_old_script_still_there_wins_except_beside_the_executable() {
+    const OLD: &str = "bridge/mt5/quantick_bridge_exec.py";
+    const NEW: &str = "plugins/metatrader/bridge/quantick_bridge_exec.py";
+    let tree = TempTree::new("leftover");
+    let (left, shipped) = (
+        tree.file(&format!("app/{OLD}")),
+        tree.file(&format!("app/{NEW}")),
+    );
+    let app = tree.0.join("app");
+    let elsewhere = tree.0.join("a/b/c/d");
+    let moved = moved_script(OLD);
+    for (row, exe_dir, root, found) in [
+        ("an update over an old install", &app, &app, &shipped),
+        ("the trader's own folder", &elsewhere, &app, &left),
+    ] {
+        let roots = std::slice::from_ref(root);
+        assert_eq!(
+            resolve_relative(Path::new(OLD), moved.as_deref(), Some(exe_dir), roots).as_ref(),
+            Some(found),
+            "{row}"
+        );
+    }
+    let absolute = left.to_string_lossy();
+    assert_eq!(
+        resolve_script(&absolute, &[]),
+        Some(left.clone()),
+        "as written"
+    );
+}
+
+#[test]
 fn a_script_that_is_nowhere_is_reported_as_missing() {
     let tree = TempTree::new("missing");
     assert_eq!(
         resolve_script(
-            "bridge/mt5/quantick_bridge.py",
+            "plugins/metatrader/bridge/quantick_bridge.py",
             std::slice::from_ref(&tree.1)
         ),
         None
@@ -110,9 +159,9 @@ fn an_absolute_path_is_taken_as_written() {
 #[test]
 fn a_directory_never_passes_for_a_script() {
     let tree = TempTree::new("dir");
-    std::fs::create_dir_all(tree.0.join("bridge/mt5")).expect("create dirs");
+    std::fs::create_dir_all(tree.0.join("plugins/metatrader/bridge")).expect("create dirs");
     assert_eq!(
-        resolve_script("bridge/mt5", std::slice::from_ref(&tree.1)),
+        resolve_script("plugins/metatrader/bridge", std::slice::from_ref(&tree.1)),
         None
     );
 }
@@ -463,7 +512,7 @@ async fn a_missing_script_is_reported_before_anything_is_launched() {
         assert_eq!(headline, "The MetaTrader bridge script was not found");
         for part in [
             &*format!("Looked for {script}"),
-            "bridge/mt5 beside the app",
+            "plugins/metatrader/bridge beside the app",
             "press Reconnect,",
             "restart quantick.",
         ] {

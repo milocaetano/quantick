@@ -43,16 +43,18 @@ use quantick_ui_model::indicator_settings::Intent as SettingsIntent;
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record::{self, PaneRecordRead};
 use quantick_workspace::arrangement::Arrangement;
+use quantick_workspace::arrangement::TabRuntime as _;
 use quantick_workspace::canvas::{CanvasCommand, CanvasRect, CanvasRefusal, CanvasState};
 use quantick_workspace::canvas::{Drawn, LayoutPreset};
 use quantick_workspace::canvas_layout::recipe_canvas;
 use quantick_workspace::dock::DockTab;
-use quantick_workspace::market_list::RecentMarkets;
+use quantick_workspace::market_list::{RecentMarkets, SearchExtras};
 
 use super::{WorkspaceOwners, live_recipe};
 use crate::arrangement_adapter::ArrangementChrome;
 use crate::indicator_ops;
 use crate::layout_adapter::LayoutChrome;
+use crate::market_search;
 
 /// What the window, palette, canvas and desk owners need of the window's painted chrome.
 pub trait WindowChrome<S: TabShell> {
@@ -115,6 +117,16 @@ where
     S::Flow: FlowLayers + ConfigDoor,
     C: WindowChrome<S> + ArrangementChrome<S> + LayoutChrome<S>,
 {
+    /// The settings form goes when the drawer is hidden or turned elsewhere.
+    fn drops_edits(&self, act: &WindowAct) -> bool {
+        let leaves = match act {
+            WindowAct::ToggleDock => true,
+            WindowAct::OpenDockTab(tab) => *tab != DockTab::Plugins,
+            _ => false,
+        };
+        leaves && self.runtime.plugin_panel.form_edited()
+    }
+
     fn act(&mut self, act: WindowAct) -> bool {
         match act {
             WindowAct::ToggleDock => self.chrome.toggle_dock(),
@@ -171,7 +183,14 @@ where
         let lists = (&*self.config, &*self.added_symbols);
         let recent = self.chrome.recent_markets();
         let book = self.runtime.workspace.files.book();
-        tab_record::market_snapshot(&self.runtime.tabs, lists, book, recent)
+        let mut listed = tab_record::market_snapshot(&self.runtime.tabs, lists, book, recent);
+        listed.extras.opened = self.added_symbols.opened().to_vec();
+        listed
+    }
+    fn search_markets(&mut self, query: &str, by_call: bool) -> SearchExtras {
+        let tabs = &self.runtime.tabs;
+        let this_feed = tabs[tabs.active_index()].feed().to_owned();
+        market_search::extras(self.config, &this_feed, query, by_call)
     }
     fn market_tabs(&mut self) -> Box<dyn MarketTabs + '_> {
         Box::new(self)

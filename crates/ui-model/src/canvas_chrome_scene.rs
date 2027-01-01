@@ -34,6 +34,7 @@ pub fn focus_frame([left, top, right, bottom]: [f32; 4], width_px: f32) -> Scene
 
 /// Size of the count on a handle, in fixed points.
 const HANDLE_COUNT_FONT_PX: f32 = 11.0;
+const HANDLE_ONE_FONT_PX: f32 = 9.0;
 
 /// The handle of folded panes: its outline, its fill and the count on it.
 /// `on_flow`: it lies on the order flow's header.
@@ -42,10 +43,10 @@ pub fn fold_handle(handle: RailHandle, on_flow: bool) -> Vec<ScenePrim> {
     let (at, [left, top, right, bottom]) = (handle.rect, handle.outline);
     let (fill, ink) = match (handle.lit, handle.count) {
         (true, _) => (Token::FoldHandleHover, Token::FoldHandleEdge),
-        (false, Some(_)) => (Token::FoldCount, Token::FoldCountInk),
+        (false, Some(2..)) => (Token::FoldCount, Token::FoldCountInk),
         // The flow pane's header is dark in Light too.
-        (false, None) if on_flow => (Token::FlowKeyUnlitInk, Token::FoldHandleEdge),
-        (false, None) => (Token::FoldHandle, Token::FoldHandleEdge),
+        (false, _) if on_flow => (Token::FlowKeyUnlitInk, Token::FoldHandleEdge),
+        (false, _) => (Token::FoldHandle, Token::FoldHandleEdge),
     };
     let around = [
         at.x - left,
@@ -68,8 +69,12 @@ pub fn fold_handle(handle: RailHandle, on_flow: bool) -> Vec<ScenePrim> {
             align: Align::InkCentre,
             font: FixedFont {
                 family: FontFamily::Proportional,
-                size: HANDLE_COUNT_FONT_PX,
-                bold: true,
+                size: if count > 1 {
+                    HANDLE_COUNT_FONT_PX
+                } else {
+                    HANDLE_ONE_FONT_PX
+                },
+                bold: count > 1,
                 italic: false,
             },
             wrap: None,

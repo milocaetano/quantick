@@ -6,4 +6,4 @@ Include the version or commit, your operating system, the steps to reproduce it,
 
 A log file from `Documents/Quantick/logs` may name your trading account and broker server. Read it, and remove what you do not want to share, before you attach it.
 
-In scope: the app, the MetaTrader bridge scripts in [`bridge/mt5`](bridge/mt5), and the release packages.
+In scope: the app, the MetaTrader bridge scripts in [`plugins/metatrader/bridge`](plugins/metatrader/bridge), and the release packages.

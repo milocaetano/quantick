@@ -1,44 +1,25 @@
-//! Downloading a replay session, and where the data comes from.
+//! Downloading a replay session: a provider's `[replay]` command, run once per
+//! question and never over its live session, so a download cannot stall a chart
+//! being traded on.
 //!
-//! Market Replay could always *play* a recording; making one was a command
-//! line. This is the port that closes that gap: a [`SessionSource`] knows how
-//! to ask a provider which days it holds and how to write the two files
-//! `quantick-replay` reads. MetaTrader is the first implementation and is not
-//! privileged — a second provider registers here and the interface does not
-//! change.
-//!
-//! # Why a separate process, not the live bridge
-//!
-//! A tape export moves tens of millions of ticks. Sharing the streaming
-//! bridge's socket with that would let a download stall — or take down — a
-//! chart someone is trading on, and would need the EA attached to a chart. The
-//! MetaTrader source therefore launches `tools/mt5/export_session.py` once per
-//! request and reads its progress off stderr, reusing the interpreter
-//! resolution the live bridge already owns.
-//!
-//! # What is pure here, and what is not
-//!
-//! Everything that decides *what* to run and *what a line means* is pure and
-//! tested: [`Mt5SessionSource::command`] builds the argv, [`parse_event`] turns
-//! one stderr line into a [`DownloadEvent`]. Only [`run`] touches a process,
-//! which is what lets a second, fake source drive the whole interface in tests
-//! without MetaTrader, Python, or a network.
+//! [`ManifestSource::arguments`] is pure; only [`run`] touches a process. Its
+//! stderr speaks [`ReplayAnswer`].
 
 use quantick_engine::invariant::Invariant;
+use quantick_plugin_host::{DATA_DIR_ENV, MAX_LINE_BYTES};
 use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStderr, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
 
 use quantick_replay::download_selection::DayTemplate;
+use quantick_sources::plugin::{PluginManifest, ReplayAnswer};
 
 use crate::mt5_bridge;
-use quantick_sources::config::METATRADER;
-
-/// Where `export_session.py` lives, relative to the repository root.
-const EXPORT_SCRIPT: &str = "tools/mt5/export_session.py";
 
 /// Trading days of context offered by default.
 ///
@@ -72,15 +53,8 @@ pub struct DownloadRequest {
     pub context_sessions: u32,
     /// Replay folder to write into.
     pub out_dir: PathBuf,
-    /// The broker's clock, as seconds ahead of UTC, when the trader had to
-    /// state it.
-    ///
-    /// `None` asks the provider to measure it. Measuring needs a fresh tick,
-    /// which needs an open market — and replays are downloaded after the
-    /// close, which is exactly when there is none. So the interface can hand
-    /// the answer over instead of failing, and says that it was declared
-    /// rather than measured.
-    pub utc_offset_s: Option<i32>,
+    /// What the user answered to the source's questions, as `(key, value)`.
+    pub answers: Vec<(String, String)>,
 }
 
 impl DownloadRequest {
@@ -97,7 +71,7 @@ impl DownloadRequest {
         DayTemplate {
             symbol: self.symbol.clone(),
             context_sessions: self.context_sessions,
-            utc_offset_s: self.utc_offset_s,
+            answers: self.answers.clone(),
             out_dir: self.out_dir.clone(),
         }
     }
@@ -110,77 +84,8 @@ impl DownloadRequest {
             day: Some(day),
             context_sessions: template.context_sessions,
             out_dir: template.out_dir.clone(),
-            utc_offset_s: template.utc_offset_s,
+            answers: template.answers.clone(),
         }
-    }
-}
-
-/// The refusals about the machine or the instrument rather than the day:
-/// every other day of the same request would be refused the same way.
-const NO_PACKAGE: &str = "the MetaTrader 5 Python package is not installed";
-const NO_TERMINAL: &str = "quantick could not reach the MetaTrader 5 terminal";
-const NO_CLOCK: &str = "quantick does not know this broker's clock offset yet";
-const NOT_SERVED: &str = "the terminal does not serve ";
-const NOT_STARTED: &str = " could not be started: ";
-
-/// Something that happened during a download, in the interface's terms.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DownloadEvent {
-    /// The provider holds data for these days, `YYYY-MM-DD`, ascending.
-    DaysAvailable {
-        /// The instrument they belong to.
-        symbol: String,
-        /// Days a tape can be fetched for.
-        days: Vec<String>,
-    },
-    /// Ticks written so far.
-    Progress {
-        /// Count, not a fraction: the total is not known until the end.
-        ticks: u64,
-    },
-    /// The tape landed.
-    TapeWritten {
-        /// Where it landed.
-        path: PathBuf,
-        /// How many prints it holds.
-        ticks: u64,
-        /// How big it is on disk.
-        bytes: u64,
-    },
-    /// The context candles landed.
-    ContextWritten {
-        /// Trading days of candles served.
-        sessions: u32,
-        /// Whether the provider served every session that was asked for.
-        complete: bool,
-    },
-    /// The whole request finished; the tape is at `tape`.
-    Done {
-        /// The session file to open.
-        tape: PathBuf,
-    },
-    /// The request failed, with the one thing to do about it.
-    Failed {
-        /// What happened, in the user's terms.
-        headline: String,
-        /// The single next step, when there is one.
-        fix: Option<String>,
-    },
-}
-
-impl DownloadEvent {
-    /// Whether this is a refusal every day of the same request would repeat
-    /// — no Python package, no terminal, an unknown broker clock, a symbol
-    /// the broker does not serve, an exporter that cannot start — rather
-    /// than one about this day alone.
-    #[must_use]
-    pub fn refuses_every_day(&self) -> bool {
-        let DownloadEvent::Failed { headline, .. } = self else {
-            return false;
-        };
-        [NO_PACKAGE, NO_TERMINAL, NO_CLOCK].contains(&headline.as_str())
-            || headline.starts_with(NOT_SERVED)
-            || headline.contains(NOT_STARTED)
     }
 }
 
@@ -192,11 +97,17 @@ pub enum DownloadError {
         /// What was looked for.
         looked_for: String,
     },
-    /// No Python interpreter could be launched.
+    /// No interpreter could be launched.
     NoInterpreter {
         /// The names that were tried.
         tried: String,
     },
+    /// The provider's manifest declares no `[replay]` command.
+    NoCommand,
+    /// The plugin's program is not one quantick starts, and why.
+    Refused(String),
+    /// The provider is switched off; carries its name.
+    TurnedOff(String),
 }
 
 impl DownloadError {
@@ -209,9 +120,12 @@ impl DownloadError {
                  repository, or copy the tools folder next to the executable."
             ),
             DownloadError::NoInterpreter { tried } => format!(
-                "No Python interpreter was found (tried {tried}). Install \
-                 Python 3 and make sure it is on PATH."
+                "No interpreter was found (tried {tried}). Install it and \
+                 make sure it is on PATH."
             ),
+            DownloadError::NoCommand => "Pick a provider that can download days.".to_string(),
+            DownloadError::Refused(_) => "Install the plugin again.".to_string(),
+            DownloadError::TurnedOff(_) => "Turn it on in the plugin list.".to_string(),
         }
     }
 }
@@ -222,200 +136,81 @@ impl std::fmt::Display for DownloadError {
             DownloadError::ScriptMissing { looked_for } => {
                 write!(f, "the exporter {looked_for} was not found")
             }
-            DownloadError::NoInterpreter { .. } => write!(f, "no Python interpreter was found"),
+            DownloadError::NoInterpreter { .. } => write!(f, "no interpreter was found"),
+            DownloadError::NoCommand => write!(f, "this provider has no download"),
+            DownloadError::Refused(why) => f.write_str(why),
+            DownloadError::TurnedOff(name) => write!(f, "{name} is turned off"),
         }
     }
 }
 
-/// Turn one line of an exporter's stderr into an event.
-///
-/// Unknown codes and non-JSON lines are `None`: every line still reaches the
-/// log verbatim, and a provider that grows a new diagnostic must never break a
-/// download that is already running.
-#[must_use]
-pub fn parse_event(line: &str) -> Option<DownloadEvent> {
-    let value: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
-    let code = value.get("event_code")?.as_str()?;
-    let text = |key: &str| value.get(key).and_then(|v| v.as_str()).map(str::to_owned);
-    let number = |key: &str| value.get(key).and_then(serde_json::Value::as_u64);
-
-    match code {
-        "EXPORT_DAYS_AVAILABLE" => Some(DownloadEvent::DaysAvailable {
-            symbol: text("symbol").unwrap_or_default(),
-            days: value
-                .get("days")?
-                .as_array()?
-                .iter()
-                .filter_map(|d| d.as_str().map(str::to_owned))
-                .collect(),
-        }),
-        "EXPORT_TAPE_PROGRESS" => Some(DownloadEvent::Progress {
-            ticks: number("ticks")?,
-        }),
-        "EXPORT_TAPE_WRITTEN" => Some(DownloadEvent::TapeWritten {
-            path: PathBuf::from(text("path")?),
-            ticks: number("ticks").unwrap_or_default(),
-            bytes: number("bytes").unwrap_or_default(),
-        }),
-        "EXPORT_CONTEXT_WRITTEN" => Some(DownloadEvent::ContextWritten {
-            sessions: u32::try_from(number("sessions").unwrap_or_default()).unwrap_or(u32::MAX),
-            complete: value
-                .get("complete")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(true),
-        }),
-        "EXPORT_DONE" => Some(DownloadEvent::Done {
-            tape: PathBuf::from(text("tape")?),
-        }),
-        // Every failure the exporter can report carries a `fix`, and every one
-        // of them is something the person at the keyboard can act on: the
-        // terminal is closed, the symbol is misspelled, the day is a holiday.
-        // Surfacing the raw MT5 error code instead would be the difference
-        // between a user who fixes it and one who files a bug.
-        "EXPORT_PKG_MISSING" => Some(DownloadEvent::Failed {
-            headline: NO_PACKAGE.to_string(),
-            fix: text("fix"),
-        }),
-        "EXPORT_ATTACH_FAILED" => Some(DownloadEvent::Failed {
-            headline: NO_TERMINAL.to_string(),
-            fix: text("fix"),
-        }),
-        "EXPORT_SYMBOL_UNKNOWN" | "EXPORT_SYMBOL_UNAVAILABLE" => Some(DownloadEvent::Failed {
-            headline: format!(
-                "{NOT_SERVED}{}",
-                text("symbol").unwrap_or_else(|| "this symbol".to_string())
-            ),
-            fix: text("fix"),
-        }),
-        "EXPORT_TAPE_EMPTY" => Some(DownloadEvent::Failed {
-            headline: format!(
-                "{} has no trades on {}",
-                text("symbol").unwrap_or_else(|| "this symbol".to_string()),
-                text("day").unwrap_or_else(|| "that day".to_string())
-            ),
-            fix: text("fix"),
-        }),
-        "EXPORT_TAPE_FAILED" => Some(DownloadEvent::Failed {
-            headline: "the terminal served no ticks for that day".to_string(),
-            fix: text("fix"),
-        }),
-        "EXPORT_UTC_OFFSET_UNMEASURED" => Some(DownloadEvent::Failed {
-            headline: NO_CLOCK.to_string(),
-            fix: text("fix"),
-        }),
-        _ => None,
-    }
-}
-
-/// A provider that can list and download replay sessions.
-///
-/// One method, deliberately: everything a source has to decide is *what
-/// command answers this request*. Running it, reading its progress and
-/// cancelling it are the same for every provider and live in [`run`].
+/// A provider that can list and download replay sessions: what command answers
+/// a request. Running it, reading it and cancelling it live in [`run`].
 pub trait SessionSource: Send + Sync {
-    /// Name for the interface, e.g. `MetaTrader 5`.
+    /// Name for the interface.
     fn label(&self) -> String;
 
-    /// The provider whose instruments this source can actually deliver.
-    ///
-    /// The browser offers contracts to click, and a contract this source
-    /// cannot serve is a click that ends in a refusal — a MetaTrader exporter
-    /// asked for `BTCUSDT` because that is what the chart behind the window
-    /// happens to show. Answering here keeps that judgement with the source
-    /// that knows, rather than in the caller that would have to be edited
-    /// again for the next one.
-    fn provider(&self) -> &'static str;
-
-    /// The commands that could answer `request`, best first.
-    ///
-    /// A list rather than one command because launching is where Windows
-    /// disagrees with itself: `python` is often a Store stub that exits
-    /// immediately, and the real interpreter answers to `py`. The runner tries
-    /// each in turn and keeps the first that starts — the same order the live
-    /// bridge already uses, so a machine that streams can also download.
+    /// The commands that could answer `request`, best first: on Windows
+    /// `python` is often a Store stub and the real interpreter is `py`.
     ///
     /// # Errors
     ///
-    /// [`DownloadError`] when the provider cannot be invoked at all — a
-    /// missing script, no interpreter to try. A provider that *can* run
-    /// reports its own problems as [`DownloadEvent::Failed`] instead, so the
-    /// user reads them in the same place.
+    /// [`DownloadError`] when the command cannot be invoked at all.
     fn commands(&self, request: &DownloadRequest) -> Result<Vec<Command>, DownloadError>;
 }
 
-/// Downloads served by the MetaTrader 5 terminal this machine is logged in to.
-pub struct Mt5SessionSource {
-    /// How to launch Python, from the same setting the live bridge uses.
-    interpreter: String,
-    /// Where to look for the exporter script.
+/// What downloads a provider's days, looked up as each request starts: a
+/// plugin turned off or replaced since the last one answers as it stands now.
+pub type Lookup = Box<dyn Fn(&str) -> Result<Box<dyn SessionSource>, DownloadError>>;
+
+/// The `[replay]` command of a provider's manifest.
+pub struct ManifestSource {
+    manifest: PluginManifest,
+    /// An installed plugin's folder and declared hash; `None` for a provider
+    /// built into quantick.
+    plugin: Option<(PathBuf, Option<String>)>,
+    /// Where to look for the command's script.
     roots: Vec<PathBuf>,
-    /// Where the live bridge wrote this broker's measured clock, when the
-    /// platform has a durable home for it.
-    ///
-    /// Resolved once here rather than read inside `arguments`, which must stay
-    /// pure: an argv that depends on the machine cannot be asserted in a test,
-    /// and this flag would then be the one part of the command line no test
-    /// covers.
-    clock_cache: Option<PathBuf>,
+    /// Handed to the command as [`DATA_DIR_ENV`].
+    data_dir: Option<PathBuf>,
 }
 
-impl Mt5SessionSource {
-    /// A source that resolves Python and the script the way the bridge does.
-    ///
-    /// `shelf_dir` is the trader's own folder, handed in rather than looked
-    /// up: where a machine keeps a user's documents is the application's
-    /// question, and this crate does not get to ask it. `None` means the
-    /// platform has no durable home for the cache, which is a normal answer
-    /// and not an error — the same contract [`mt5_bridge::clock_cache_path`]
-    /// already states.
+impl ManifestSource {
+    /// `data_dir` is the user's own folder, where the live bridge leaves what
+    /// it measured; `None` where the platform has none.
     #[must_use]
-    pub fn new(interpreter: &str, shelf_dir: Option<&Path>) -> Self {
+    pub fn new(manifest: &PluginManifest, data_dir: Option<&Path>) -> Self {
         Self {
-            interpreter: interpreter.to_string(),
+            manifest: manifest.clone(),
+            plugin: None,
             roots: mt5_bridge::default_search_roots(),
-            clock_cache: mt5_bridge::clock_cache_path(shelf_dir),
+            data_dir: data_dir.map(Path::to_path_buf),
         }
     }
 
-    /// The same, looking for the script under `roots` — for tests.
-    #[cfg(test)]
+    /// An installed plugin in `folder`, its program started as the live one is.
     #[must_use]
-    pub fn with_roots(interpreter: &str, roots: Vec<PathBuf>, shelf_dir: Option<&Path>) -> Self {
+    pub fn installed(manifest: PluginManifest, folder: PathBuf, hash: Option<String>) -> Self {
         Self {
-            interpreter: interpreter.to_string(),
-            roots,
-            clock_cache: mt5_bridge::clock_cache_path(shelf_dir),
+            manifest,
+            plugin: Some((folder, hash)),
+            roots: Vec::new(),
+            data_dir: None,
         }
     }
 
-    /// The arguments `export_session.py` is called with, in order.
-    ///
-    /// Split out from [`command`](Self::command) so the mapping from a
-    /// request to a command line is testable without a Python on the machine.
+    /// The arguments after the command's own, in order.
     #[must_use]
-    pub fn arguments(
-        script: &Path,
-        request: &DownloadRequest,
-        clock_cache: Option<&Path>,
-    ) -> Vec<String> {
+    pub fn arguments(request: &DownloadRequest) -> Vec<String> {
         let mut args = vec![
-            script.display().to_string(),
             "--symbol".to_string(),
             request.symbol.clone(),
             "--out".to_string(),
             request.out_dir.display().to_string(),
         ];
-        if let Some(offset) = request.utc_offset_s {
-            args.push("--utc-offset-s".to_string());
-            args.push(offset.to_string());
-        }
-        // Where the live bridge wrote down this broker's clock. Without it the
-        // exporter only knows the copy inside its own checkout, and after the
-        // close — when replays are actually downloaded — no offset means no
-        // download at all.
-        if let Some(cache) = clock_cache {
-            args.push("--clock-cache".to_string());
-            args.push(cache.display().to_string());
+        for (key, value) in &request.answers {
+            args.push(format!("--{key}"));
+            args.push(value.clone());
         }
         match &request.day {
             Some(day) => {
@@ -430,43 +225,55 @@ impl Mt5SessionSource {
     }
 }
 
-impl SessionSource for Mt5SessionSource {
+impl SessionSource for ManifestSource {
     fn label(&self) -> String {
-        "MetaTrader 5".to_string()
-    }
-
-    fn provider(&self) -> &'static str {
-        METATRADER
+        self.manifest.name.clone()
     }
 
     fn commands(&self, request: &DownloadRequest) -> Result<Vec<Command>, DownloadError> {
-        let script = mt5_bridge::resolve_script(EXPORT_SCRIPT, &self.roots).ok_or_else(|| {
-            DownloadError::ScriptMissing {
-                looked_for: EXPORT_SCRIPT.to_string(),
-            }
-        })?;
-        let candidates = mt5_bridge::interpreter_candidates(&self.interpreter);
-        if candidates.is_empty() {
-            return Err(DownloadError::NoInterpreter {
-                tried: self.interpreter.clone(),
-            });
+        let declared = self.manifest.replay.as_ref();
+        let Some((program, rest)) = declared.and_then(|replay| replay.command.split_first()) else {
+            return Err(DownloadError::NoCommand);
+        };
+        if let (Some((folder, hash)), Some(replay)) = (&self.plugin, declared) {
+            let (id, argv) = (&self.manifest.id, &replay.command);
+            let mut command = quantick_plugin_host::tool_command(id, argv, folder, hash.as_deref())
+                .map_err(|error| DownloadError::Refused(error.to_string()))?;
+            // It runs in its own folder, where a relative path names another.
+            let mut request = request.clone();
+            request.out_dir = std::path::absolute(&request.out_dir).unwrap_or(request.out_dir);
+            command.args(Self::arguments(&request));
+            return Ok(vec![command]);
         }
-        let args = Self::arguments(&script, request, self.clock_cache.as_deref());
-        Ok(candidates
+        let mut args = rest.to_vec();
+        if let Some(script) = args.first_mut() {
+            let found = mt5_bridge::resolve_script(script, &self.roots).ok_or_else(|| {
+                DownloadError::ScriptMissing {
+                    looked_for: script.clone(),
+                }
+            })?;
+            *script = found.display().to_string();
+        }
+        args.extend(Self::arguments(request));
+        Ok(mt5_bridge::interpreter_candidates(program)
             .into_iter()
             .map(|program| {
                 let mut command = Command::new(program);
                 command.args(&args);
+                match &self.data_dir {
+                    Some(dir) => command.env(DATA_DIR_ENV, dir),
+                    None => command.env_remove(DATA_DIR_ENV),
+                };
                 command
             })
             .collect())
     }
 }
 
-/// A download in flight.
+/// A download in flight. Dropping it stops its command, after [`EXIT_GRACE`].
 pub struct DownloadJob {
-    /// Events as they arrive; the sender is dropped when the job ends.
-    pub events: Receiver<DownloadEvent>,
+    /// Answers as they arrive; the sender is dropped when the job ends.
+    pub events: Receiver<ReplayAnswer>,
     cancelled: Arc<AtomicBool>,
 }
 
@@ -474,7 +281,7 @@ impl DownloadJob {
     /// A job whose worker is already gone: the receiver end alone, with
     /// nothing behind it.
     ///
-    /// What a cancel, a killed terminal and a crashed exporter all look like
+    /// What a killed terminal and a crashed exporter look like
     /// to the panel draining it — a channel that only ever says
     /// `Disconnected`. Lets the paths that have to survive that be tested
     /// without a process, which is the only way they are exercised at all.
@@ -484,10 +291,10 @@ impl DownloadJob {
     /// is false when this crate is compiled as a dependency, and the panel that
     /// needs this constructor is in `app`, one crate up.
     #[must_use]
-    pub fn stopped_for_test(events: Receiver<DownloadEvent>) -> Self {
+    pub fn stopped_for_test(events: Receiver<ReplayAnswer>) -> Self {
         Self {
             events,
-            cancelled: Arc::new(AtomicBool::new(true)),
+            cancelled: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -495,11 +302,17 @@ impl DownloadJob {
 impl DownloadJob {
     /// Ask the download to stop.
     ///
-    /// The exporter writes each file beside its destination and moves it into
-    /// place only once whole, so a cancelled download leaves nothing the
+    /// The process is killed at once, silent or not. The exporter writes each
+    /// file beside its destination and moves it into place only once whole, so a cancelled download leaves nothing the
     /// session browser would list as a playable day.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether [`Self::cancel`] was asked.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
     }
 }
 
@@ -521,10 +334,11 @@ pub fn run(
     let cancelled = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&cancelled);
     let label = source.label();
+    let out_dir = request.out_dir.clone();
 
     std::thread::Builder::new()
         .name("quantick-replay-download".into())
-        .spawn(move || pump(commands, &label, &tx, &flag))
+        .spawn(move || pump(commands, &label, &out_dir, &tx, &flag))
         .invariant("spawn replay download thread");
 
     Ok(DownloadJob {
@@ -545,22 +359,107 @@ const FAILURE_TAIL_LINES: usize = 4;
 /// `None` when it said nothing: an empty box under a headline would be one
 /// more thing to interpret, and silence is already reported by the headline.
 fn last_words<'a>(tail: impl Iterator<Item = &'a str>) -> Option<String> {
-    let body: Vec<&str> = tail.collect();
+    let body: Vec<String> = tail.map(short).collect();
     if body.is_empty() {
         return None;
     }
     Some(format!("It last said:\n{}", body.join("\n")))
 }
 
+/// The most of one line logged or shown.
+const SHOWN_CHARS: usize = 300;
+
+fn short(line: &str) -> String {
+    line.chars().take(SHOWN_CHARS).collect()
+}
+
+/// Nothing outside the folder asked for is ever opened: a landed day is a
+/// file under `out_dir`, links followed, or the download failed.
+fn trusted(answer: ReplayAnswer, label: &str, out_dir: &Path) -> ReplayAnswer {
+    let ReplayAnswer::Done { tape } = &answer else {
+        return answer;
+    };
+    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    let mut both = real(tape).zip(real(out_dir)).into_iter();
+    if both.any(|(tape, out_dir)| tape.starts_with(out_dir) && tape.is_file()) {
+        return answer;
+    }
+    ReplayAnswer::Failed {
+        headline: format!("{label} named no file of the replay folder"),
+        fix: None,
+        every_day: true,
+        ask: None,
+    }
+}
+
+/// How long a cancel may wait on a command that says nothing.
+const CANCEL_POLL: Duration = Duration::from_millis(50);
+
+/// How long a command may take to leave once it has answered or its job is
+/// dropped: time to delete what it no longer needs.
+const EXIT_GRACE: Duration = Duration::from_secs(5);
+
+/// Whether the command is to be killed now: at once on a cancel, else when
+/// `due` passes. A dropped job, which held the flag's other half, sets it.
+fn must_stop(cancelled: &Arc<AtomicBool>, due: &mut Option<Instant>) -> bool {
+    if Arc::strong_count(cancelled) == 1 {
+        due.get_or_insert_with(|| Instant::now() + EXIT_GRACE);
+    }
+    cancelled.load(Ordering::Relaxed) || due.is_some_and(|due| Instant::now() >= due)
+}
+
+/// Wait for the command to exit, still ready to kill it.
+fn leave(
+    child: &mut Child,
+    cancelled: &Arc<AtomicBool>,
+    mut due: Option<Instant>,
+) -> std::io::Result<ExitStatus> {
+    loop {
+        if must_stop(cancelled, &mut due) {
+            let _ = child.kill();
+            return child.wait();
+        }
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        std::thread::sleep(CANCEL_POLL);
+    }
+}
+
+/// The lines of `stderr`, read on their own thread: a read that blocks must not
+/// keep a cancel waiting.
+fn lines_of(stderr: ChildStderr) -> Receiver<String> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(64);
+    std::thread::Builder::new()
+        .name("quantick-replay-stderr".into())
+        .spawn(move || {
+            let mut reader = BufReader::new(stderr);
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                // A longer line comes in pieces, none of which is an answer.
+                let mut capped = (&mut reader).take(MAX_LINE_BYTES as u64);
+                if !matches!(capped.read_until(b'\n', &mut line), Ok(1..)) {
+                    break;
+                }
+                let text = String::from_utf8_lossy(&line);
+                if tx.send(text.trim_end().to_owned()).is_err() {
+                    break;
+                }
+            }
+        })
+        .invariant("spawn replay stderr thread");
+    rx
+}
+
 /// Run the command and translate its stderr until it ends or is cancelled.
 fn pump(
     mut commands: Vec<Command>,
     label: &str,
-    tx: &Sender<DownloadEvent>,
-    cancelled: &AtomicBool,
+    out_dir: &Path,
+    tx: &Sender<ReplayAnswer>,
+    cancelled: &Arc<AtomicBool>,
 ) {
-    use std::io::{BufRead, BufReader};
-
     // Try each candidate interpreter in turn: on Windows `python` is often a
     // Store stub, and the working one answers to `py`.
     let mut last_error = None;
@@ -579,9 +478,15 @@ fn pump(
     let Some(mut child) = spawned else {
         let detail =
             last_error.map_or_else(|| "no interpreter to try".to_string(), |e| e.to_string());
-        let _ = tx.send(DownloadEvent::Failed {
-            headline: format!("{label}{NOT_STARTED}{detail}"),
-            fix: Some("Install Python 3 and make sure it is on PATH.".to_string()),
+        let program = commands.first().map(|command| command.get_program());
+        let _ = tx.send(ReplayAnswer::Failed {
+            headline: format!("{label} could not be started: {detail}"),
+            fix: program.map(|program| {
+                let program = program.to_string_lossy();
+                format!("Install {program} and make sure it is on PATH.")
+            }),
+            every_day: true,
+            ask: None,
         });
         return;
     };
@@ -595,11 +500,22 @@ fn pump(
     // the interface used to show none of it — "MetaTrader 5 stopped with code
     // 1" is what a whole afternoon of that bug looked like from the outside.
     let mut tail: VecDeque<String> = VecDeque::with_capacity(FAILURE_TAIL_LINES);
-    // Whether a refusal already reached the interface in the exporter's own
-    // words. Those are plain sentences with a fix attached; the exit code that
-    // follows them explains nothing and must not overwrite them.
+    // Whether the exporter's answer already reached the interface. A refusal is
+    // a plain sentence with a fix attached; the exit code that follows an
+    // answer explains nothing and must not overwrite it.
     let mut explained = false;
-    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+    let mut due = None;
+    let lines = lines_of(stderr);
+    loop {
+        if must_stop(cancelled, &mut due) {
+            let _ = child.kill();
+            break;
+        }
+        let line = match lines.recv_timeout(CANCEL_POLL) {
+            Ok(line) => line,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         // Verbatim to the log, recognised or not: a diagnostic this build does
         // not know about is still the thing a person needs when it goes wrong.
         tracing::info!(
@@ -607,21 +523,23 @@ fn pump(
             schema_version = 1_u8,
             event_code = "REPLAY_DOWNLOAD_LINE",
             source = label,
-            line = line.as_str(),
+            line = short(&line).as_str(),
             "exporter said"
         );
-        if cancelled.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            break;
-        }
-        match parse_event(&line) {
+        let answer = serde_json::from_str::<ReplayAnswer>(line.trim()).ok();
+        match answer.map(|answer| trusted(answer.checked(), label, out_dir)) {
             Some(event) => {
-                explained |= matches!(event, DownloadEvent::Failed { .. });
-                if tx.send(event).is_err() {
-                    // The interface is gone; so is the reason to keep going.
-                    let _ = child.kill();
-                    break;
+                if matches!(
+                    event,
+                    ReplayAnswer::Days { .. }
+                        | ReplayAnswer::Done { .. }
+                        | ReplayAnswer::Failed { .. }
+                ) {
+                    explained = true;
+                    due.get_or_insert_with(|| Instant::now() + EXIT_GRACE);
                 }
+                // A job that is gone is seen by `must_stop`.
+                let _ = tx.send(event);
             }
             // Only what the app could *not* read is worth quoting back: a
             // recognised line already reached the panel as plain words, and
@@ -637,10 +555,11 @@ fn pump(
         }
     }
 
-    match child.wait() {
+    // Closing stderr is not leaving.
+    match leave(&mut child, cancelled, due) {
         Ok(status) if status.success() => {}
-        // A refusal the exporter already explained, in its own words, with its
-        // own fix. The exit code adds nothing a person can act on.
+        // Already answered, in the exporter's own words. The exit code adds
+        // nothing a person can act on.
         Ok(_) if explained => {}
         Ok(status) if cancelled.load(Ordering::Relaxed) => {
             tracing::info!(
@@ -656,15 +575,19 @@ fn pump(
             // the interface waiting forever, so the exit itself becomes one —
             // carrying what the exporter last said, because an exit code alone
             // is a fact about the process, not about the download.
-            let _ = tx.send(DownloadEvent::Failed {
+            let _ = tx.send(ReplayAnswer::Failed {
                 headline: format!("{label} stopped with code {}", status.code().unwrap_or(-1)),
                 fix: last_words(tail.iter().map(String::as_str)),
+                every_day: false,
+                ask: None,
             });
         }
         Err(e) => {
-            let _ = tx.send(DownloadEvent::Failed {
+            let _ = tx.send(ReplayAnswer::Failed {
                 headline: format!("{label} could not be waited on: {e}"),
                 fix: None,
+                every_day: false,
+                ask: None,
             });
         }
     }

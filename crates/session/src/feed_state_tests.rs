@@ -169,6 +169,7 @@ fn the_day_prints_count_out_a_joined_day() {
     let replay = replaying.replay.as_mut().expect("a recording plays");
     let mut session = Session::clone(&replay.session);
     session.day_before = Some(quantick_replay::JoinedDay {
+        gaps: Vec::new(),
         path: PathBuf::from("replay/TEST/20260313.csv"),
         date: quantick_replay::SessionDate::parse("20260313"),
         prints: 1,

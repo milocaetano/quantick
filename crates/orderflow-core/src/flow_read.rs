@@ -80,6 +80,7 @@
 //! - Prints the history was told it did not record are a print gap, read
 //!   through [`FlowRead::print_gaps`]: no print there is not no trade.
 
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
@@ -90,7 +91,8 @@ use crate::grouping::{
     EffectiveGrouping, GroupingWindow, bucket_for_price, side_key, sweep_grouped_runs,
 };
 use crate::history::{
-    Aggression, BboStep, CoverageGap, DEPTH_PRECISION, LiquidityHistory, LiquidityRun, PrintGap,
+    Aggression, BboStep, ClosedRuns, CoverageGap, DEPTH_PRECISION, LiquidityHistory, LiquidityRun,
+    PrintGap,
 };
 use crate::interaction::{self, AggressionCluster, LiquidityEvent, cluster_aggressions};
 
@@ -320,7 +322,11 @@ impl<C: CaptureSettings> FlowRead for LiquidityHistory<C> {
         let sweep_from = read.window.from_ms.saturating_sub(1);
         // Walked once a page: a walk passes every run that ended after the
         // window too.
-        let runs: Vec<_> = walk(self.runs_intersecting(sweep_from, window.until_ms)).collect();
+        // Held packed: a script may ask for millions of runs.
+        let mut runs = ClosedRuns::default();
+        for run in walk(self.runs_intersecting(sweep_from, window.until_ms)) {
+            runs.push_back(run);
+        }
         // Few enough runs are swept at once. Else sweep a span doubling from
         // the cursor until it holds the page, so the sweep scales with the
         // page, not the window.
@@ -474,8 +480,8 @@ enum Paged {
 
 /// Visit `items`, in key order, after passing over `window.skip` of them,
 /// until the cap is reached; it pulls at most `window.needed()` of them.
-fn page<'h, T: 'h>(
-    items: impl IntoIterator<Item = (i64, &'h T)>,
+fn page<T>(
+    items: impl IntoIterator<Item = (i64, impl Borrow<T>)>,
     window: FlowWindow,
     visit: &mut Visit<'_, T>,
 ) -> Paged {
@@ -498,7 +504,7 @@ fn page<'h, T: 'h>(
         if index < window.skip {
             continue;
         }
-        if visit(item).is_break() {
+        if visit(item.borrow()).is_break() {
             return Paged::Stopped;
         }
         visited += 1;
@@ -513,7 +519,7 @@ fn resting_items<C: CaptureSettings>(
     history: &LiquidityHistory<C>,
     from_ms: i64,
     until_ms: i64,
-) -> impl Iterator<Item = (i64, &LiquidityRun)> {
+) -> impl Iterator<Item = (i64, LiquidityRun)> {
     // The same effective end `runs_intersecting` tests, so a resumed read
     // admits exactly the runs this one did not visit.
     let latest = history.latest_book_ms().unwrap_or(until_ms);
@@ -568,14 +574,14 @@ fn walk<I>(items: I) -> I {
 /// unfiltered, before [`label_reductions`].
 fn reductions_in<C: CaptureSettings>(
     history: &LiquidityHistory<C>,
-    runs: &[&LiquidityRun],
+    runs: &ClosedRuns,
     sweep_from: i64,
     until_ms: i64,
     grouping: EffectiveGrouping,
 ) -> Vec<LiquidityEvent> {
-    let runs = runs.iter().copied().filter(|run| run.start_ms < until_ms);
-    let runs: Vec<_> = runs.collect();
-    let mut prices = runs.iter().map(|run| run.price_bucket);
+    // Filtered twice rather than collected: a held book is millions of runs.
+    let swept = || runs.since(0).filter(|run| run.start_ms < until_ms);
+    let mut prices = swept().map(|run| run.price_bucket);
     let Some(first) = prices.next() else {
         return Vec::new();
     };
@@ -583,7 +589,7 @@ fn reductions_in<C: CaptureSettings>(
         (low.min(price), high.max(price))
     });
     let grouped = sweep_grouped_runs(
-        runs,
+        swept(),
         history.coverage_segments(),
         grouping,
         GroupingWindow {

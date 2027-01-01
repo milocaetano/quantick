@@ -6,7 +6,7 @@
 //! close was due and not confirmed. It says so until the next date, whatever
 //! the broker lists then: this run did not follow that close.
 
-use super::{AccountFacts, AccountKey, LockHandle, RouteAsset, TradingLock};
+use super::{AccountFacts, AccountKey, LockHandle, LockMode, RouteAsset, TradingLock};
 use crate::kept_day::CloseDue;
 
 /// The most one told time counts towards a wait for the broker. After a stall
@@ -14,6 +14,12 @@ use crate::kept_day::CloseDue;
 pub(crate) const LONGEST_STEP_MS: i64 = 1_000;
 
 impl LockHandle {
+    /// [`TradingLock::closes`].
+    #[must_use]
+    pub fn closes<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
+        self.0.borrow().closes(at)
+    }
+
     /// The lock fired on what is open in `symbol` on the account `of`: keep
     /// that until [`Self::close_is_done`].
     pub(crate) fn close_is_due(&self, at: RouteAsset<'_>, symbol: &str, of: Option<&AccountFacts>) {
@@ -119,6 +125,24 @@ pub(crate) fn flat_for(flat: Option<(i64, i64)>, now_ms: i64) -> i64 {
 }
 
 impl TradingLock {
+    /// Whether the lock can still close a position on `at` by itself today:
+    /// refuse mode, with the daily limit and its auto-flatten on, and its one
+    /// close not used up.
+    #[must_use]
+    pub fn closes<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
+        let at = at.into();
+        let key = at.key();
+        let waits = self.due.contains_key(&key) && !self.sent.contains_key(&key);
+        (self.day.as_ref()).is_some_and(|day| {
+            let rules = day.rules.for_asset(at.asset);
+            let fired = (day.kept.ledger(at)).is_some_and(|ledger| ledger.flattened.is_some());
+            rules.mode == LockMode::Refuse
+                && rules.daily_loss.enabled
+                && rules.auto_flatten.enabled
+                && (waits || !fired)
+        })
+    }
+
     /// Each close of today's that was due before Quantick was closed, in one
     /// sentence. This run's own have their popup.
     pub(super) fn unconfirmed_closes(&self) -> impl Iterator<Item = String> + '_ {

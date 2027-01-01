@@ -23,6 +23,9 @@ ohlcv_history = true
 ohlcv_aggressor_split = true
 native_candle_intervals = true
 
+[replay]
+command = ["quantick-plugin-binance", "replay"]
+
 [[feeds]]
 id = "binance"
 name = "Binance"

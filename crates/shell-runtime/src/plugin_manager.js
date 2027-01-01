@@ -45,9 +45,9 @@ screen({
     const line = unit + 4;
     const shapes = [];
     let y = 0;
-    const text = (x, words, ink) => {
-      for (const part of wrap(words, width - x, unit)) {
-        shapes.push(["text", x, y, width - x, part, ink]);
+    const text = (x, words, ink, end = width) => {
+      for (const part of wrap(words, end - x, unit)) {
+        shapes.push(["text", x, y, end - x, part, ink]);
         y += line;
       }
     };
@@ -66,7 +66,11 @@ screen({
         shapes.push(["box", plugin.on ? 16 : 2, y + 4, 12, unit - 4, "text"]);
         shapes.push(["press", 0, y, 32, line, `switch/${plugin.id}`, `Switch ${plugin.name} ${word}`]);
       }
-      text(40, `${plugin.name}  ${plugin.version}`, "text");
+      if (plugin.settings) {
+        shapes.push(["text", width - 20, y + 2, 20, "\ue270", "dim"]);
+        shapes.push(["press", width - 24, y, 24, line, `gear/${plugin.id}`, `Settings of ${plugin.name}`]);
+      }
+      text(40, `${plugin.name}  ${plugin.version}`, "text", plugin.settings ? width - 28 : width);
       for (const [words, ink] of notes(plugin, rows)) text(40, words, ink);
       y += 8;
     }
@@ -83,6 +87,7 @@ screen({
     const at = id.indexOf("/");
     const [what, key] = [id.slice(0, at), id.slice(at + 1)];
     if (what === "tab") return { memo: { tab: key } };
+    if (what === "gear") return { do: { call: "plugin.settings.form", input: { plugin: key } } };
     const plugin = listOf(view).find((p) => p.id === key);
     return { do: { call: "plugin.switch", input: { plugin: key, on: !plugin.on } } };
   },

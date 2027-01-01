@@ -1,7 +1,7 @@
 //! The bridge and the app must agree about where a trading session begins.
 //!
 //! Two pieces of software read the same tape and both have to decide the same
-//! thing from it. `bridge/mt5/quantick_bridge.py` walks back from the newest
+//! thing from it. `plugins/metatrader/bridge/quantick_bridge.py` walks back from the newest
 //! print to find where the session started, so it knows what the opening block
 //! is; `crates/sources/src/history_reach.rs` walks back from the chart's oldest bar
 //! for the same reason, so it knows when one press of *load older* has arrived.
@@ -68,7 +68,7 @@ fn python_constant(source: &str, name: &str) -> i64 {
         .unwrap_or_else(|| {
             panic!(
                 "`{name}` is not assigned at the module level of \
-                 bridge/mt5/quantick_bridge_core.py. If it was renamed, rename it here too — \
+                 plugins/metatrader/bridge/quantick_bridge_core.py. If it was renamed, rename it here too — \
                  that is what this test is for."
             )
         });
@@ -77,7 +77,11 @@ fn python_constant(source: &str, name: &str) -> i64 {
         .next()
         .expect("a split always yields a first part")
         .trim();
-    product_of_literals(expression, name, "bridge/mt5/quantick_bridge_core.py")
+    product_of_literals(
+        expression,
+        name,
+        "plugins/metatrader/bridge/quantick_bridge_core.py",
+    )
 }
 
 /// The value assigned to `pub const NAME` in a Rust source.
@@ -142,8 +146,9 @@ fn product_of_literals(expression: &str, name: &str, file: &str) -> i64 {
 #[test]
 fn the_bridge_and_the_app_measure_a_session_the_same_way() {
     let root = repo_root();
-    let source = std::fs::read_to_string(root.join("bridge/mt5/quantick_bridge_core.py"))
-        .expect("the MetaTrader bridge is part of this repository");
+    let source =
+        std::fs::read_to_string(root.join("plugins/metatrader/bridge/quantick_bridge_core.py"))
+            .expect("the MetaTrader bridge is part of this repository");
     let rust_source = std::fs::read_to_string(root.join("crates/sources/src/history_reach.rs"))
         .expect("the chart's history reach is part of this repository");
 
@@ -202,8 +207,9 @@ fn the_shipped_config_default_agrees_with_the_bridge_too() {
     // to pass its gap to the bridge it launches; until then this is a known
     // and recorded divergence rather than an assumed impossibility.
     let root = repo_root();
-    let source = std::fs::read_to_string(root.join("bridge/mt5/quantick_bridge_core.py"))
-        .expect("the MetaTrader bridge is part of this repository");
+    let source =
+        std::fs::read_to_string(root.join("plugins/metatrader/bridge/quantick_bridge_core.py"))
+            .expect("the MetaTrader bridge is part of this repository");
     let bridge_gap_ms = python_constant(&source, "SESSION_GAP_MS");
 
     let config = std::fs::read_to_string(root.join("crates/ui-egui/config/feeds.toml"))
@@ -239,8 +245,9 @@ fn the_slice_cap_matches_what_the_feed_will_accept() {
     // on — a quiet cut of the trader's morning — and the bridge's own comment
     // says this test is what stops that. It was not, until it existed.
     let root = repo_root();
-    let bridge = std::fs::read_to_string(root.join("bridge/mt5/quantick_bridge_core.py"))
-        .expect("the MetaTrader bridge is part of this repository");
+    let bridge =
+        std::fs::read_to_string(root.join("plugins/metatrader/bridge/quantick_bridge_core.py"))
+            .expect("the MetaTrader bridge is part of this repository");
     let stream = std::fs::read_to_string(root.join("crates/feed-mt5/src/stream/connection.rs"))
         .expect("the feed's session loop is part of this repository");
 
@@ -257,8 +264,10 @@ fn the_slice_cap_matches_what_the_feed_will_accept() {
 
 #[test]
 fn the_walk_budget_is_derived_from_the_span_it_bounds() {
-    let source = std::fs::read_to_string(repo_root().join("bridge/mt5/quantick_bridge_core.py"))
-        .expect("the MetaTrader bridge is part of this repository");
+    let source = std::fs::read_to_string(
+        repo_root().join("plugins/metatrader/bridge/quantick_bridge_core.py"),
+    )
+    .expect("the MetaTrader bridge is part of this repository");
     let span = python_constant(&source, "SESSION_WALK_MAX_SPAN_MS");
     let gap = python_constant(&source, "SESSION_GAP_MS");
     assert!(

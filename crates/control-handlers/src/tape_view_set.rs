@@ -1,6 +1,6 @@
 //! The flow pane's view through its order-flow config door, written by
 //! `LiveLaneStyle::set_view`: allowed from any view. Beside stands the market's
-//! hold down at the default width, as `orderflow.tape.fold.set` open does.
+//! hold down; it arrives at the default width, or a dragged-shut side's own.
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
 use crate::call::{Call, CallCx, CallSpec, dock_call};

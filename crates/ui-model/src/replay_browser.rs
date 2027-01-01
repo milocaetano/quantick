@@ -6,14 +6,7 @@ use std::path::{Path, PathBuf};
 
 use quantick_control_wire::windows::{REPLAY_BROWSER, REPLAY_FORMAT_HELP};
 
-use quantick_replay::{Library, SessionEntry};
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum BrowserTab {
-    #[default]
-    Sessions,
-    GetData,
-}
+use quantick_replay::{Library, ProblemKind, SessionEntry};
 
 #[derive(Debug, Default)]
 enum ScanSelection {
@@ -36,12 +29,43 @@ pub struct State {
     pub autoplay: bool,
     pub day_before: bool,
     pub day_before_stored: Option<bool>,
-    pub tab: BrowserTab,
     pub stored: Option<String>,
-    pub offered_symbols: Vec<String>,
-    market_current: Option<String>,
-    market_catalogue: Vec<String>,
+    /// `(provider, symbol)`; no provider on a symbol only the folder holds.
+    pub offered_markets: Vec<(String, String)>,
+    market_current: Option<(String, String)>,
+    market_catalogue: Vec<(String, String)>,
     scan_selection: ScanSelection,
+    /// The tab on screen.
+    stand: Stand,
+    /// The tab a download's Play was pressed in, then the one its file loads for.
+    wanted: Option<Stand>,
+    landed: Option<Stand>,
+}
+
+/// A chart tab, as far as a download's Play cares.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Stand {
+    pub tab: u64,
+    pub feed: String,
+    pub symbol: String,
+    /// The recording it plays.
+    pub replay: Option<PathBuf>,
+    /// Why a replay must not take this tab now.
+    pub held: Option<&'static str>,
+}
+
+impl Stand {
+    /// Why a Play pressed on `self` may no longer happen on `now`.
+    fn refusal(&self, now: &Self) -> Option<&'static str> {
+        if self.tab != now.tab {
+            Some("you changed tabs")
+        } else if (&self.feed, &self.symbol, &self.replay) != (&now.feed, &now.symbol, &now.replay)
+        {
+            Some("the chart's source changed")
+        } else {
+            now.held
+        }
+    }
 }
 
 impl Default for State {
@@ -59,12 +83,14 @@ impl Default for State {
             autoplay: false,
             day_before: true,
             day_before_stored: None,
-            tab: BrowserTab::Sessions,
             stored: None,
-            offered_symbols: Vec::new(),
+            offered_markets: Vec::new(),
             market_current: None,
             market_catalogue: Vec::new(),
             scan_selection: ScanSelection::First,
+            stand: Stand::default(),
+            wanted: None,
+            landed: None,
         }
     }
 }
@@ -74,43 +100,103 @@ impl State {
         self.library.as_ref()?.sessions.get(self.selected?)
     }
 
+    /// The active chart's market, as `(provider, symbol)`.
+    #[must_use]
+    pub fn chart_market(&self) -> Option<(&str, &str)> {
+        let current = self.market_current.as_ref();
+        current.map(|(provider, symbol)| (provider.as_str(), symbol.as_str()))
+    }
+
     /// Compare the borrowed inputs before allocating or rebuilding offerings.
-    pub fn observe_market(&mut self, current: Option<&str>, catalogue: &[&str]) -> bool {
-        if self.market_current.as_deref() == current
-            && self
-                .market_catalogue
-                .iter()
-                .map(String::as_str)
-                .eq(catalogue.iter().copied())
-        {
+    pub fn observe_market(
+        &mut self,
+        current: Option<(&str, &str)>,
+        catalogue: &[(&str, &str)],
+    ) -> bool {
+        // A replayed symbol stays on the feed it was opened from, which may not
+        // list it: the one provider that does is its market, and of several none.
+        let current = current.and_then(|chart| {
+            let mut listers = catalogue.iter().filter(|listed| listed.1 == chart.1);
+            match (listers.next(), listers.next()) {
+                _ if catalogue.contains(&chart) => Some(chart),
+                (None, _) => Some(chart),
+                (Some(only), None) => Some(*only),
+                _ => None,
+            }
+        });
+        let held = self.market_catalogue.iter();
+        let held = held.map(|(provider, symbol)| (provider.as_str(), symbol.as_str()));
+        if self.chart_market() == current && held.eq(catalogue.iter().copied()) {
             return false;
         }
-        self.market_current = current.map(str::to_owned);
-        self.market_catalogue = catalogue
-            .iter()
-            .map(|symbol| (*symbol).to_owned())
-            .collect();
+        let own = |(provider, symbol): (&str, &str)| (provider.to_owned(), symbol.to_owned());
+        self.market_current = current.map(own);
+        self.market_catalogue = catalogue.iter().copied().map(own).collect();
         self.rebuild_offerings();
         true
     }
 
-    fn rebuild_offerings(&mut self) {
-        self.offered_symbols.clear();
-        let mut push = |symbol: &str| {
-            let symbol = symbol.trim();
-            if !symbol.is_empty() && !self.offered_symbols.iter().any(|held| held == symbol) {
-                self.offered_symbols.push(symbol.to_owned());
-            }
+    /// The tab on screen, told every pass.
+    pub fn observe_stand(
+        &mut self,
+        tab: u64,
+        (feed, symbol): (&str, &str),
+        replay: Option<&Path>,
+        held: Option<&'static str>,
+    ) {
+        let now = &mut self.stand;
+        (now.tab, now.held) = (tab, held);
+        if now.feed != feed || now.symbol != symbol || now.replay.as_deref() != replay {
+            now.feed = feed.to_owned();
+            now.symbol = symbol.to_owned();
+            now.replay = replay.map(Path::to_owned);
+        }
+    }
+
+    /// Why the folder offers no day, as the calendar's line says it.
+    #[must_use]
+    pub fn folder_problem(&self) -> Option<&'static str> {
+        let Some(library) = &self.library else {
+            return self
+                .folder
+                .trim()
+                .is_empty()
+                .then_some("no replay folder set");
         };
-        if let Some(current) = self.market_current.as_deref() {
-            push(current);
-        }
-        for symbol in &self.market_catalogue {
-            push(symbol);
-        }
-        if let Some(library) = &self.library {
-            for entry in &library.sessions {
-                push(&entry.symbol);
+        let mut about_folder = library.problems.iter().filter(|one| one.path.is_none());
+        about_folder.find_map(|one| match one.kind {
+            ProblemKind::FolderMissing => Some("the folder does not exist"),
+            ProblemKind::NotAFolder => Some("the folder is a file"),
+            ProblemKind::FolderUnreadable => Some("the folder cannot be read"),
+            ProblemKind::NoSessions => Some("the folder holds no recording"),
+            ProblemKind::ScanTruncated => Some("the folder scan stopped early"),
+            _ => None,
+        })
+    }
+
+    /// Say that the landed day stays unplayed.
+    fn keep_unplayed(&mut self, why: &str) {
+        self.error = Some(format!("Saved, not played: {why}."));
+    }
+
+    fn rebuild_offerings(&mut self) {
+        let offered = &mut self.offered_markets;
+        offered.clear();
+        let listed = self.market_current.iter().chain(&self.market_catalogue);
+        let saved = self.library.iter().flat_map(|library| &library.sessions);
+        let listed = listed.map(|(provider, symbol)| (provider.as_str(), symbol.as_str()));
+        let saved = saved.map(|entry| {
+            let whose = entry.provider.as_deref().unwrap_or_default();
+            (whose, entry.symbol.as_str())
+        });
+        for (provider, symbol) in listed.chain(saved) {
+            let symbol = symbol.trim();
+            // A saved symbol some provider lists has its chip already.
+            let held = offered
+                .iter()
+                .any(|(whose, held)| held == symbol && (provider.is_empty() || whose == provider));
+            if !symbol.is_empty() && !held {
+                offered.push((provider.to_owned(), symbol.to_owned()));
             }
         }
     }
@@ -158,8 +244,22 @@ impl State {
         let Some(entry) = self.selected_entry() else {
             return Effects::default();
         };
-        let path = entry.path.clone();
-        self.loading = Some(entry.label());
+        let (path, label) = (entry.path.clone(), entry.label());
+        self.load(path, label)
+    }
+
+    /// Open `path`, listed by the last scan or not.
+    fn play(&mut self, path: PathBuf) -> Effects {
+        self.select_path(&path);
+        self.autoplay = true;
+        let listed = self.selected_entry().map(SessionEntry::label);
+        let label = listed.unwrap_or_else(|| path.display().to_string());
+        self.load(path, label)
+    }
+
+    fn load(&mut self, path: PathBuf, label: String) -> Effects {
+        self.landed = None;
+        self.loading = Some(label);
         self.error = None;
         Effects {
             local: Some(LocalEffect::Load {
@@ -206,11 +306,14 @@ pub enum Intent {
         play: bool,
     },
     LoadSelected,
-    EnterDownload {
-        symbol: Option<String>,
-        explicit: bool,
-    },
-    SelectSessions,
+    /// Ask the chart's provider which days `symbol` has.
+    LookUp(String),
+    /// Play this recording now.
+    Play(PathBuf),
+    /// Play was pressed on a day still to be downloaded.
+    WantPlay,
+    /// That day is on disk: play it if the tab still stands as it did.
+    Landed(PathBuf),
     SetSpeed(f32),
     SetAutoplay(bool),
     SetShowFormat(bool),
@@ -218,7 +321,7 @@ pub enum Intent {
     PickerCompleted(Option<String>),
     PickerStarted,
     LoadStarted,
-    DownloadEntered,
+    LookedUp,
     LoadCompleted(Result<(), ModelError>),
     ScanCompleted(Library),
     Downloaded(PathBuf),
@@ -237,10 +340,10 @@ pub enum LocalEffect {
         path: PathBuf,
         day_before: bool,
     },
-    EnterDownload {
+    LookUp {
         folder: String,
-        symbol: Option<String>,
-        explicit: bool,
+        provider: String,
+        symbol: String,
     },
 }
 
@@ -340,20 +443,29 @@ impl crate::Model for Model {
                 }
             }
             Intent::LoadSelected => return state.load_selected(),
-            Intent::EnterDownload { symbol, explicit } => {
-                let entered = state.tab != BrowserTab::GetData;
-                state.tab = BrowserTab::GetData;
-                if entered || explicit {
-                    let symbol = symbol
-                        .or_else(|| (!explicit).then(|| state.market_current.clone()).flatten());
-                    return Effects::local(LocalEffect::EnterDownload {
-                        folder: state.folder.clone(),
-                        symbol,
-                        explicit,
-                    });
+            Intent::LookUp(symbol) => {
+                state.browser_open = true;
+                let provider = state.chart_market().map(|(provider, _)| provider);
+                return Effects::local(LocalEffect::LookUp {
+                    folder: state.folder.clone(),
+                    provider: provider.unwrap_or_default().to_owned(),
+                    symbol,
+                });
+            }
+            Intent::Play(path) => return state.play(path),
+            Intent::WantPlay => state.wanted = Some(state.stand.clone()),
+            Intent::Landed(path) => {
+                let Some(pressed) = state.wanted.take() else {
+                    return Effects::default();
+                };
+                if let Some(why) = pressed.refusal(&state.stand) {
+                    state.keep_unplayed(why);
+                } else {
+                    let effects = state.play(path);
+                    state.landed = Some(pressed);
+                    return effects;
                 }
             }
-            Intent::SelectSessions => state.tab = BrowserTab::Sessions,
             Intent::SetSpeed(speed) => state.speed = speed,
             Intent::SetAutoplay(autoplay) => state.autoplay = autoplay,
             Intent::SetShowFormat(show) => state.show_format = show,
@@ -372,11 +484,17 @@ impl crate::Model for Model {
                 }
             }
             Intent::PickerStarted => state.picker_pending = true,
-            Intent::LoadStarted | Intent::DownloadEntered => {}
+            Intent::LoadStarted | Intent::LookedUp => {}
             Intent::LoadCompleted(result) => {
                 state.loading = None;
+                let pressed = state.landed.take();
                 match result {
                     Ok(()) => {
+                        let refusal = pressed.and_then(|one| one.refusal(&state.stand));
+                        if let Some(why) = refusal {
+                            state.keep_unplayed(why);
+                            return Effects::default();
+                        }
                         state.browser_open = false;
                         state.error = None;
                         return Effects {
@@ -397,7 +515,6 @@ impl crate::Model for Model {
                 state.rebuild_offerings();
             }
             Intent::Downloaded(path) => {
-                state.tab = BrowserTab::Sessions;
                 return state.scan(ScanSelection::Path(path));
             }
             Intent::DownloadRefreshed => {

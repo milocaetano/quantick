@@ -51,7 +51,7 @@ pub async fn run_depth_session(
     signals: &Sender<BookSignal>,
     mapper: &mut BookMapper,
 ) -> Result<(), DepthSessionError> {
-    let symbol = symbol.to_uppercase();
+    let symbol = crate::coin(symbol);
     mapper.restart();
     info!(symbol, url, "connecting Hyperliquid l2Book websocket");
     let mut socket = tokio::select! {

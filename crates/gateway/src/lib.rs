@@ -335,4 +335,7 @@ pub struct DrainObservation {
 }
 
 #[cfg(test)]
+#[path = "lib_tests.rs"]
+mod scratch;
+#[cfg(test)]
 mod tests;

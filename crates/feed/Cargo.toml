@@ -52,6 +52,8 @@ thiserror = { workspace = true }
 workspace = true
 
 [dev-dependencies]
+# Manifests written out for the search's start rule.
+toml = { workspace = true }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The trader's account and its lock, in front of the plugin venue: `plugin_lock`.

@@ -4,7 +4,7 @@
 //! Every existing order surface — the chart's gestures, the ticket, the
 //! control plane — talks to the port and never learns which venue answers.
 //! This crate is the answer for a real (or demo) broker account, reached
-//! through `bridge/mt5/quantick_bridge_exec.py` on its own loopback port.
+//! through `plugins/metatrader/bridge/quantick_bridge_exec.py` on its own loopback port.
 //!
 //! # Two halves
 //!

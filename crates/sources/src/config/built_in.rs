@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use quantick_plugin_protocol::{
     PLUGIN_MANIFEST_SCHEMA_V1, PLUGIN_RECOVERY_HINT, PluginCapabilitiesWire, PluginCapabilityKind,
-    PluginManifest,
+    PluginManifest, PluginReplay,
 };
 
 use crate::history_reach::CAMPAIGN_PAGE_PRINTS;
@@ -42,6 +42,7 @@ fn manifest(id: &str, name: &str, chip: char) -> PluginManifest {
         starting_capabilities: PluginCapabilitiesWire::default(),
         feeds: Vec::new(),
         settings: Vec::new(),
+        replay: None,
     }
 }
 
@@ -60,6 +61,14 @@ fn metatrader() -> PluginManifest {
         recovery_hint: "Check that MetaTrader 5 is running and the QuantickBridge chart is \
                         still attached."
             .to_owned(),
+        // Its own process, never the live bridge: a day's export must not
+        // stall a chart being traded on.
+        replay: Some(PluginReplay {
+            command: vec![
+                "python".to_owned(),
+                "plugins/metatrader/tools/export_session.py".to_owned(),
+            ],
+        }),
         // The local bridge serves one capped block per loop.
         history_page_size: Some(CAMPAIGN_PAGE_PRINTS),
         starting_capabilities: PluginCapabilitiesWire {

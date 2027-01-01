@@ -425,6 +425,7 @@ fn asking_for_older_context_reaches_past_the_span_already_answered() {
 fn session_with_day_before(count: usize, joined: usize) -> Arc<Session> {
     let mut session = Session::clone(&session(count));
     session.day_before = Some(quantick_replay::JoinedDay {
+        gaps: Vec::new(),
         path: PathBuf::from("replay/TEST/20260313.csv"),
         date: quantick_replay::SessionDate::parse("20260313"),
         prints: joined,
@@ -831,4 +832,27 @@ fn a_recording_answers_a_candle_request_with_an_honest_nothing() {
         quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
         "the interval is tagged even on an empty answer, so a consumer never              has to guess what it would have been resampling"
     );
+}
+
+#[test]
+fn a_hole_is_marked_once_the_playhead_passes_it_and_again_after_a_rewind() {
+    let session = session(4);
+    let trades = &session.trades;
+    let at = |i: usize| trades[i].timestamp_ms;
+    let holes = [(at(0), at(1)), (at(2), at(3))];
+    let (tx, mut rx) = mpsc::channel(8);
+    let mut marked = 0;
+    let mut sent = |released: usize, marked: &mut usize| {
+        assert!(mark_holes(&tx, &holes, &trades[..released], marked));
+        std::iter::from_fn(|| rx.try_recv().ok()).count()
+    };
+
+    assert_eq!(sent(0, &mut marked), 0);
+    assert_eq!(sent(1, &mut marked), 0, "the first hole is still ahead");
+    assert_eq!(sent(2, &mut marked), 1);
+    assert_eq!(sent(3, &mut marked), 0, "marked once");
+    assert_eq!(sent(4, &mut marked), 1);
+
+    marked = 0; // what the worker does on a rewind
+    assert_eq!(sent(4, &mut marked), 2);
 }

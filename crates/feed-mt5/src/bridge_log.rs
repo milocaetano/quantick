@@ -1,7 +1,7 @@
 //! What a bridge says about itself on stderr, read as something a person can
 //! act on.
 //!
-//! Both bridges (`bridge/mt5/quantick_bridge.py` and the `QuantickBridge.mq5`
+//! Both bridges (`plugins/metatrader/bridge/quantick_bridge.py` and the `QuantickBridge.mq5`
 //! Expert Advisor) print one JSON object per line, each carrying an
 //! `event_code` from a fixed vocabulary — the same vocabulary this crate uses
 //! for its own `MT5_*` logs. That was already enough to *diagnose* a broken

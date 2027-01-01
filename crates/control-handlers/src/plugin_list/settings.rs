@@ -5,7 +5,8 @@
 //! quotes what was sent. Only the trader's own hand sets anything of a plugin
 //! that declares a secret or sends orders. [`PluginSettingsPort`] is what the shell
 //! alone can do: the system's credential store, this process's environment and
-//! the plugin's running process.
+//! the plugin's running process. `plugin.settings.form` says which
+//! plugin's form the window shows, and opens or closes it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -14,7 +15,7 @@ use quantick_control::error::{ControlError, codes};
 use quantick_control::registry::RegistryError;
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{
-    COCKPIT_PERMISSIONS, DURABLE, PLUGIN_MODULE_ID, READ, Spec,
+    COCKPIT_PERMISSIONS, DURABLE, PLUGIN_MODULE_ID, READ, Spec, TRANSIENT,
 };
 use quantick_control_host::journal::NewEvent;
 use quantick_sources::plugin::{
@@ -34,6 +35,7 @@ use crate::lend::{Family, Lend};
 
 pub const READ_CAPABILITY_ID: &str = "plugin.settings.read";
 pub const SET_CAPABILITY_ID: &str = "plugin.settings.set";
+pub const FORM_CAPABILITY_ID: &str = "plugin.settings.form";
 /// What a change journals: the plugin and the keys, never a value.
 pub const SET_EVENT_KIND: &str = "plugin.settings_changed";
 
@@ -49,6 +51,18 @@ pub trait PluginSettingsPort {
     /// Stop the plugin's data process and reconnect every live tab on it once
     /// that stop is over; answers how many were reconnected.
     fn restart(&mut self, plugin: &str) -> usize;
+    /// The window's settings form.
+    fn form(&mut self) -> &mut FormSlot;
+    /// Whether the open form has edits not saved yet.
+    fn form_edited(&self) -> bool;
+}
+
+/// Which plugin's form the window is to show.
+#[derive(Debug, Default)]
+pub struct FormSlot {
+    pub open: Option<String>,
+    /// The drawer is still to be opened on it.
+    pub raise: bool,
 }
 
 /// The window's [`PluginSettingsPort`].
@@ -65,7 +79,7 @@ pub struct PluginSettingsReadInput {
     pub plugin: String,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct PluginSettings {
     pub plugin: String,
     /// Only the trader's own hand may set these.
@@ -78,7 +92,7 @@ pub struct PluginSettings {
     pub problems: Vec<String>,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct SettingView {
     pub key: String,
     pub label: String,
@@ -101,11 +115,11 @@ pub struct SettingView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Value>")]
     pub default: Option<SettingValue>,
-    /// Of a secret, and nothing else is said of it: whether a start gets one.
+    /// Of a secret: whether a start gets one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secret_set: Option<bool>,
-    /// Of the rest: `saved`, `inherited` (a variable of quantick's), `default`
-    /// or `unset`.
+    /// `saved`, `inherited` (a variable of quantick's), `default` or `unset`.
+    /// Of a secret `saved` or `inherited`, and absent when none is set.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<String>")]
     pub source: Option<Source>,
@@ -136,7 +150,7 @@ pub struct PluginSettingsSetInput {
     pub clear_secrets: Vec<String>,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct PluginSettingsChanged {
     pub plugin: String,
     /// The keys that now stand otherwise than before.
@@ -186,6 +200,16 @@ fn data_dir(
     })
 }
 
+/// What an agent is told when its call would take the form from the user.
+#[must_use]
+pub fn form_in_use() -> ControlError {
+    let mut refused = ControlError::invalid_request(
+        "the user has unsaved edits in a plugin's settings form; it is theirs to close",
+    );
+    refused.context.details = Some(serde_json::json!({ "code": "plugin_settings.form_in_use" }));
+    refused
+}
+
 /// Whether the plugin is one whose settings wait for quantick's restart.
 #[must_use]
 pub fn sends_orders(manifest: &PluginManifest) -> bool {
@@ -229,7 +253,7 @@ where
             id: READ_CAPABILITY_ID,
             module: PLUGIN_MODULE_ID,
             title: "Read a plugin's settings",
-            description: "Reads what one installed plugin declares its user sets: each setting's key, label, kind and limits, where its value comes from (saved, inherited variable, the plugin's own default, unset) and the value, never an inherited one, and only to the trader's own hand where only it may set; for a secret only whether it is set, the problems, and whether only the trader's hand may change them. Changes nothing.",
+            description: "Reads what one installed plugin declares its user sets: each setting's key, label, kind and limits, where its value comes from (saved, inherited variable, the plugin's own default, unset) and the value, never an inherited one, and only to the trader's own hand where only it may set; for a secret only whether it is set and whether saved or inherited, the problems, and whether only the trader's hand may change them. Changes nothing.",
             permissions: &["observe"],
             stale_input_safety: None,
             posture: READ,
@@ -389,14 +413,92 @@ where
     }
 }
 
-/// Dock the two calls.
+/// `plugin.settings.form`: open one plugin's form, close it, or neither.
+#[derive(Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginSettingsFormInput {
+    /// Open the form of this plugin, an id in plugin.list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
+    /// Close the form.
+    #[serde(default)]
+    pub close: bool,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct PluginSettingsForm {
+    /// Whose form is open, if any.
+    pub open: Option<String>,
+}
+
+impl<H> Call<H> for PluginSettingsFormInput
+where
+    H: Lend<PluginFolders> + Lend<PluginProcesses> + ?Sized,
+{
+    type Input = Self;
+    type Answer = PluginSettingsForm;
+
+    const SPEC: CallSpec = CallSpec {
+        spec: Spec {
+            id: FORM_CAPABILITY_ID,
+            module: PLUGIN_MODULE_ID,
+            title: "Open a plugin's settings form",
+            description: "Opens the settings form of the plugin named in `plugin`, in the drawer, or closes the open one with `close`; with neither, changes nothing. Answers whose form is open. The form is for the trader's hand: nothing is typed or saved through this call, and it says no value. plugin.settings.read says the fields.",
+            permissions: COCKPIT_PERMISSIONS,
+            stale_input_safety: Some("The call names the form that is to be open, not a toggle."),
+            posture: TRANSIENT,
+            pagination: None,
+        },
+        event: None,
+        replay: ReplayTrace::Excluded,
+    };
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<PluginSettingsForm, ControlError> {
+        let mut shell = Lend::<PluginProcesses>::lend(host);
+        let kept = input.plugin.is_some() && input.plugin == shell.form().open;
+        let takes = input.close || (input.plugin.is_some() && !kept);
+        if takes && !cx.by_hand() && shell.form_edited() {
+            return Err(form_in_use());
+        }
+        drop(shell);
+        if let Some(plugin) = &input.plugin {
+            if input.close {
+                return Err(invalid("name a plugin to open, or `close`, not both"));
+            }
+            let (manifest, _) = installed(host, plugin)?;
+            if manifest.settings.is_empty() {
+                return Err(invalid("this plugin declares no settings"));
+            }
+        }
+        let mut shell = Lend::<PluginProcesses>::lend(host);
+        let slot = shell.form();
+        if input.close {
+            *slot = FormSlot::default();
+        } else if let Some(plugin) = input.plugin {
+            *slot = FormSlot {
+                open: Some(plugin),
+                raise: true,
+            };
+        }
+        Ok(PluginSettingsForm {
+            open: slot.open.clone(),
+        })
+    }
+}
+
+/// Dock the calls.
 pub(super) fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
     H: Lend<PluginFolders> + Lend<PluginProcesses> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<PluginSettingsReadInput, H, A>(registry)?;
-    dock_call::<PluginSettingsSetInput, H, A>(registry)
+    dock_call::<PluginSettingsSetInput, H, A>(registry)?;
+    dock_call::<PluginSettingsFormInput, H, A>(registry)
 }
 
 #[cfg(test)]

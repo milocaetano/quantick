@@ -2,6 +2,7 @@
 //!
 //! Usage:
 //! `quantick-plugin-cedro --host 127.0.0.1 --port <PORT> --secret-file <PATH> [--config <PATH>]`
+//! `quantick-plugin-cedro replay ...`: see [`quantick_plugin_cedro::replay`].
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -134,6 +135,12 @@ fn millis(name: &str, file: Option<u64>, default: u64) -> Duration {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // First: replay reads the tapes only, never the login, the settings or a socket.
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("replay") {
+        return quantick_plugin_cedro::replay::run(args);
+    }
+
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     // The host discards the plugin's stderr; `CEDRO_PLUGIN_LOG` names a file

@@ -23,6 +23,15 @@
 //! `# timezone=` (e.g. `-03:00` for B3); downstream everything is epoch ms UTC.
 //! A file with no `timezone=` line is read as UTC.
 //!
+//! # Holes
+//!
+//! A writer that looked for missing trades says so: one `# gap=from,to` line
+//! (epoch ms: the last print before the hole and the first after it) per
+//! stretch missing, or one empty `# gap=` line when it found none. A file with
+//! no `gap=` line was never checked, which is not the same as complete. A
+//! `gap=` line that cannot be read is ignored: the file still plays, its
+//! readable holes are kept, and without one it counts as never checked.
+//!
 //! # Aggressor side
 //!
 //! `Side` is the **aggressor**: `B` when the buyer crossed the spread, `S` when
@@ -425,6 +434,8 @@ pub struct FileHeader {
     pub timezone_declared: bool,
     /// How the recorder decided the aggressor side, from `# side_source=`.
     pub side_source: Option<String>,
+    /// The `# gap=` stretches in time order; `None` when never checked.
+    pub gaps: Option<Vec<(i64, i64)>>,
     pub columns: ColumnMap,
     /// 1-based line number of the column header.
     pub header_line: usize,
@@ -445,6 +456,8 @@ pub fn parse_header(text: &str) -> Result<FileHeader, FormatError> {
     let mut timezone = UtcOffset::UTC;
     let mut timezone_declared = false;
     let mut side_source = None;
+    let mut gaps: Option<Vec<(i64, i64)>> = None;
+    let mut unread_gap = false;
 
     for (index, raw) in text.lines().enumerate() {
         let line = raw.trim();
@@ -479,17 +492,28 @@ pub fn parse_header(text: &str) -> Result<FileHeader, FormatError> {
                     timezone_declared = true;
                 }
                 "side_source" | "aggressor_source" => side_source = Some(value.to_string()),
+                "gap" if value.is_empty() => _ = gaps.get_or_insert_default(),
+                "gap" => match parse_gap(value) {
+                    Some(gap) => gaps.get_or_insert_default().push(gap),
+                    None => unread_gap = true,
+                },
                 _ => {}
             }
             continue;
         }
         // First non-comment line is the column header.
+        // An unread line leaves "none missing" unknown.
+        gaps = gaps.filter(|found| !(unread_gap && found.is_empty()));
+        if let Some(found) = gaps.as_mut() {
+            found.sort_unstable_by_key(|&(_, to)| to);
+        }
         return Ok(FileHeader {
             version,
             symbol,
             timezone,
             timezone_declared,
             side_source,
+            gaps,
             columns: ColumnMap::parse(line, line_no)?,
             header_line: line_no,
         });
@@ -500,6 +524,13 @@ pub fn parse_header(text: &str) -> Result<FileHeader, FormatError> {
         FormatErrorKind::MissingHeader,
         "no column header line found".to_string(),
     ))
+}
+
+/// One `from,to` of a `# gap=` line.
+fn parse_gap(value: &str) -> Option<(i64, i64)> {
+    let (from, to) = value.split_once(',')?;
+    let (from, to) = (from.trim().parse().ok()?, to.trim().parse().ok()?);
+    (from <= to).then_some((from, to))
 }
 
 /// The bid/ask quote recorded alongside a print, when the file carries one.
@@ -544,8 +575,9 @@ pub fn parse_file(text: &str, options: ParseOptions) -> Result<ParsedFile, Forma
     let tz_ms = header.timezone.millis();
     let want_quotes = options.keep_quotes && columns.has_quotes();
 
-    // ~60 bytes per row is the shape of a real B3 session.
-    let estimate = text.len() / 60;
+    // Counted, not guessed: a vector that doubles while the file text is in
+    // memory costs hundreds of megabytes on a heavy day.
+    let estimate = text.lines().count();
     let mut trades = Vec::with_capacity(estimate);
     let mut quotes = if want_quotes {
         Vec::with_capacity(estimate)

@@ -1,5 +1,5 @@
 //! The flow pane's view by the side it closes: the view a divider dragged to that
-//! edge leaves, and a click on its rail undoes. An alias over
+//! edge leaves, without the handle a drag leaves behind. An alias over
 //! [`crate::tape_view_set`], with no state of its own.
 
 use quantick_control::wire::WireU64;
@@ -58,7 +58,7 @@ crate::define_capability! {
     spec: TAPE_FOLD = {
         module: quantick_control_host::authority::ORDERFLOW_MODULE_ID,
         title: "Close the tape or the candles",
-        description: "Sets a flow pane's view by the side it closes, as dragging the divider to that edge does, an alias over orderflow.tape.view.set: candles closes the candles, which is tape only, tape closes the tape, which is the candles alone, open shows both at the default width share. Allowed from any view; a side keeps a thin rail at its edge either way. Open also stands down the market-closed hold, as a click on the rail does. Presentation only: executions are untouched.",
+        description: "Sets a flow pane's view by the side it closes, as dragging the divider to that edge does, an alias over orderflow.tape.view.set: candles closes the candles, which is tape only, tape closes the tape, which is the candles alone, open shows both at the default width share. Allowed from any view. A side this call closes keeps no handle at its edge, unlike one dragged shut; orderflow.tape.view.set beside reopens a dragged side at the size it had. Open also stands down the market-closed hold, as a click on a handle does. Presentation only: executions are untouched.",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(
             "Stable tab and pane IDs select the pane; repeating a word has no further effect, and the result and orderflow.bubbles report the side closed.",

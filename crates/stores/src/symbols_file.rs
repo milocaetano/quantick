@@ -40,7 +40,13 @@ pub struct AddedSymbols {
     version: u32,
     #[serde(default)]
     feeds: BTreeMap<String, Vec<String>>,
+    /// `(feed, symbol)` of the markets opened lately, newest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    opened: Vec<(String, String)>,
 }
+
+/// The most opened markets remembered.
+const OPENED_LIMIT: usize = 8;
 
 impl AddedSymbols {
     /// Oldest first.
@@ -79,6 +85,25 @@ impl AddedSymbols {
         removed
     }
 
+    /// The markets opened lately, newest first.
+    #[must_use]
+    pub fn opened(&self) -> &[(String, String)] {
+        &self.opened
+    }
+
+    /// Put `symbol` of `feed_id` first among the opened. `false` when it
+    /// already was.
+    pub fn remember_opened(&mut self, feed_id: &str, symbol: &str) -> bool {
+        let market = (feed_id.to_owned(), symbol.to_owned());
+        if self.opened.first() == Some(&market) {
+            return false;
+        }
+        self.opened.retain(|seen| *seen != market);
+        self.opened.insert(0, market);
+        self.opened.truncate(OPENED_LIMIT);
+        true
+    }
+
     pub fn entries(&self) -> impl Iterator<Item = (&str, &[String])> {
         self.feeds
             .iter()
@@ -112,6 +137,7 @@ pub fn save(path: &std::path::Path, added: &AddedSymbols) -> Result<(), StoreErr
     let file = AddedSymbols {
         version: FORMAT_VERSION,
         feeds: added.feeds.clone(),
+        opened: added.opened.clone(),
     };
     let body = toml::to_string_pretty(&file).map_err(StoreError::parse)?;
     Ok(crate::atomic_write::atomic_write(

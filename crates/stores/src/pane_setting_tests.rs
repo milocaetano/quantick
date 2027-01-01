@@ -2,6 +2,7 @@
 //! in this file alone reaches the recipe, the signal, the diff and the
 //! setter, an on/off one and a choice of words alike.
 use super::*;
+use quantick_orderflow::HeatmapConfig;
 use quantick_workspace::workspace_recipe::DeclaredLayout;
 use std::hash::DefaultHasher;
 
@@ -73,12 +74,35 @@ fn pair() -> WorkspaceRecipe {
 struct Pane {
     view: PriceView,
     footprint: ChartFootprint,
+    flow: Flow,
+}
+
+/// An order-flow config behind its door.
+struct Flow(HeatmapConfig);
+
+impl ConfigDoor for Flow {
+    fn config(&self) -> &HeatmapConfig {
+        &self.0
+    }
+    fn edit_config(&mut self, edit: &mut dyn FnMut(&mut HeatmapConfig)) -> bool {
+        let before = self.0.clone();
+        edit(&mut self.0);
+        before != self.0
+    }
+}
+
+/// A pane whose Tape is off, where its drag mark is a value.
+fn tape_off() -> Flow {
+    let mut config = HeatmapConfig::default();
+    config.live_lane.restore_enabled(false);
+    Flow(config)
 }
 
 fn opened(index: usize) -> Pane {
     let mut pane = Pane {
         view: PriceView::default(),
         footprint: ChartFootprint::default(),
+        flow: tape_off(),
     };
     apply(
         &WorkspaceRecipe::default(),
@@ -101,6 +125,7 @@ impl Pane {
         PaneRead {
             view: &self.view,
             footprint,
+            lane: Some(&self.flow.0.live_lane),
         }
     }
     fn write(&mut self) -> PaneWrite<'_> {
@@ -108,6 +133,7 @@ impl Pane {
         PaneWrite {
             view: &mut self.view,
             footprint,
+            lane: Some(&mut self.flow),
         }
     }
     fn signal(&self) -> u64 {
@@ -189,6 +215,7 @@ fn a_setting_refuses_what_it_cannot_take() {
     let mut unlent = PaneWrite {
         view: &mut pane.view,
         footprint: None,
+        lane: None,
     };
     let ladder = "ladder".into();
     assert_eq!(set(&mut unlent, "footprint_style", &ladder, REGISTRY), None);
@@ -219,6 +246,7 @@ fn a_choice_row_shows_its_word_and_a_pick_applies() {
         let pane = PaneRead {
             view,
             footprint: None,
+            lane: None,
         };
         let rows: Vec<_> = menu_rows(pane, &[ORIENTATION, FOOTPRINT_STYLE]).collect();
         let [(id, row, state)] = rows.as_slice() else {
@@ -234,6 +262,7 @@ fn a_choice_row_shows_its_word_and_a_pick_applies() {
     let mut pane = PaneWrite {
         view: &mut view,
         footprint: None,
+        lane: None,
     };
     let pick = |word: &str| Value::from(word);
     assert_eq!(
@@ -253,6 +282,7 @@ fn only_settings_with_a_row_reach_the_menu() {
     let pane = PaneRead {
         view: &view,
         footprint: Some(window()),
+        lane: None,
     };
     let rows: Vec<_> = menu_rows(pane, PANE_SETTINGS).collect();
     let shown: Vec<&str> = rows.iter().map(|(id, ..)| *id).collect();
@@ -314,6 +344,26 @@ fn show_trades_survives_a_workspace_save_and_reopen() {
     let mut reopened = opened(CONTEXT);
     apply(&recipe, CONTEXT, &mut reopened.write(), PANE_SETTINGS);
     assert_eq!(reopened.view.trades(), pane.view.trades());
+}
+
+/// A saved layout keeps why the Tape is off beside its switch: dragged shut
+/// comes back with its handle, switched off with none, whatever the pane held.
+#[test]
+fn a_saved_layout_keeps_why_the_tape_is_off() {
+    for (saved, held) in [(true, false), (false, true)] {
+        let mut pane = opened(CONTEXT);
+        pane.flow.0.live_lane.restore_tape_dragged_shut(saved);
+        let mut recipe = pair();
+        capture(&mut recipe, CONTEXT, pane.read(), PANE_SETTINGS);
+        let mut reopened = opened(CONTEXT);
+        reopened.flow.0.live_lane.restore_tape_dragged_shut(held);
+        apply(&recipe, CONTEXT, &mut reopened.write(), PANE_SETTINGS);
+        assert_eq!(
+            reopened.flow.0.live_lane.tape_dragged_shut(),
+            Some(saved),
+            "saved {saved} over a pane holding {held}"
+        );
+    }
 }
 
 /// A closed price axis is kept by the recipe a workspace saves and put back on

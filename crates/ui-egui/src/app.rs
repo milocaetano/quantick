@@ -155,7 +155,8 @@ impl GatewayPort for QuantickApp {
             pane_ids: &mut self.pane_ids,
             record_deals: &mut self.chrome.record_deals,
             strip: &mut self.chrome.title_bar.surface,
-            replay: &self.surfaces.replay_browser.model_state,
+            replay: &mut self.surfaces.replay_browser.model_state,
+            replay_io: &mut self.surfaces.replay_browser.view.io,
             chart_settings: &mut self.surfaces.chart_settings.model_state,
             popovers: self.surfaces.canvas_popovers.scoped(popovers_scope).0,
             indicator_picker: &mut self.surfaces.indicator_picker.model_state,
@@ -303,6 +304,8 @@ impl QuantickApp {
             workspace.replay_folder.as_deref(),
             workspace.replay_day_before,
         );
+        let sources = quantick_shell_runtime::replay_source::lookup(&app.config.broker.plugins);
+        app.surfaces.replay_browser.view.io.get_data.lookup = sources;
         crate::surfaces::feed_notice::initialize(&mut app.surfaces.feed_notice, FIRST_TAB_ID);
         // Recording is not a display choice: it starts with the feed, so
         // hiding the map later never leaves a hole in what was captured.

@@ -22,6 +22,13 @@ pub const BAR_KINDS: [&str; 5] = ["tick", "volume", "dollar", "imbalance", "time
 /// What a roll row says on hover when nothing refuses it.
 pub const ROLL_KEEPS: &str = "Keeps this tab's workspace and drawings";
 
+/// The heading over adding the text as typed, when a plugin found markets
+/// though the list held none.
+#[must_use]
+pub fn as_typed_heading(query: &str) -> String {
+    format!("Or add \u{201c}{query}\u{201d} as typed")
+}
+
 /// The no-match heading.
 #[must_use]
 pub fn no_match_heading(query: &str) -> String {

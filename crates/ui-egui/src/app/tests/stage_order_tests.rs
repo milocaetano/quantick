@@ -786,7 +786,6 @@ fn the_report_before_the_seek_drains_misses_the_round_trip_it_closed() {
 
 #[test]
 fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
-    use crate::surfaces::replay_browser::ReplayBrowserExt as _;
     use quantick_chart_interaction::frame_tail_plan::FrameTailStage::DrawPaperReport;
     use quantick_workspace::dock::DockTab;
 
@@ -833,31 +832,21 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
     for _ in 0..3 {
         let _ = dock_frame(&mut app, &ctx, Vec::new());
     }
-    let painted = dock_frame(&mut app, &ctx, Vec::new());
-    let browser_text = painted_text(&painted)
-        .into_iter()
-        .find(|text| text.contains("Open session browser"))
-        .expect("the actual registered Paper body paints its browser button");
-    let browser = painted_text_center(&painted, &browser_text).unwrap();
-    let _ = dock_frame(&mut app, &ctx, press_at(browser, true));
-    assert!(!app.surfaces.replay_browser.browser_is_open());
     ready_pickers(&mut app);
     let (_, dock_steps) = super::paper_panel_effects::paper_panel_steps::observe(|| {
-        dock_frame(&mut app, &ctx, vec![pointer_button(browser, false)])
+        dock_frame(&mut app, &ctx, Vec::new())
     });
     assert_eq!(
         dock_steps,
         [
-            "replay-browser",
             "strategy-editor",
             "strategy-editor-settled",
             "shared-settings",
             "trades-picker-poll",
             "bundle-picker-poll",
         ],
-        "the actual Dock recipient carries out the browser press, surrounds its          editor/persistence section and polls once"
+        "the actual Dock recipient surrounds its editor/persistence section and polls once"
     );
-    assert!(app.surfaces.replay_browser.browser_is_open());
     assert!(!app.runtime.workspace.trades_dir_picker().is_open());
     assert!(!app.runtime.workspace.picker_open());
 

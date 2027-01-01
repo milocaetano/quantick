@@ -66,6 +66,8 @@ crossbeam-channel = { workspace = true }
 rust_decimal = { workspace = true }
 # The strategy-describe provider's HTTP client, on its own worker thread.
 reqwest = { workspace = true }
+# The shape a plugin settings answer is read as.
+serde = { workspace = true }
 # A chart read's canonical query.
 serde_json = { workspace = true }
 tokio = { workspace = true }

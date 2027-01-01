@@ -6,19 +6,33 @@
 //! dropped by `(block time, tid)` ([`wire`]) and a reconnect that does not reach
 //! a print already held is marked as a gap of unknown size.
 
-pub mod backoff;
 pub mod book;
 pub mod bridge;
 pub mod candles;
-mod connect;
 pub mod day;
 pub mod depth;
 pub mod history;
-pub mod plan;
 pub mod stream;
+pub mod symbols;
 pub mod wire;
 
 pub use bridge::{Options, STARTUP_RECOVERY_TIMEOUT, run};
+
+/// The venue's spelling of `symbol`: capitals, except its thousand-coins
+/// (`kPEPE`), whose `k` stays small.
+#[must_use]
+pub fn coin(symbol: &str) -> String {
+    let thousands = symbol
+        .strip_prefix('k')
+        .is_some_and(|rest| !rest.is_empty() && !rest.chars().any(char::is_lowercase));
+    if thousands {
+        symbol.to_owned()
+    } else {
+        symbol.to_uppercase()
+    }
+}
+use quantick_plugin_kit::connect;
+pub use quantick_plugin_kit::{backoff, plan};
 use quantick_plugin_protocol::PluginCapabilitiesWire;
 
 pub const PLUGIN_ID: &str = "hyperliquid";

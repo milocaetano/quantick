@@ -65,7 +65,7 @@ pub fn switch_action(row: &MarketRow) -> Option<PrimaryAction> {
         MarketStatus::Roll { .. } => PrimaryAction::Roll {
             target: row.symbol.clone(),
         },
-        MarketStatus::Add => PrimaryAction::AddAndSwitch {
+        MarketStatus::Add | MarketStatus::Found(_) => PrimaryAction::AddAndSwitch {
             symbol: row.symbol.clone(),
         },
         _ => PrimaryAction::Switch {
@@ -185,7 +185,7 @@ impl SwitchTarget {
             });
             for row in &mut group.rows {
                 let own = (&row.feed_id, &row.symbol) == (&self.feed_id, &self.symbol);
-                if own && row.status != MarketStatus::Add {
+                if own && !row.adds() {
                     row.status = MarketStatus::ThisTab;
                 }
             }
@@ -226,7 +226,7 @@ pub fn primary_action(row: &MarketRow, bar: &str, workspace: &str) -> Option<Pri
         position: tab.position,
     };
     Some(match (&row.status, row.kind) {
-        (MarketStatus::Add, _) => PrimaryAction::AddAndOpen {
+        (MarketStatus::Add | MarketStatus::Found(_), _) => PrimaryAction::AddAndOpen {
             symbol: row.symbol.clone(),
         },
         (_, VenueKind::Replay) => row.tabs.first().map_or(PrimaryAction::OpenReplay, focus),

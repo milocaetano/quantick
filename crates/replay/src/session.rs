@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use quantick_engine::Trade;
-use quantick_engine::civil::days_from_civil;
+use quantick_engine::civil::{CivilDate, days_from_civil};
 
 use crate::context::{self, ContextSeries};
 use crate::format::{self, FileHeader, FormatError, ParseOptions, Quote, UtcOffset};
@@ -67,6 +67,8 @@ pub struct JoinedDay {
     pub date: Option<SessionDate>,
     /// How many prints at the head of [`Session::trades`] are its.
     pub prints: usize,
+    /// The holes that day's file names.
+    pub gaps: Vec<(i64, i64)>,
 }
 
 /// Why the day before was not joined, when there was a file to join. Carried
@@ -115,6 +117,11 @@ impl SessionError {
             SessionError::Format { error, .. } => error.advice(),
         }
     }
+}
+
+/// `1 hole`, `2 holes`.
+pub(crate) fn holes(count: usize) -> String {
+    format!("{count} hole{}", if count == 1 { "" } else { "s" })
 }
 
 fn file_label(path: &Path) -> String {
@@ -180,7 +187,7 @@ impl Session {
     /// `path` (its day, header, run-up) and says what was joined in
     /// [`day_before`](Self::day_before).
     ///
-    /// A neighbour that is absent, too far back, malformed or out of order is
+    /// A neighbour that is absent, too far back, cut off, malformed or out of order is
     /// not an error: the requested day loads either way, and the reason goes to
     /// [`day_before_problem`](Self::day_before_problem).
     ///
@@ -192,6 +199,10 @@ impl Session {
         let Some(earlier) = day_before_path(path) else {
             return Ok(session);
         };
+        if let Some(problem) = session.weekdays_missing(path, &earlier) {
+            session.day_before_problem = Some(problem);
+            return Ok(session);
+        }
         match Self::load_tape(&earlier, options) {
             Ok(before) => session.join_day_before(&earlier, before),
             Err(error) => {
@@ -202,6 +213,25 @@ impl Session {
             }
         }
         Ok(session)
+    }
+
+    /// Why `earlier` must not go in front of an all-day tape: with a weekday
+    /// missing between them, the join would draw the hole as one price jump.
+    fn weekdays_missing(&self, path: &Path, earlier: &Path) -> Option<DayBeforeProblem> {
+        const ALL_DAY_MS: i64 = 23 * 60 * 60 * 1_000;
+        if self.trades.last()?.timestamp_ms - self.start_ms() <= ALL_DAY_MS {
+            return None;
+        }
+        let from = date_from_path(earlier)?.epoch_day();
+        let mut between = from + 1..date_from_path(path)?.epoch_day();
+        let weekday = |day| CivilDate::from_day_number(day).weekday() < 5;
+        between.any(weekday).then(|| DayBeforeProblem {
+            detail: format!(
+                "{} is not joined: weekdays are missing after it",
+                file_label(earlier)
+            ),
+            advice: "Download the missing days, if the market traded on them.",
+        })
     }
 
     /// Put `before`'s prints in front of this session's own.
@@ -241,6 +271,7 @@ impl Session {
             return;
         }
         let joined = before.trades.len();
+        let gaps = before.header.gaps.unwrap_or_default();
         // Quotes are parallel to trades or nothing: kept only when both days
         // carry one for every print they hold.
         let quotes_align = before.quotes.len() == joined && self.quotes.len() == self.trades.len();
@@ -266,6 +297,7 @@ impl Session {
             path: path.to_path_buf(),
             date,
             prints: joined,
+            gaps,
         });
     }
 
@@ -310,6 +342,15 @@ impl Session {
             day_before: None,
             day_before_problem: None,
         })
+    }
+
+    /// Every hole named by the day played and the one joined in front of it,
+    /// oldest first.
+    #[must_use]
+    pub fn gaps(&self) -> Vec<(i64, i64)> {
+        let before = self.day_before.iter().flat_map(|day| &day.gaps);
+        let own = self.header.gaps.iter().flatten();
+        before.chain(own).copied().collect()
     }
 
     /// Instrument and day, e.g. `WINJ26 · 2026-03-16`.

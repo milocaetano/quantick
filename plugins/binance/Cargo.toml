@@ -9,8 +9,13 @@ publish = false
 description = "Standalone Quantick market data provider plugin for Binance Spot and USD-M perpetuals"
 
 [dependencies]
+quantick-plugin-kit = { path = "../kit" }
 quantick-plugin-protocol = { path = "../../crates/plugin-protocol" }
 futures-util = { version = "0.3", default-features = false, features = ["alloc", "sink"] }
+# SHA-256 for the archive's checksums; already in the tree under rustls.
+ring = "0.17"
+# The one deflated file inside the archive's zips, read as a stream.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 # The TLS provider the websocket connects with: exactly one must be on.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

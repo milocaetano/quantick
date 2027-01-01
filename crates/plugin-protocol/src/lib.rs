@@ -12,6 +12,7 @@ pub use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 pub mod execution;
+mod replay;
 mod settings;
 
 pub use execution::{
@@ -20,8 +21,9 @@ pub use execution::{
     PLUGIN_EXECUTION_VERSION_V1, PluginExecution, PositionReport, ProtectPlace, RefusalReason,
     StopStyle, TradeMode,
 };
+pub use replay::{PluginReplay, ReplayAnswer, ReplayAsk, ReplayChoice, ReplayDay};
 pub use settings::{
-    ChildSettings, MIN_SECRET_BYTES, Secret, SettingKind, SettingSpec, SettingValue,
+    ChildSettings, MIN_SECRET_BYTES, Secret, SettingKind, SettingSpec, SettingValue, is_time,
 };
 
 /// A manifest, plugin id or order that breaks a rule of the protocol. Display is
@@ -180,6 +182,9 @@ pub struct PluginManifest {
     /// What its user sets, one entry a setting.
     #[serde(default)]
     pub settings: Vec<SettingSpec>,
+    /// How it downloads days to replay; absent, it cannot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay: Option<PluginReplay>,
 }
 
 /// One feed a plugin offers.
@@ -418,6 +423,15 @@ impl PluginManifest {
                 "plugin '{}': only a program takes `settings`",
                 self.id
             )));
+        }
+        if let Some(replay) = &self.replay {
+            let program = replay.command.first();
+            if self.is_scripts() || program.is_none_or(|program| program.trim().is_empty()) {
+                return Err(ProtocolError::new(format!(
+                    "plugin '{}': `[replay]` takes a non-empty command and no scripts",
+                    self.id
+                )));
+            }
         }
         settings::validate(&self.id, &self.settings)
     }
@@ -799,6 +813,9 @@ pub enum PluginToHostMsg {
     SymbolsList {
         request_id: u64,
         symbols: Vec<PluginSymbolInfoWire>,
+        /// Why the venue's list could not be read, in the trader's words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
     ExecAccount {
         login: u64,

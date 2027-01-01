@@ -19,6 +19,7 @@ pub use crate::workspace_book::DEFAULT_WORKSPACE;
 mod actions;
 mod copy;
 mod error;
+mod found;
 mod palette;
 mod rows;
 mod search;
@@ -34,6 +35,7 @@ pub use copy::{
     no_match_heading, roll_toast, switch_toast,
 };
 pub use error::OpenChoiceError;
+pub use found::{FoundMarket, MAX_FOUND_ROWS, SearchAnswer, SearchExtras, SearchState};
 pub use palette::{MarketPalette, PaletteFocus, PaletteIntent, PaletteKey, delete_removes_row};
 pub use rows::{MarketGroup, MarketListing, MarketRow, MarketStatus, StatusTone};
 pub use search::{focus_target, list_markets, market_bar, market_context_bars, tab_refusal};

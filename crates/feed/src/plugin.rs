@@ -26,7 +26,9 @@ use crate::{
     DEFAULT_BACKFILL_TARGET, FeedCommand, FeedHandle, fixed_capabilities, initial_backfill_target,
     unsplit_latency,
 };
-use quantick_sources::config::{FeedCapabilities, PLUGIN_PROVIDER, starting_capabilities};
+use quantick_sources::config::{
+    FeedCapabilities, PLUGIN_PROVIDER, provider_manifest, starting_capabilities,
+};
 use quantick_sources::feed_event::FeedNotice;
 use quantick_sources::feed_event::{FeedContinuity, FeedGap, MIN_MARKED_GAP_MS};
 use quantick_sources::seams::ResumeSeam;
@@ -54,11 +56,29 @@ fn hub_slots() -> std::sync::MutexGuard<'static, BTreeMap<String, HubSlot>> {
     map.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn hub_slot_for(plugin_id: &str) -> HubSlot {
+pub(crate) fn hub_slot_for(plugin_id: &str) -> HubSlot {
     hub_slots()
         .entry(plugin_id.to_string())
         .or_insert_with(|| Arc::new(AsyncMutex::new(None)))
         .clone()
+}
+
+/// End every plugin process nothing ever subscribed to, which only a symbol
+/// search leaves, unless `wanted` says a search is under way. A start under
+/// way is waited for, and a subscription that waits on the slot meanwhile
+/// finds it empty and starts the process again.
+pub(crate) fn end_unused(wanted: fn() -> bool) {
+    let slots: Vec<HubSlot> = hub_slots().values().cloned().collect();
+    for slot in slots {
+        plugin_runtime().spawn(async move {
+            let mut guard = slot.lock().await;
+            if let Some(hub) = guard.as_ref().filter(|_| !wanted())
+                && hub.end_unless_subscribed().await
+            {
+                *guard = None;
+            }
+        });
+    }
 }
 
 /// Stop the plugin's process, so that its next start reads what is saved now.
@@ -112,6 +132,21 @@ pub fn installed(id: &str) -> Option<(PluginManifest, PathBuf)> {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let listed = || guard.values().find(|(manifest, _)| manifest.answers(id));
     guard.get(id).or_else(listed).cloned()
+}
+
+/// Whether `provider`, installed or built in, declares `[replay]`, and the
+/// name the user knows it by. Asked while painting: nothing is read or copied
+/// beyond the name.
+pub fn replay_provider(provider: &str) -> (bool, String) {
+    let guard = installed_plugins()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let listed = || guard.values().find(|(one, _)| one.answers(provider));
+    let found = guard.get(provider).or_else(listed).map(|(one, _)| one);
+    let manifest = found.unwrap_or_else(|| provider_manifest(provider));
+    let name = (!manifest.id.is_empty()).then_some(&manifest.name);
+    let name = name.map_or_else(|| provider.to_owned(), Clone::clone);
+    (manifest.replay.is_some(), name)
 }
 
 /// Spawn a live [`FeedHandle`] for `symbol` backed by the installed plugin

@@ -24,6 +24,7 @@ fn sample_manifest() -> PluginManifest {
         screen: Vec::new(),
         icon: String::new(),
         settings: Vec::new(),
+        replay: None,
     }
 }
 
@@ -36,6 +37,25 @@ fn valid_manifest_passes_validation_and_toml_roundtrip() {
     let parsed: PluginManifest = toml::from_str(&raw).expect("manifest parses from toml");
     assert_eq!(parsed, manifest);
     assert!(parsed.validate().is_ok());
+}
+
+#[test]
+fn a_replay_table_takes_a_program_and_no_scripts() {
+    let replaying = |command: &[&str]| {
+        let mut manifest = sample_manifest();
+        manifest.replay = Some(PluginReplay {
+            command: command.iter().map(|part| part.to_string()).collect(),
+        });
+        manifest
+    };
+    assert!(replaying(&["some-program", "replay"]).validate().is_ok());
+    for refused in [&[] as &[&str], &[" "]] {
+        assert!(replaying(refused).validate().is_err(), "{refused:?}");
+    }
+    let mut scripts = replaying(&["some-program"]);
+    scripts.capabilities = vec![PluginCapabilityKind::Scripts];
+    scripts.command = Vec::new();
+    assert!(scripts.validate().is_err());
 }
 
 #[test]
@@ -269,6 +289,7 @@ fn plugin_to_host_messages_roundtrip_json() {
                 exchange: Some("B3".to_string()),
                 tick_size: Some(Decimal::new(5, 0)),
             }],
+            error: None,
         },
     ];
 

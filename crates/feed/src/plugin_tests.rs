@@ -556,3 +556,65 @@ async fn what_a_kept_chart_missed_is_on_it_or_marked() {
     let expected = (vec![100_000], vec![(99_000, 100_000)]);
     assert_eq!(resumed(99_000, &failed).await, expected);
 }
+
+/// A chart opened while [`end_unused`] ends a process that only a search left
+/// must not be handed the ending session.
+#[tokio::test]
+async fn a_chart_opened_while_an_unused_session_ends_starts_a_fresh_one() {
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind loopback");
+    let port = listener.local_addr().expect("local addr").port();
+    let secret = generate_secret_hex().expect("secret");
+    let secret_clone = secret.clone();
+    let (ending_tx, ending) = tokio::sync::oneshot::channel();
+
+    let peer_task = tokio::spawn(async move {
+        let stream = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("connect");
+        let (r, mut w) = stream.into_split();
+        let hello = hello::hello("searched", secret_clone, PluginCapabilitiesWire::default());
+        let line = serde_json::to_string(&hello).expect("encode hello") + "\n";
+        w.write_all(line.as_bytes()).await.expect("write hello");
+
+        let mut incoming = String::new();
+        BufReader::new(r)
+            .read_line(&mut incoming)
+            .await
+            .expect("read end");
+        let end: HostToPluginMsg = serde_json::from_str(incoming.trim()).expect("parse");
+        assert_eq!(end, HostToPluginMsg::Shutdown);
+        ending_tx.send(()).expect("test waits");
+    });
+
+    let (stream, _) = listener.accept().await.expect("accept");
+    let (hello, transport) =
+        connect_accepted_stream(stream, "searched", &secret, Duration::from_secs(3))
+            .await
+            .expect("handshake");
+    let slot = hub_slot_for("searched");
+    *slot.lock().await = Some(PluginSessionHub::from_transport(hello, transport, None));
+
+    end_unused(|| false);
+    timeout(Duration::from_secs(3), ending)
+        .await
+        .expect("the unused session is ended")
+        .expect("peer task ok");
+
+    // A command that cannot start: the error shows a fresh start was tried.
+    let manifest: PluginManifest = serde_json::from_value(serde_json::json!({
+        "schema": 1, "id": "searched", "name": "Searched", "short_name": "S",
+        "chip": "S", "version": "0.1.0", "description": "Test manifest",
+        "capabilities": ["market_data"], "command": ["nonexistent-quantick-plugin-binary-xyz"],
+        "default_symbols": ["WINFUT"],
+    }))
+    .expect("the test manifest parses");
+    let subscribe = |hub: &PluginSessionHub| hub.subscribe("WINFUT", None);
+    let failed = attach(&slot, &manifest, Path::new("."), subscribe)
+        .await
+        .map_err(|(failed, _)| failed);
+    assert_eq!(failed.err(), Some("failed to start"));
+    assert!(slot.lock().await.is_none(), "the ended session is not kept");
+    peer_task.await.expect("peer ok");
+}

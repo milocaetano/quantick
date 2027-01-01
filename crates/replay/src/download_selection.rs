@@ -1,8 +1,9 @@
 //! Which days the Get data calendar picked, and what downloading them means.
 //!
-//! A click toggles an offered day, a Shift+click adds every offered day from
-//! the last one clicked, and a several-day download is a queue: oldest first,
-//! one single-day request at a time, skipping days the folder already holds.
+//! A click picks an offered day alone, Ctrl+click toggles one, Shift+click adds
+//! every offered day from the last one clicked. A several-day download is a
+//! queue: oldest first, one single-day request at a time, skipping days the
+//! folder already holds.
 //! [`DownloadDays`] is the tab's whole state; each row's request is built from
 //! a [`DayTemplate`] frozen when Download was clicked, so a mid-queue edit never
 //! reaches a later day. Days are `YYYY-MM-DD` strings, so a `BTreeSet<String>`
@@ -18,8 +19,8 @@ use std::collections::BTreeSet;
 use std::ops::Bound;
 use std::path::PathBuf;
 
-use crate::Library;
 use crate::deals::grouped;
+use crate::{Library, SessionEntry};
 
 /// Roughly how many bytes one tick costs in the replay format, measured on a
 /// real B3 export (19,139,000 bytes for 389,622 prints). Sizes the estimate
@@ -74,6 +75,15 @@ impl DaySelection {
         self.anchor = Some(day.to_owned());
     }
 
+    /// A click as the calendar reads it: alone it picks `day` only, `toggle`
+    /// (Ctrl) adds or removes it, `extend` (Shift) takes the range.
+    pub fn press(&mut self, day: &str, offered: &BTreeSet<String>, toggle: bool, extend: bool) {
+        if !toggle && !extend && offered.contains(day) {
+            self.clear();
+        }
+        self.click(day, offered, extend);
+    }
+
     /// Forget every pick and the anchor: another contract's days are not this
     /// one's.
     pub fn clear(&mut self) {
@@ -116,15 +126,19 @@ impl DaySelection {
 /// The days of `symbol` whose tape the scanned folder holds, `YYYY-MM-DD`; the
 /// symbol is matched exactly.
 #[must_use]
-pub fn held_days(library: &Library, symbol: &str) -> BTreeSet<String> {
-    days_of(library, symbol, false)
+pub fn held_days(library: &Library, provider: &str, symbol: &str) -> BTreeSet<String> {
+    days_of(library, symbol, |held| held.is_of(provider))
 }
 
-fn days_of(library: &Library, symbol: &str, whole: bool) -> BTreeSet<String> {
+fn days_of(
+    library: &Library,
+    symbol: &str,
+    wanted: impl Fn(&SessionEntry) -> bool,
+) -> BTreeSet<String> {
     library
         .sessions
         .iter()
-        .filter(|held| held.symbol == symbol && (held.has_context || !whole))
+        .filter(|held| held.symbol == symbol && wanted(held))
         .filter_map(|held| held.date.map(|d| d.label()))
         .collect()
 }
@@ -133,29 +147,44 @@ fn days_of(library: &Library, symbol: &str, whole: bool) -> BTreeSet<String> {
 /// symbol rather than once per frame.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HeldDays {
-    /// The symbol these were read for; `None` until read, and after a rescan.
-    symbol: Option<String>,
+    /// The provider and symbol these were read for; `None` until read, and
+    /// after a rescan.
+    market: Option<(String, String)>,
     /// Days whose tape and run-up are both in the folder.
     whole: BTreeSet<String>,
     /// Days whose tape is in the folder, run-up or not.
     tapes: BTreeSet<String>,
+    /// Those in the folder a download writes to, where a replay looks for its
+    /// day before.
+    here: BTreeSet<String>,
 }
 
 impl HeldDays {
-    /// The folder was scanned again: read it afresh on the next refresh.
-    pub fn rescanned(&mut self) {
-        self.symbol = None;
+    /// The days whose tape is on disk.
+    #[must_use]
+    pub fn tapes(&self) -> &BTreeSet<String> {
+        &self.tapes
     }
 
-    /// Read `library` for `symbol`, unless that is what is already held.
-    pub fn refresh(&mut self, library: Option<&Library>, symbol: &str) {
-        if self.symbol.as_deref() == Some(symbol) {
+    /// The folder was scanned again: read it afresh on the next refresh.
+    pub fn rescanned(&mut self) {
+        self.market = None;
+    }
+
+    /// Read `library` for the market, unless that is what is already held.
+    pub fn refresh(&mut self, library: Option<&Library>, provider: &str, symbol: &str) {
+        let held = self.market.as_ref();
+        if held.is_some_and(|(whose, held)| whose == provider && held == symbol) {
             return;
         }
-        let read = |whole| library.map_or_else(BTreeSet::new, |l| days_of(l, symbol, whole));
-        self.whole = read(true);
-        self.tapes = read(false);
-        self.symbol = Some(symbol.to_owned());
+        let read = |wanted: &dyn Fn(&SessionEntry) -> bool| {
+            library.map_or_else(BTreeSet::new, |l| days_of(l, symbol, wanted))
+        };
+        self.whole = read(&|held| held.has_context && held.is_of(provider));
+        self.tapes = read(&|held| held.is_of(provider));
+        let own = Some(provider);
+        self.here = read(&|held| provider.is_empty() || held.provider.as_deref() == own);
+        self.market = Some((provider.to_owned(), symbol.to_owned()));
     }
 
     /// Whether the folder holds `day`'s tape, run-up or not: such a day is
@@ -180,8 +209,8 @@ pub struct DayTemplate {
     pub symbol: String,
     /// Sessions of run-up candles in front of each day.
     pub context_sessions: u32,
-    /// The broker clock the trader stated, if they had to.
-    pub utc_offset_s: Option<i32>,
+    /// What the user answered to the source's questions.
+    pub answers: Vec<(String, String)>,
     /// The folder every tape goes into.
     pub out_dir: PathBuf,
 }
@@ -240,23 +269,22 @@ impl BatchRow {
                 format!("{day} — downloading, {} prints so far", prints(*ticks))
             }
             DayStatus::Fetched { ticks, run_up } if *run_up < asked => format!(
-                "{day} — {} prints downloaded, run-up short: {run_up} of {asked} sessions — \
-                 the broker held fewer sessions than asked for",
+                "{day} — {} prints, run-up {run_up} of {asked}",
                 prints(*ticks)
             ),
             DayStatus::Fetched { ticks, .. } => {
-                format!("{day} — {} prints downloaded", prints(*ticks))
+                format!("{day} — {} prints", prints(*ticks))
             }
-            DayStatus::AlreadyHere { run_up: true } => format!("{day} — already here, skipped"),
+            DayStatus::AlreadyHere { run_up: true } => format!("{day} — already here"),
             DayStatus::AlreadyHere { run_up: false } => {
-                format!("{day} — already here, skipped (no run-up beside it)")
+                format!("{day} — already here, no run-up")
             }
             DayStatus::Refused { headline, fix } => match fix {
                 Some(fix) => format!("{day} — refused: {headline}\n{fix}"),
                 None => format!("{day} — refused: {headline}"),
             },
             DayStatus::NotTried => {
-                format!("{day} — not tried: every day would be refused the same way")
+                format!("{day} — not tried, same refusal")
             }
             DayStatus::Cancelled => format!("{day} — cancelled"),
         }
@@ -310,7 +338,6 @@ impl BatchSummary {
         if self.cancelled > 0 {
             line.push_str(&format!(" · {} cancelled", self.cancelled));
         }
-        line.push_str(" — they are listed under My sessions");
         line
     }
 }
@@ -576,7 +603,7 @@ impl DownloadDays {
     /// The sentence above the Download button for several picks: every picked
     /// day counted, sized by the ones that will actually be fetched.
     #[must_use]
-    pub fn estimate(&self, context_sessions: u32) -> String {
+    pub fn estimate(&self) -> String {
         let picked = self.selection.len();
         let held = self
             .selection
@@ -585,11 +612,10 @@ impl DownloadDays {
             .count();
         let fetch = picked - held;
         if fetch == 0 {
-            return format!("{picked} days, all already here — nothing to download");
+            return format!("{picked} days, all saved");
         }
         format!(
-            "{fetch} of {picked} days to fetch ({held} already here) · about {} · \
-             run-up {context_sessions} session(s) each · nothing opens on the chart",
+            "{fetch} of {picked} days, {held} saved · about {}",
             size_label(tape_bytes(fetch as u64))
         )
     }
@@ -609,7 +635,7 @@ impl DownloadDays {
         let earlier = day_before(offered?, self.selection.only()?)?;
         Some(DayBeforeTarget {
             day: earlier.to_owned(),
-            on_disk: self.held.contains(earlier),
+            on_disk: self.held.here.contains(earlier),
         })
     }
 
@@ -625,32 +651,23 @@ impl DownloadDays {
         target: Option<&DayBeforeTarget>,
     ) -> String {
         if self.selection.len() > 1 {
-            return "Off while several days are picked: each downloads on its own, and none \
-                    opens on the chart."
-                .to_string();
+            return "Off with several days.".to_string();
         }
         if !ticked {
-            return "Only the day you pick is downloaded; the run-up above stays broker candles."
-                .to_string();
+            return "Only the picked day downloads.".to_string();
         }
         if !looked_up {
-            return "The session before the day you pick comes with it, once the terminal has \
-                    said which days it holds."
-                .to_string();
+            return "It comes once the source lists its days.".to_string();
         }
         if self.selection.is_empty() {
-            return "The session before the day you pick comes with it.".to_string();
+            return "It comes with the day you pick.".to_string();
         }
         match target {
-            Some(target) if target.on_disk => format!(
-                "{} is already in this folder, and replays in front of the day you pick.",
-                target.day
-            ),
-            Some(target) => format!(
-                "{} comes too, so the open you rehearse has real order flow behind it.",
-                target.day
-            ),
-            None => "The broker holds no earlier day for this contract.".to_string(),
+            Some(target) if target.on_disk => {
+                format!("{} is saved, and plays before it.", target.day)
+            }
+            Some(target) => format!("{} comes too.", target.day),
+            None => "The source has no earlier day.".to_string(),
         }
     }
 

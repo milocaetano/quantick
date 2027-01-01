@@ -149,11 +149,11 @@ jobs:
       - name: CI tooling tests
         run: python3 -m unittest discover tools/ci
       - name: Exporter tests
-        run: python3 tools/mt5/test_export_session.py
+        run: python3 plugins/metatrader/tools/test_export_session.py
       - name: Bridge tests
         run: |
           failed=0
-          for suite in bridge/mt5/tests/test_*.py; do
+          for suite in plugins/metatrader/bridge/tests/test_*.py; do
             echo "== $suite"
             python3 "$suite" || failed=1
           done
@@ -223,7 +223,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Python tooling lint
-        run: pipx run ruff check --select F tools/ bridge/mt5/
+        run: pipx run ruff check --select F tools/ plugins/metatrader/bridge/ plugins/metatrader/tools/
       - uses: ./.github/actions/rust-setup
       # The default profile, not the CI one: the next step scans the binary, and
       # unoptimised code still names the hooks the compiler otherwise drops.

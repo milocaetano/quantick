@@ -94,7 +94,7 @@ async fn relay_stderr(plugin_id: String, stderr: impl AsyncRead + Unpin, scrub: 
 }
 
 /// The variable that names the folder a plugin keeps its own files in.
-const DATA_DIR_ENV: &str = "QUANTICK_PLUGIN_DATA_DIR";
+pub const DATA_DIR_ENV: &str = "QUANTICK_PLUGIN_DATA_DIR";
 
 /// The user's data folder, set once by the launch: a plugin shipped with
 /// quantick is installed outside it.
@@ -541,17 +541,22 @@ impl SupervisedProcess {
         manifest
             .validate()
             .map_err(|error| PluginError::Manifest(error.to_string()))?;
-        let program = resolve_executable(&manifest.command[0], install_dir);
-        if let Some(expected) = &options.binary_sha256 {
-            check_program(&manifest.id, &program, expected)?;
-        }
+        let Program {
+            command,
+            path: program,
+            data_dir,
+        } = prepare(
+            &manifest.id,
+            &manifest.command[0],
+            install_dir,
+            options.binary_sha256.as_deref(),
+        )?;
         let config_path = match &options.config {
             // The plugin runs in its own folder, where a relative path names another file.
             Some(path) => Some(std::path::absolute(path).unwrap_or_else(|_| path.clone())),
             None => Some(install_dir.join("config.toml")).filter(|path| path.is_file()),
         };
         let secret = generate_secret_hex()?;
-        let data_dir = data_folder(&manifest.id, install_dir);
         let settings = child_settings::for_start(manifest, data_dir.as_deref(), install_dir);
         // Only an order session checks `binary_sha256`, so a saved secret goes
         // at least to no program from outside the plugin's folder.
@@ -580,7 +585,7 @@ impl SupervisedProcess {
             })?
             .port();
 
-        let mut cmd = Command::new(&program);
+        let mut cmd = Command::from(command);
         cmd.args(&manifest.command[1..])
             .arg("--host")
             .arg("127.0.0.1")
@@ -593,20 +598,9 @@ impl SupervisedProcess {
             cmd.arg("--config").arg(config_path);
         }
 
-        match data_dir {
-            Some(dir) => cmd.env(DATA_DIR_ENV, dir),
-            // Never one inherited from whoever started quantick.
-            None => cmd.env_remove(DATA_DIR_ENV),
-        };
-
         let scrub = child_settings::hand_over(settings, cmd.as_std_mut());
 
-        cmd.current_dir(install_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        crate::hide_console(cmd.as_std_mut());
+        cmd.kill_on_drop(true);
 
         let mut child = cmd.spawn().map_err(|source| PluginError::Launch {
             plugin_id: manifest.id.clone(),
@@ -722,6 +716,72 @@ impl Drop for SupervisedProcess {
     fn drop(&mut self) {
         self.let_go();
     }
+}
+
+/// A plugin's program as every start of it finds it.
+struct Program {
+    command: std::process::Command,
+    path: PathBuf,
+    data_dir: Option<PathBuf>,
+}
+
+/// The one way a plugin's program is started: found in `install_dir`, its hash
+/// checked when one is declared, run there with no console, told its own data
+/// folder, its stderr piped. No argument, secret or setting is added here.
+fn prepare(
+    plugin_id: &str,
+    command_zero: &str,
+    install_dir: &Path,
+    binary_sha256: Option<&str>,
+) -> Result<Program, PluginError> {
+    let path = resolve_executable(command_zero, install_dir);
+    if let Some(expected) = binary_sha256 {
+        check_program(plugin_id, &path, expected)?;
+    }
+    let data_dir = data_folder(plugin_id, install_dir);
+    let mut command = std::process::Command::new(&path);
+    match &data_dir {
+        Some(dir) => command.env(DATA_DIR_ENV, dir),
+        // Never one inherited from whoever started quantick.
+        None => command.env_remove(DATA_DIR_ENV),
+    };
+    command
+        .current_dir(install_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    crate::hide_console(&mut command);
+    Ok(Program {
+        command,
+        path,
+        data_dir,
+    })
+}
+
+/// One of a plugin's own tools, `argv` of its manifest, started as its live
+/// program is and handed no secret and no setting. Only a program inside the
+/// plugin's folder is one.
+///
+/// # Errors
+///
+/// [`PluginError`] when the program is outside the folder or differs from
+/// `binary_sha256`.
+pub fn tool_command(
+    plugin_id: &str,
+    argv: &[String],
+    install_dir: &Path,
+    binary_sha256: Option<&str>,
+) -> Result<std::process::Command, PluginError> {
+    let outside = || PluginError::ProgramOutsideFolder {
+        plugin_id: plugin_id.to_owned(),
+    };
+    let (first, rest) = argv.split_first().ok_or_else(outside)?;
+    let mut program = prepare(plugin_id, first, install_dir, binary_sha256)?;
+    if !is_inside(&program.path, install_dir) {
+        return Err(outside());
+    }
+    program.command.args(rest);
+    Ok(program.command)
 }
 
 /// Resolve `command[0]` against `install_dir` when a matching file exists
