@@ -115,6 +115,19 @@ pub enum NextDay {
     Off(String),
 }
 
+/// What Next day says before it is pressed.
+#[must_use]
+pub fn next_day_hint(day: &str, partial: bool, open: bool) -> String {
+    let mut hint = format!("Play {day}");
+    if partial {
+        hint.push_str(". The source has not listed its days: one in between may be missing");
+    }
+    if open {
+        hint.push_str(". What is still open is closed at the last price");
+    }
+    hint
+}
+
 /// What a finished replay of `over` asks of `replay.day.fetch`: the look-up
 /// of its market's days, and the Play of the next day with a session, or why
 /// there is none to press. `asks` is whether this window may send the look-up

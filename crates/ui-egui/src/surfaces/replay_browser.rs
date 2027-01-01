@@ -390,13 +390,7 @@ impl View {
                     if let NextDay::Play { ask, partial } = &next
                         && let Some(day) = &ask.day
                     {
-                        let mut hint = format!("Play {day}");
-                        if *partial {
-                            hint.push_str(". The source has not listed its days: one in between may be missing");
-                        }
-                        if open {
-                            hint.push_str(". What is still open is closed at the last price");
-                        }
+                        let hint = replay_desk::next_day_hint(day, *partial, open);
                         if button.on_hover_text(hint).clicked() {
                             action = Some(fetch(ask));
                         }
