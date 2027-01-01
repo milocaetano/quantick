@@ -38,6 +38,7 @@ mod lifecycle {
         ReplayView {
             session: Arc::clone(&link.session),
             status: link.status.reading(),
+            result: None,
         }
     }
     fn bind(browser: &mut ReplayBrowser, link: Option<&quantick_feed::ReplayLink>) {
