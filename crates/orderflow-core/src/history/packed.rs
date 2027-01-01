@@ -10,7 +10,7 @@
 use super::*;
 
 /// Runs packed together: a read unpacks from a block's first run on.
-const BLOCK: usize = 256;
+const BLOCK: usize = 64;
 
 const ASK: u8 = 1;
 const LEFT_VIEW: u8 = 1 << 1;
