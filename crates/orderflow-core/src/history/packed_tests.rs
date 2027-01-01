@@ -158,7 +158,15 @@ fn a_past_window_reads_a_long_run_closed_blocks_later() {
         packed.push_back(run);
         plain.push(run);
     }
-    for (after_ms, before_ms) in [(0, 10), (0, BLOCK as i64), (300, 600), (900, 2_000)] {
+    let block = BLOCK as i64;
+    let windows = [
+        (0, 10),
+        // Ending just past where the second block starts.
+        (0, block + 1),
+        (block, 2 * block),
+        (4 * block, 6 * block),
+    ];
+    for (after_ms, before_ms) in windows {
         let wanted = (plain.iter().copied())
             .filter(|run| run.end_ms > Some(after_ms) && run.start_ms < before_ms);
         assert!(
