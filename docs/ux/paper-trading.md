@@ -67,38 +67,31 @@ contract for provenance (replay/backfill/inferred data); pending orders use
 
 ## 3. The Trading dock tab (chart trader)
 
-Top to bottom, grouped by the §3.2 question each block answers:
+Fields share one label column. Top to bottom:
 
-1. **Header** — "Paper trading — simulated fills from the tape". One line,
-   always visible; the didactic anchor of the whole feature.
-2. **Position block** — always present. Flat, it is one quiet row: `FLAT`
-   plus the session's realized points (the answer to "am I in?" costs
-   nothing). Open, it is the HUD card's sibling: the `SIM LONG 2` side
-   chip, average entry, live open points; a bracket grid showing each
-   leg's price and what it pays, with `×` to clear or `Set n pts` to place
-   the missing leg straight from the ticket's offset; the `R:R` read when
-   both legs exist; and the actions — `× Close`, `⇄ Reverse`, `Breakeven`
-   (disabled with its reason until the position is in profit — with no
-   fees simulated, break-even is the entry exactly), `Close 50%` (a
-   partial close; the rest keeps its average and brackets) and
-   `Flatten all`.
-3. **Order ticket** — quantity as free decimal text with `−`/`+` steppers
-   (`Shift` steps by ten; empty keeps meaning "fix me"), order type as
-   three pills (`market` / `limit` / `stop`), optional Stop/Target offsets
-   in points, then the entry pair: two full-width `BUY`/`SELL` chips,
-   taller than the toolbar's — this is the surface where you commit.
-   - `Market` → the buttons disclose consequences (`SELL 5 (reverses to
-     short 4)`) and fire at the next print.
-   - `Limit`/`Stop` → a press arms **click-to-place**; the armed side
-     inverts (quiet fill, its own colour as a ring, `Click a price…`) and
-     the other side disables with the reason. `Esc` disarms. The support
-     line under the pair narrates the mode.
-4. **Working orders** — one row per order: an `ACCENT` dash, `#id`, the
-   side in its colour, `LMT 2 @ 95`, and `×` to cancel. Hovering a row
-   lifts that order's line on the chart — one hover, two surfaces.
-5. **Session strip** — realized points and trade count, `Report…`, and the
-   history folder as a full-width quiet button that reveals the path in
-   the file manager.
+1. **Header** — `Paper trading · SIM`, with what the simulator does on hover. A
+   broker route says its own name instead.
+2. **Account** — the account selector and its reconcile lines.
+3. **Position card** — flat: `No position`, the day's result, the trade count
+   and `Report`; `Cancel all orders` while orders rest. Open: the side chip,
+   average entry and open points; a bracket grid (`×` clears a leg,
+   `Set n pts` places the missing one from the ticket's offset); the `R:R` read;
+   `× Close`, `⇄ Reverse`, `Breakeven`, `Close 50%` and `Flatten all`.
+4. **Order type** — three segments: `Market`, `Limit`, `Stop`.
+5. **Quantity** — one field with `−`/`+` (`Shift` steps by ten), read-only while
+   risk per trade derives it. The risk sentence sits under it.
+6. **Exit plan** — the selector and what the picked plan rests with; `Manual`
+   shows `Stop` and `Target` in points.
+7. **`BUY` / `SELL`** — the tallest buttons. `Market` fires at the next print.
+   `Limit`/`Stop` arms click-to-place: the armed side inverts, the other
+   disables, `Esc` disarms, and a line under the pair says to click a price.
+   Why a side is off, and the kill switch, are written under the pair.
+8. **Three rows**, shut until pressed, each showing its value: `Risk per trade`,
+   `Chart click trading`, and `Display and files` (P&L unit, the history folder
+   and its picker). Without a hand: `dock.tab.open` with `panel: trading` and
+   `section: risk | chart_clicks | display_files | none`.
+9. **Working orders** — only when something rests or is queued: an accent dash,
+   `#id`, side, `LMT 2 @ 95` and `×`. Hovering a row lifts its chart line.
 
 ## 4. The chart layer
 

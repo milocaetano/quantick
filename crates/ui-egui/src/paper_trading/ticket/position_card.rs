@@ -11,6 +11,7 @@ use quantick_paper::Position;
 use quantick_session::paper::TradeCommand;
 use rust_decimal::Decimal;
 
+use super::super::shape;
 use crate::paper_chrome::{
     display_decimal, financial_text, points_color, position_word, trade_action_ink,
 };
@@ -37,47 +38,98 @@ pub(super) struct PositionCard<'a> {
     pub profit_offset: Option<Decimal>,
     /// Which action buttons a press may take, as the account decides it.
     pub actions: quantick_paper::desk::PositionActions,
+    /// The session's closed trades.
+    pub trades: usize,
+    /// Set by a press on Report.
+    pub report: &'a mut bool,
 }
 
 impl PositionCard<'_> {
-    /// A one-row FLAT card while flat (with the session's realized points),
-    /// with a Flatten while the position is not known, the full card while one
+    /// One card: no position and the day's result while flat, with a Flatten while the position is not known, the full card while one
     /// is open — identity, brackets with their P&L, the R:R read, the actions.
     ///
     /// A bracket edit is returned before the action rows are drawn, exactly
     /// as it was applied before them when the card wrote the account itself;
     /// only one button can be clicked in a frame, so the last one wins.
-    pub(super) fn show(self, ui: &mut egui::Ui) -> Option<TradeCommand> {
+    pub(super) fn show(mut self, ui: &mut egui::Ui) -> Option<TradeCommand> {
+        let palette = theme::get(ui.ctx());
+        shape::card(&palette)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                self.contents(ui)
+            })
+            .inner
+    }
+
+    fn contents(&mut self, ui: &mut egui::Ui) -> Option<TradeCommand> {
         let Some(position) = self.position else {
             return self.flat_row(ui);
         };
         let open = self.mark.map(|mark| position.open_points(mark));
-        identity_row(ui, &self, position, open);
+        identity_row(ui, self, position, open);
         let mut command = self.brackets(ui, position);
         reward_to_risk(ui, position);
-        if let Some(action) = actions(ui, &self, position) {
+        if let Some(action) = actions(ui, self, position) {
             command = Some(action);
         }
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            self.today(ui);
+            self.realized_result(ui);
+            self.report_link(ui);
+        });
         command
     }
 
-    fn flat_row(&self, ui: &mut egui::Ui) -> Option<TradeCommand> {
+    fn today(&self, ui: &mut egui::Ui) {
         let palette = theme::get(ui.ctx());
-        let (word, ink) = match self.chip.as_str() {
-            "" => ("FLAT", palette.text_muted()),
-            unknown => (unknown, palette.warn()),
-        };
-        ui.label(egui::RichText::new(word).monospace().color(ink));
-        if !self.chip.is_empty() && ui.button("Flatten all").clicked() {
-            return Some(TradeCommand::Flatten);
-        }
+        let text = format!("Today · {} trades", self.trades);
+        ui.label(egui::RichText::new(text).color(palette.text_muted()));
+    }
+
+    /// The day's result, said once.
+    fn realized_result(&self, ui: &mut egui::Ui) {
+        let palette = theme::get(ui.ctx());
         ui.label(financial_text(
             &palette,
             &self.realized_text,
-            palette.mono_font(12.0),
+            palette.mono_font(14.0),
             points_color(&palette, self.realized),
         ))
         .on_hover_text("this session's realized result");
+    }
+
+    fn report_link(&mut self, ui: &mut egui::Ui) {
+        let palette = theme::get(ui.ctx());
+        let text = egui::RichText::new("Report").color(palette.accent());
+        let link = ui.add(egui::Button::new(text).frame(false));
+        if link
+            .on_hover_text("performance metrics computed from the saved history")
+            .clicked()
+        {
+            *self.report = true;
+        }
+    }
+
+    fn flat_row(&mut self, ui: &mut egui::Ui) -> Option<TradeCommand> {
+        let palette = theme::get(ui.ctx());
+        let (word, ink) = match self.chip.as_str() {
+            "" => ("No position", palette.text_primary()),
+            unknown => (unknown, palette.warn()),
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(word).strong().color(ink));
+            let layout = egui::Layout::right_to_left(egui::Align::Center);
+            ui.with_layout(layout, |ui| self.realized_result(ui));
+        });
+        ui.horizontal_wrapped(|ui| {
+            self.today(ui);
+            let layout = egui::Layout::right_to_left(egui::Align::Center);
+            ui.with_layout(layout, |ui| self.report_link(ui));
+        });
+        if !self.chip.is_empty() && ui.button("Flatten all").clicked() {
+            return Some(TradeCommand::Flatten);
+        }
         let cancel = self.has_working_orders
             && ui
                 .button("Cancel all orders")

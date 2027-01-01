@@ -16,6 +16,7 @@ use quantick_stores::footprint_config::FootprintStyle;
 use quantick_workspace::{
     canvas_layout::{self, CanvasLayout},
     dock::DockTab,
+    dock::TicketSection,
     orderflow_panel::PanelSection,
     workspace_recipe::DeclaredLayout,
 };
@@ -319,6 +320,10 @@ impl Scenario<'_> {
             } else if let Some(section) = PanelSection::ALL.into_iter().find(|at| at.id() == id) {
                 let (tab, _) = desk.flow_address();
                 desk.apply(Op::Call(orderflow_settings::open_section(tab, section)));
+            } else if let Some(row) = TicketSection::ALL.into_iter().find(|at| at.id() == id) {
+                let act = quantick_session::window_act::WindowAct::OpenTicket(Some(row));
+                let call = quantick_control_handlers::window_surface::by_hand(act);
+                desk.apply(Op::Call(call));
             } else if let Some(tab) = DockTab::ALL.into_iter().find(|at| at.id() == id) {
                 desk.apply(Op::Dock(tab));
             } else {
@@ -533,9 +538,10 @@ quantick_operability::declare_hooks![
     /// count under its centre. Calls the same setter the projection reads, so the picture is the
     /// picture a busy session gives
     "QUANTICK_BUBBLE_BUDGET",
-    /// `=<flow|l2|bubbles|session|trading|trades|strategies>`: the dock open on that tab — `flow`
+    /// `=<flow|l2|bubbles|session|trading|risk|chart_clicks|display_files|trades|strategies>`: the dock open on that tab — `flow`
     /// is the order-flow panel on its simple page, `l2` and `bubbles` the same panel scrolled to
-    /// that section, `trading` the ticket (with the CMD TRADING block), `trades` the ledger
+    /// that section, `trading` the ticket, `risk`, `chart_clicks` and `display_files` the ticket
+    /// with that row open, `trades` the ledger
     "QUANTICK_DOCK_TAB",
     /// `=1`: opens `QUANTICK_LAYOUT=time+time+flow` with the **lower context chart collapsed to a
     /// flat handle**. Stages the height through the same restore operation used for saved divider

@@ -6,7 +6,7 @@
 //! and a control call land on the same method.
 
 use quantick_chart_interaction::tool_rail::ToolboxDock;
-use quantick_workspace::dock::DockTab;
+use quantick_workspace::dock::{DockTab, TicketSection};
 
 /// One thing a menu row or shortcut asks of a window surface.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +15,9 @@ pub enum WindowAct {
     ToggleDock,
     /// `dock.tab.open`: open this panel.
     OpenDockTab(DockTab),
+    /// `dock.tab.open` with a section: the Trading panel with this row open,
+    /// or every row closed.
+    OpenTicket(Option<TicketSection>),
     /// `toolrail.dock.set`: seat the toolbox on this edge.
     SetToolboxDock(ToolboxDock),
     /// `toolrail.visible.toggle`: show or hide the toolbox.

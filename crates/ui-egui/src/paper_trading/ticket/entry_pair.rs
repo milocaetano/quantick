@@ -7,7 +7,7 @@ use eframe::egui;
 use quantick_engine::Side;
 use quantick_paper::EntryKind;
 
-use super::super::{PaperTrading, kind_word, side_word_upper};
+use super::super::{PaperTrading, kind_word, shape, side_word_upper};
 use crate::paper_chrome::{display_decimal, points_color, trade_action_ink};
 use crate::theme;
 use rust_decimal::Decimal;
@@ -22,6 +22,9 @@ pub(super) enum EntryPress {
     /// Cancel the armed entry.
     Disarm,
 }
+
+/// One height for the pair, the tallest buttons of the panel.
+const HEIGHT: f32 = 44.0;
 
 /// The entry pair, taller than the toolbar's buttons. An armed side
 /// inverts — a mode you are in must be visible on the control that put you
@@ -86,6 +89,7 @@ fn entry_button(
                         },
                     )
                 })
+                .font(palette.body_font(15.0))
                 .strong(),
         )
         .fill(palette.control())
@@ -98,6 +102,7 @@ fn entry_button(
                 } else {
                     trade_action_ink(&palette, color)
                 })
+                .font(palette.body_font(15.0))
                 .strong(),
         )
         .fill(if !enabled && !palette.resolved.dark {
@@ -108,10 +113,10 @@ fn entry_button(
         .stroke(egui::Stroke::NONE)
     }
     .wrap_mode(egui::TextWrapMode::Wrap)
-    .corner_radius(egui::CornerRadius::same(3))
-    .min_size(egui::vec2(width, 34.0));
+    .corner_radius(egui::CornerRadius::same(shape::RADIUS))
+    .min_size(egui::vec2(width, HEIGHT));
     let response = ui
-        .add_enabled_ui(enabled, |ui| ui.add_sized([width, 34.0], button))
+        .add_enabled_ui(enabled, |ui| ui.add_sized([width, HEIGHT], button))
         .inner
         .on_hover_text(ticket.entry_hover(side))
         .on_disabled_hover_text(if armed_other {

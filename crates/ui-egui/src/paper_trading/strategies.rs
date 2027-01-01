@@ -14,6 +14,7 @@ use quantick_paper::order_strategies::{
 use quantick_shell_runtime::paper_account::PaperAccount as Account;
 use rust_decimal::Decimal;
 
+use super::shape;
 use crate::theme;
 
 /// Said instead of points while nothing has said what the tick is.
@@ -33,12 +34,11 @@ pub(super) fn draw_exit_row(
     let current = account.exit_choice();
     let mut choice = current;
     let mut edit = false;
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Exit plan").color(palette.text_muted()))
-            .on_hover_text("the stop and target the next entry rests with");
+    let hover = Some("the stop and target the next entry rests with");
+    shape::field_row(ui, "Exit plan", hover, |ui| {
         egui::ComboBox::from_id_salt("paper_order_strategy")
-            .width((ui.available_width() - 8.0).max(120.0))
-            .selected_text(account.exit_name())
+            .width(ui.available_width())
+            .selected_text(egui::RichText::new(account.exit_name()).strong())
             .show_ui(ui, |ui| {
                 for (exit, name, hint) in account.exit_choices() {
                     let weak = egui::RichText::new(hint).small().weak();
@@ -74,29 +74,30 @@ pub(super) fn draw_exit_row(
 /// The typed stop and target, left as typed.
 fn manual_offsets(ui: &mut egui::Ui, ticket: &mut Ticket) {
     let palette = theme::get(ui.ctx());
-    ui.horizontal_wrapped(|ui| {
-        for (label, hover, text) in [
-            (
-                "Stop",
-                "points on the losing side of the entry; empty places no stop",
-                &mut ticket.stop_offset_text,
-            ),
-            (
-                "Target",
-                "points on the winning side of the entry; empty places no target",
-                &mut ticket.profit_offset_text,
-            ),
-        ] {
-            ui.label(egui::RichText::new(label).color(palette.text_muted()))
-                .on_hover_text(hover);
-            ui.add(egui::TextEdit::singleline(text).desired_width(52.0));
-        }
-        ui.label(
-            egui::RichText::new("pts")
-                .color(palette.text_faint())
-                .small(),
-        );
-    });
+    for (label, hover, text) in [
+        (
+            "Stop",
+            "points on the losing side of the entry; empty places no stop",
+            &mut ticket.stop_offset_text,
+        ),
+        (
+            "Target",
+            "points on the winning side of the entry; empty places no target",
+            &mut ticket.profit_offset_text,
+        ),
+    ] {
+        shape::field_row(ui, label, Some(hover), |ui| {
+            let width = (ui.available_width() - 40.0).max(52.0);
+            ui.add(
+                egui::TextEdit::singleline(text)
+                    .desired_width(width)
+                    .vertical_align(egui::Align::Center)
+                    .min_size(egui::vec2(0.0, shape::FIELD_HEIGHT)),
+            );
+            let unit = egui::RichText::new("pts").color(palette.text_faint());
+            ui.label(unit.small());
+        });
+    }
 }
 
 fn card(palette: &theme::Palette, stroke: egui::Color32) -> egui::Frame {
@@ -130,7 +131,7 @@ fn plan_card(ui: &mut egui::Ui, account: &Account, quantity: Option<Decimal>) {
         ui.label(egui::RichText::new(NO_TICK).color(palette.text_support()));
         return;
     }
-    card(&palette, palette.border()).show(ui, |ui| {
+    shape::card(&palette).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         let column = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0;
         egui::Grid::new("paper_exit_card")
