@@ -51,6 +51,8 @@ mod home_tab_control;
 mod market_window_control;
 #[path = "native_window_control_tests.rs"]
 mod native_window_control;
+#[path = "replay_day_strip_tests.rs"]
+mod replay_day_strip;
 #[path = "settings_desk_control_tests.rs"]
 mod settings_desk_control;
 
