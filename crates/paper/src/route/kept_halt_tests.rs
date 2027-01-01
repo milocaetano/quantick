@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use quantick_test_support::ScratchDir;
+use crate::scratch::ScratchDir;
 
 use super::*;
 
