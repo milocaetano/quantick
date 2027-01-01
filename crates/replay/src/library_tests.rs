@@ -158,8 +158,9 @@ fn undeclared_timezone_and_unknown_day_come_back_as_notes() {
     let library = scan(scratch.path());
     let session = &library.sessions[0];
     assert!(session.date.is_none());
-    assert_eq!(session.notes.len(), 3, "{:?}", session.notes);
+    assert_eq!(session.notes.len(), 4, "{:?}", session.notes);
     assert!(session.notes.iter().any(|n| n.contains("UTC")));
+    assert!(session.notes.iter().any(|n| n == "holes not checked"));
     assert!(session.notes.iter().any(|n| n.contains("Note")));
     assert!(session.notes.iter().any(|n| n.contains("YYYYMMDD")));
 }
