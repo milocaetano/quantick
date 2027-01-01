@@ -80,9 +80,6 @@ impl PaperPanelOpen for PanelHost {
     fn apply_journal_edit(&mut self, _: &quantick_paper::report::session_edit::JournalEdit) {
         self.0.push("journal-edit".into());
     }
-    fn open_replay_browser(&mut self) {
-        self.0.push("replay-browser".into());
-    }
 }
 impl PaperPanelSettle for PanelHost {
     fn close_replay(&mut self) {
@@ -106,7 +103,6 @@ fn paper_effects_begin_then_finish_call_the_ports_in_order() {
     let session = SessionKey::parse("BTCUSDT/a.csv").unwrap();
     let mut effects = PaperPanelEffects {
         close_replay: true,
-        open_replay_browser: true,
         navigate_to_trade: Some((1, 2)),
         journal_edit: Some(JournalEdit::Delete { session }),
         pick_trades_dir: true,
@@ -120,7 +116,6 @@ fn paper_effects_begin_then_finish_call_the_ports_in_order() {
         host.0,
         [
             "journal-edit",
-            "replay-browser",
             "close-replay",
             "navigate 1 2",
             "trades-picker",

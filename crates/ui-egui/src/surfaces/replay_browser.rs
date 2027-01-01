@@ -1,24 +1,25 @@
 //! Registered global replay browser. Receivers and native mechanics stay here.
 use super::{Adapter, HostEffect, SurfaceResponse, ViewContext};
-use crate::theme;
-use crate::{
-    replay_get_data::{GetDataAction, GetDataPanel},
-    replay_view::{
-        MarketMenu, ReplayAction, TRANSPORT_HEIGHT, badge, seek_track, speed_chip, thousands,
-    },
+use crate::replay_view::{
+    MarketMenu, ReplayAction, TRANSPORT_HEIGHT, badge, seek_track, speed_chip, thousands,
 };
+use crate::theme;
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_feed::{ReplayOptions, ReplayRequest, replay_desk::SessionLoader};
+use quantick_feed::replay_desk::{GetDataAction, GetDataPanel, SessionLoader};
+use quantick_feed::{ReplayOptions, ReplayRequest};
 use quantick_platform::dialog::{self, DialogAnswer, DialogKind, DialogRequest, DialogSlot};
-use quantick_replay::{clock::ReplayControl, clock::SPEEDS, format, library};
+use quantick_replay::{clock::ReplayControl, clock::SPEEDS, library};
 use quantick_session::feed_state::ReplayView;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::{
     UpdateSession,
-    replay_browser::{BrowserTab, Effects, Intent, LocalEffect, Model},
+    replay_browser::{Effects, Intent, LocalEffect, Model},
 };
 use std::{path::PathBuf, sync::Arc};
+#[path = "replay_browser/page.rs"]
+mod page;
+
 pub(crate) type ReplayBrowser = Adapter<Model, View>;
 pub(crate) struct ReplayIo {
     loader: SessionLoader,
@@ -40,6 +41,14 @@ pub(crate) struct View {
     pub(crate) scrub: Option<f32>,
     pass_link: Option<ReplayView>,
     transport: Option<ReplayAction>,
+    /// What the drawer page asked since the last pass.
+    asked: Effects,
+    /// Whether the page was drawn since the last pump.
+    shown: bool,
+    /// Whether this pass is another window's.
+    background: bool,
+    /// The page took the chart's market, once.
+    seeded: bool,
 }
 /// Every ordinary intent executes one local operation, then settles its terminal receipt.
 pub(crate) fn dispatch(session: &mut UpdateSession<'_, Model>, io: &mut ReplayIo, intent: Intent) {
@@ -74,19 +83,15 @@ impl ReplayIo {
                 Intent::PickerStarted
             }
             LocalEffect::Load { path, day_before } => {
+                // Every play goes through here, and the newest one wins.
+                self.get_data.forget_play();
                 self.loader.start(path, day_before);
                 Intent::LoadStarted
             }
-            LocalEffect::EnterDownload {
-                folder,
-                symbol,
-                explicit,
-            } => {
-                if explicit && let Some(symbol) = symbol.as_deref() {
-                    self.get_data.set_symbol(symbol);
-                }
-                self.get_data.arrive(&folder, symbol.as_deref());
-                Intent::DownloadEntered
+            LocalEffect::LookUp { folder, symbol } => {
+                self.get_data.choose(&symbol, None);
+                self.get_data.probe(&folder);
+                Intent::LookedUp
             }
         }
     }
@@ -100,6 +105,13 @@ impl ReplayIo {
 }
 impl View {
     fn pump(&mut self, session: &mut UpdateSession<'_, Model>, ctx: &egui::Context) {
+        // A day that lands opens on the focused window's chart, never another.
+        if self.background {
+            return;
+        }
+        if !std::mem::take(&mut self.shown) {
+            self.io.get_data.forget_play();
+        }
         if let Some(event) = self.io.picker_event() {
             dispatch(session, &mut self.io, event);
         }
@@ -110,6 +122,12 @@ impl View {
         if self.io.get_data.is_busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
+        let play = match &landed {
+            Some(GetDataAction::Downloaded(path)) if self.io.get_data.take_play() => {
+                Some(path.clone())
+            }
+            _ => None,
+        };
         let event = match landed {
             Some(GetDataAction::Downloaded(path)) => Some(Intent::Downloaded(path)),
             Some(GetDataAction::Fetched) => Some(Intent::DownloadRefreshed),
@@ -117,6 +135,9 @@ impl View {
         };
         if let Some(event) = event {
             dispatch(session, &mut self.io, event);
+        }
+        if let Some(path) = play {
+            dispatch(session, &mut self.io, Intent::Landed(path));
         }
         if let Some(result) = self.io.loader.poll() {
             dispatch(
@@ -138,11 +159,6 @@ impl super::View<Model> for View {
         let link = self.pass_link.take();
         self.transport = None;
         self.pump(session, target.context());
-        BrowserPaint {
-            session,
-            view: self,
-        }
-        .draw_browser(target.context());
         if let Some(link) = link {
             let ui = target.ui.as_deref_mut();
             self.transport = ui.and_then(|ui| self.draw_transport(ui, &link));
@@ -171,7 +187,7 @@ pub(crate) fn take_action(
     browser: &mut ReplayBrowser,
     response: SurfaceResponse,
 ) -> (Option<ReplayAction>, Effects) {
-    let mut asked = Effects::default();
+    let mut asked = std::mem::take(&mut browser.view.asked);
     merge(&mut asked, response);
     let action = asked.open_loaded.and_then(|(speed, autoplay)| {
         browser.view.io.loader.take().map(|session| {
@@ -193,7 +209,9 @@ pub(crate) trait ReplayBrowserExt {
     #[cfg(test)]
     fn new_browser(stored: Option<&str>, day_before: Option<bool>) -> Self;
     fn dispatch(&mut self, intent: Intent) -> Effects;
+    #[cfg(test)]
     fn open_browser(&mut self);
+    fn page(&mut self, ui: &mut egui::Ui);
     fn day_before(&self) -> bool;
     fn is_loading(&self) -> bool;
     fn download_provider(&self) -> &'static str;
@@ -230,8 +248,20 @@ impl ReplayBrowserExt for ReplayBrowser {
         );
         result
     }
+    #[cfg(test)]
     fn open_browser(&mut self) {
         self.dispatch(Intent::OpenBrowser);
+    }
+    fn page(&mut self, ui: &mut egui::Ui) {
+        let mut asked = Effects::default();
+        self.with_updates(
+            |response| merge(&mut asked, response),
+            |view, session| {
+                view.shown = true;
+                BrowserPaint { session, view }.draw_page(ui);
+            },
+        );
+        self.view.asked.merge(asked);
     }
     fn day_before(&self) -> bool {
         self.model_state.day_before
@@ -244,8 +274,9 @@ impl ReplayBrowserExt for ReplayBrowser {
     }
     fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>) {
         self.view.pass_link = link.cloned();
+        self.view.background = market.chart.is_none();
         self.model_state
-            .observe_market(market.current, &market.catalogue);
+            .observe_market(market.current, &market.catalogue, &market.unserved);
     }
     #[cfg(test)]
     fn browser_is_open(&self) -> bool {
@@ -270,387 +301,6 @@ pub(crate) struct BrowserPaint<'a, 'b> {
 impl BrowserPaint<'_, '_> {
     fn dispatch(&mut self, intent: Intent) {
         dispatch(self.session, &mut self.view.io, intent);
-    }
-    /// Draw the session browser, starting a load if one was asked for.
-    pub(crate) fn draw_browser(&mut self, ctx: &egui::Context) {
-        let palette = theme::get(ctx);
-        if !self.session.state().browser_open {
-            return;
-        }
-        let mut open = true;
-        let mut load_clicked = false;
-        let mut day_before_change = None;
-
-        egui::Window::new("Market Replay")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(true)
-            .default_size(crate::popup::window_size(ctx, egui::vec2(560.0, 460.0)))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .show(ctx, |ui| {
-                ui.visuals_mut().override_text_color = Some(palette.text_primary());
-                self.draw_tab_strip(ui);
-                ui.add_space(8.0);
-                self.draw_folder_row(ui);
-                ui.add_space(10.0);
-                match self.session.state().tab {
-                    BrowserTab::Sessions => {
-                        load_clicked = self.draw_session_list(ui);
-                        ui.add_space(8.0);
-                        self.draw_problems(ui);
-                        self.draw_format_help(ui);
-                        ui.add_space(6.0);
-                        load_clicked |= self.draw_start_row(ui);
-                    }
-                    BrowserTab::GetData => {
-                        let state = self.session.state();
-                        crate::replay_get_data::draw(
-                            &mut self.view.io.get_data,
-                            ui,
-                            &state.folder,
-                            &state.offered_symbols,
-                        );
-                        // Drained apart from the action, so a tick and a
-                        // landed tape in the same frame do not compete for the
-                        // one slot an action has.
-                        day_before_change = self.view.io.get_data.take_day_before_change();
-                    }
-                }
-            });
-
-        self.dispatch(Intent::SetOpen(open));
-        // The download half and the session list edit one setting, so the tick
-        // made on either row is applied to the browser that owns it.
-        if let Some(enabled) = day_before_change {
-            self.dispatch(Intent::SetDayBefore(enabled));
-        }
-        if load_clicked {
-            self.dispatch(Intent::LoadSelected);
-        }
-    }
-
-    /// The two tabs. A download in flight is announced on its tab, so switching
-    /// to the session list never loses sight of it.
-    fn draw_tab_strip(&mut self, ui: &mut egui::Ui) {
-        let mut entered_get_data = false;
-        ui.horizontal(|ui| {
-            if ui
-                .selectable_label(
-                    self.session.state().tab == BrowserTab::Sessions,
-                    "My sessions",
-                )
-                .clicked()
-            {
-                self.dispatch(Intent::SelectSessions);
-            }
-            let label = if self.view.io.get_data.is_busy() {
-                format!("Get data  {}", icons::ARROWS_CLOCKWISE)
-            } else {
-                "Get data".to_string()
-            };
-            if ui
-                .selectable_label(self.session.state().tab == BrowserTab::GetData, label)
-                .on_hover_text("Download a session from MetaTrader 5")
-                .clicked()
-            {
-                entered_get_data = self.session.state().tab != BrowserTab::GetData;
-            }
-        });
-        // Arriving on the tab *is* the question "what can I download?", so it
-        // is asked here rather than left behind a button the trader has to
-        // find. Only on arrival: staying on the tab must not re-ask.
-        if entered_get_data {
-            self.dispatch(Intent::EnterDownload {
-                symbol: None,
-                explicit: false,
-            });
-        }
-    }
-
-    pub(crate) fn draw_folder_row(&mut self, ui: &mut egui::Ui) {
-        let palette = theme::get(ui.ctx());
-        ui.label(
-            egui::RichText::new("Replay folder")
-                .color(palette.text_muted())
-                .small(),
-        );
-        let mut folder = self.session.state().folder.clone();
-        ui.horizontal(|ui| {
-            let width = (ui.available_width() - 110.0).max(120.0);
-            let response = ui.add_sized(
-                [width, 24.0],
-                egui::TextEdit::singleline(&mut folder)
-                    .hint_text("…/replay")
-                    .desired_width(width),
-            );
-            if response.changed() {
-                self.dispatch(Intent::SetFolderDraft(folder.clone()));
-            }
-            // Typing is not choosing; pressing Enter on what was typed is.
-            if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                self.dispatch(Intent::ChooseFolder);
-            }
-            if ui.button("Browse…").clicked() {
-                self.dispatch(Intent::PickFolder);
-            }
-            // Re-reading the same folder answers "did anything land?" — it
-            // says nothing about where recordings should live, so it scans
-            // without recording a choice.
-            if ui
-                .button(icons::ARROW_CLOCKWISE)
-                .on_hover_text("Scan this folder again")
-                .clicked()
-            {
-                self.dispatch(Intent::Rescan);
-            }
-        });
-        if self.session.state().picker_pending {
-            ui.horizontal(|ui| {
-                crate::loading::inline(ui, "waiting for the folder dialog");
-            });
-        }
-    }
-
-    /// Draw the session list. Returns whether one was double-clicked, which is
-    /// the same request as picking it and pressing **Play session**.
-    fn draw_session_list(&mut self, ui: &mut egui::Ui) -> bool {
-        let palette = theme::get(ui.ctx());
-        let mut open_requested = false;
-        let mut selection = None;
-        ui.label(
-            egui::RichText::new("Sessions")
-                .color(palette.text_muted())
-                .small(),
-        );
-        let frame = egui::Frame::NONE
-            .fill(palette.replay_well())
-            .inner_margin(8.0)
-            .corner_radius(4.0);
-
-        frame.show(ui, |ui| {
-            ui.set_min_height(150.0);
-            let Some(library) = self.session.state().library.as_ref() else {
-                ui.add_space(30.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(
-                        egui::RichText::new("Choose the folder holding your recorded sessions.")
-                            .color(palette.text_muted()),
-                    );
-                });
-                return;
-            };
-            if library.sessions.is_empty() {
-                ui.add_space(24.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(
-                        egui::RichText::new("No sessions in this folder.").color(palette.warn()),
-                    );
-                    ui.add_space(4.0);
-                    ui.label(
-                        egui::RichText::new(
-                            "quantick reads one CSV per session day, in a folder per instrument.",
-                        )
-                        .color(palette.text_muted())
-                        .small(),
-                    );
-                });
-                return;
-            }
-
-            egui::ScrollArea::vertical()
-                .max_height(180.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    for (index, entry) in library.sessions.iter().enumerate() {
-                        let selected = self.session.state().selected == Some(index);
-                        let response = ui.selectable_label(
-                            selected,
-                            egui::RichText::new(format!(
-                                "{}      {}",
-                                entry.label(),
-                                entry.size_label()
-                            )),
-                        );
-                        if response.clicked() {
-                            selection = Some(index);
-                        }
-                        if response.double_clicked() {
-                            selection = Some(index);
-                            open_requested = true;
-                        }
-                        if !entry.notes.is_empty() {
-                            for note in &entry.notes {
-                                ui.label(
-                                    egui::RichText::new(format!("    {note}"))
-                                        .color(palette.text_muted())
-                                        .small(),
-                                );
-                            }
-                        }
-                    }
-                });
-        });
-        if let Some(index) = selection {
-            self.dispatch(Intent::Select(index));
-        }
-        open_requested
-    }
-
-    fn draw_problems(&mut self, ui: &mut egui::Ui) {
-        let palette = theme::get(ui.ctx());
-        let Some(library) = self.session.state().library.as_ref() else {
-            return;
-        };
-        if library.problems.is_empty() {
-            return;
-        }
-        let header = format!(
-            "{} file(s) were not loaded",
-            library
-                .problems
-                .iter()
-                .filter(|p| p.path.is_some())
-                .count()
-                .max(1)
-        );
-        egui::CollapsingHeader::new(egui::RichText::new(header).color(palette.warn()))
-            .default_open(library.sessions.is_empty())
-            .show(ui, |ui| {
-                for problem in &library.problems {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            egui::RichText::new(problem.subject())
-                                .color(palette.text_primary())
-                                .monospace(),
-                        );
-                        ui.label(egui::RichText::new(&problem.detail).color(palette.text_muted()));
-                    });
-                    ui.label(
-                        egui::RichText::new(format!("    {}", problem.advice()))
-                            .color(palette.text_muted())
-                            .small(),
-                    );
-                    ui.add_space(4.0);
-                }
-            });
-    }
-
-    pub(crate) fn draw_format_help(&mut self, ui: &mut egui::Ui) {
-        let palette = theme::get(ui.ctx());
-        let label = if self.session.state().show_format {
-            "Hide the file format"
-        } else {
-            "Show the file format"
-        };
-        if ui
-            .link(egui::RichText::new(label).color(if palette.resolved.dark {
-                palette.text_muted()
-            } else {
-                palette.text_support()
-            }))
-            .clicked()
-        {
-            self.dispatch(Intent::SetShowFormat(!self.session.state().show_format));
-        }
-        if !self.session.state().show_format {
-            return;
-        }
-        egui::Frame::NONE
-            .fill(palette.replay_inset())
-            .inner_margin(8.0)
-            .corner_radius(4.0)
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(220.0)
-                    .id_salt("replay_format_help")
-                    .show(ui, |ui| {
-                        for paragraph in format::FORMAT_HELP.split("\n\n") {
-                            let rich = egui::RichText::new(paragraph)
-                                .monospace()
-                                .text_style(egui::TextStyle::Body)
-                                .color(if palette.resolved.dark {
-                                    palette.text_muted()
-                                } else {
-                                    palette.text_support()
-                                });
-                            ui.add(egui::Label::new(rich).selectable(true).wrap());
-                            ui.add_space(6.0);
-                        }
-                    });
-            });
-    }
-
-    /// The bottom row: speed to start at, and the button that starts playback.
-    /// Returns whether the load was asked for.
-    fn draw_start_row(&mut self, ui: &mut egui::Ui) -> bool {
-        let palette = theme::get(ui.ctx());
-        if let Some(error) = &self.session.state().error {
-            egui::Frame::NONE
-                .fill(palette.replay_error())
-                .inner_margin(8.0)
-                .corner_radius(4.0)
-                .show(ui, |ui| {
-                    ui.label(egui::RichText::new(error).color(palette.warn()).small());
-                });
-            ui.add_space(6.0);
-        }
-
-        let mut clicked = false;
-        // Two rows, not one. The speed chips, two ticks and the button did not
-        // fit the dialog's width, and what a right-to-left button takes is
-        // taken from the label beside it: the day-before tick was drawn cut in
-        // half. Speeds and the button first, because that is the pair a trader
-        // ends on, then the two questions about how it opens.
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("Start at")
-                    .color(palette.text_muted())
-                    .small(),
-            );
-            for speed in SPEEDS {
-                let selected = (self.session.state().speed - speed).abs() < f32::EPSILON;
-                if speed_chip(ui, speed, selected).clicked() {
-                    self.dispatch(Intent::SetSpeed(speed));
-                }
-            }
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if let Some(loading) = &self.session.state().loading {
-                    crate::loading::inline(ui, &format!("loading {}", loading));
-                    return;
-                }
-                let ready = self.session.state().selected_entry().is_some();
-                let button = egui::Button::new(
-                    egui::RichText::new("Play session").color(palette.replay_plate_ink()),
-                )
-                .fill(palette.replay_plate());
-                if ui
-                    .add_enabled(ready, button)
-                    .on_disabled_hover_text("Pick a session from the list first")
-                    .clicked()
-                {
-                    clicked = true;
-                }
-            });
-        });
-        ui.add_space(2.0);
-        ui.horizontal(|ui| {
-            let mut autoplay = self.session.state().autoplay;
-            if ui.checkbox(&mut autoplay, "and play")
-                .on_hover_text("Leave unticked to open the session paused on its first print").changed() { self.dispatch(Intent::SetAutoplay(autoplay)); }
-            ui.add_space(8.0);
-            let mut day_before = self.session.state().day_before;
-            if ui
-                .checkbox(&mut day_before, "with the day before")
-                .on_hover_text(
-                    "Join the previous session's tape in front of this one, already played, so the chart opens with yesterday's order flow behind the day you picked",
-                )
-                .changed()
-            {
-                self.dispatch(Intent::SetDayBefore(day_before));
-            }
-        });
-        clicked
     }
 }
 impl View {
@@ -788,6 +438,18 @@ impl View {
                 .show(|ui| ui.monospace(time));
         }
         action
+    }
+}
+
+/// The page in a window of its own, for tests that draw it without the dock.
+#[cfg(test)]
+pub(crate) fn page_window(browser: &mut ReplayBrowser, ctx: &egui::Context) {
+    if browser.model_state.browser_open {
+        egui::Window::new("Replay page")
+            .collapsible(false)
+            .default_size(crate::popup::window_size(ctx, egui::vec2(560.0, 460.0)))
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| browser.page(ui));
     }
 }
 

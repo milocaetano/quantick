@@ -217,43 +217,33 @@ fn draw_tab_header(
     }
 }
 
-/// The Session tab: what is playing (amber, like everything not live) and
-/// the entry to the transient browser window.
+/// The recording that plays, and under it the replay page.
 fn draw_session_tab(
     ui: &mut egui::Ui,
     env: &mut PaperPanelEnv<'_>,
     response: &mut PaperPanelEffects,
 ) {
-    let palette = theme::get(ui.ctx());
-    match env.replay {
-        Some(link) => {
-            ui.label(
-                egui::RichText::new(link.label())
-                    .color(palette.amber())
-                    .strong(),
-            );
-            ui.small(format!("file: {}", link.session.path.display()));
-            ui.small(format!("side source: {}", link.side_source()));
-            ui.add_space(6.0);
-            if ui
-                .button("Close replay")
-                .on_hover_text("go back to the live feed")
-                .clicked()
-            {
-                response.close_replay = true;
-            }
+    if let Some(link) = env.replay {
+        let palette = theme::get(ui.ctx());
+        ui.label(
+            egui::RichText::new(link.label())
+                .color(palette.amber())
+                .strong(),
+        );
+        ui.small(format!("file: {}", link.session.path.display()));
+        ui.small(format!("side source: {}", link.side_source()));
+        ui.add_space(6.0);
+        if ui
+            .button("Close replay")
+            .on_hover_text("go back to the live feed")
+            .clicked()
+        {
+            response.close_replay = true;
         }
-        None => {
-            ui.label(egui::RichText::new("No recording is playing.").color(palette.text_muted()));
-        }
+        ui.separator();
     }
-    ui.add_space(6.0);
-    if ui
-        .button(format!("{} Open session browser…", icons::FOLDER_OPEN))
-        .on_hover_text("browse recorded sessions (Ctrl+R)")
-        .clicked()
-    {
-        response.open_replay_browser = true;
+    if let Some(page) = env.facts.replay_page.as_mut() {
+        page(ui);
     }
 }
 
@@ -300,3 +290,22 @@ pub(crate) fn paper_effects(paper: PaperPanelEffects) -> SurfaceResponse {
 pub(super) mod tests;
 
 pub(crate) type DockSurface = super::Adapter<Model, View>;
+
+/// The dock's late pass with an environment that borrows another surface,
+/// which the registry's own pass cannot lend.
+pub(crate) fn draw_dock(
+    dock: &mut DockSurface,
+    target: &mut ViewContext<'_>,
+    env: &mut BorrowedSurfaceEnv<'_>,
+) -> SurfaceResponse {
+    let mut response = SurfaceResponse::default();
+    let returned = dock.with_updates(
+        |effect| response.merge(effect),
+        |view, session| {
+            let slot = Slot::LateEdgePanels;
+            super::View::paint_borrowed(view, session, target, slot, Some(env))
+        },
+    );
+    response.merge(returned);
+    response
+}

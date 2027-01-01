@@ -716,7 +716,6 @@ fn paper_tail_registered_second_row_settles_after_borrow_before_next_stage() {
 
 #[test]
 fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
-    use crate::surfaces::replay_browser::ReplayBrowserExt as _;
     use crate::surfaces::{PaperPanelEffects, SurfaceResponse};
     use quantick_chart_interaction::frame_tail_plan::FrameTailStage::DrawPaperReport;
     let ctx = egui::Context::default();
@@ -761,11 +760,10 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
         Some("report refusal"),
         "unsupported output cannot overwrite the report toast"
     );
-    assert!(!app.surfaces.replay_browser.browser_is_open());
     let response = SurfaceResponse {
         model_effects: vec![
             crate::surfaces::HostEffect::PaperPanel(PaperPanelEffects {
-                open_replay_browser: true,
+                close_replay: true,
                 navigate_to_trade: Some(OFF_TAPE_TRADE),
                 ..Default::default()
             }),
@@ -777,11 +775,7 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
     let retained = frame_calls::settle_paper_response_test(&mut app, response).unwrap_err();
     assert!(retained.undo_drawing());
     let paper = retained.paper_panel().unwrap();
-    assert!(paper.open_replay_browser);
+    assert!(paper.close_replay);
     assert_eq!(paper.navigate_to_trade, Some(OFF_TAPE_TRADE));
-    assert!(
-        !app.surfaces.replay_browser.browser_is_open(),
-        "validation precedes the prefix too"
-    );
     assert!(app.active_tab_mut().paper.take_toast().is_none());
 }

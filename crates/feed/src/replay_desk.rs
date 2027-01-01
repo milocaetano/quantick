@@ -17,7 +17,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use quantick_engine::civil::CivilDate;
 use quantick_replay::download_selection::{
-    DayBeforeTarget, DownloadDays, parse_day, size_label, tape_bytes,
+    DayBeforeTarget, DownloadDays, held_days, parse_day, size_label, tape_bytes,
 };
 use quantick_replay::{Library, ParseOptions, Session, SessionError};
 use quantick_sources::config::{METATRADER, provider_manifest};
@@ -146,13 +146,11 @@ pub struct GetDataPanel {
     pub day_before_target: Option<DayBeforeTarget>,
     /// The second half of a two-day download, once the first has landed.
     pub day_before_stage: Option<DayBeforeStage>,
-    /// The folder the request in flight is writing into.
+    /// The request being served.
     ///
-    /// Captured when the request was made, never read again from the field:
-    /// the replay folder is a text box the trader can edit while a download
-    /// runs, and the two tapes of one join have to land in the same folder or
-    /// the join finds nothing beside the day it was made for.
-    pub request_out_dir: Option<PathBuf>,
+    /// Captured when it was made, never read again from the fields: folder and
+    /// market can change while it runs, and its day before belongs beside it.
+    pub in_flight: Option<DownloadRequest>,
     /// A *day before* tick made on this tab, waiting for the browser that owns
     /// the setting to pick it up.
     ///
@@ -177,6 +175,8 @@ pub struct GetDataPanel {
     /// instruments it is able to fetch — the interface has to know that before
     /// it offers a contract to click, not after the download refuses.
     pub source: Box<dyn SessionSource>,
+    /// The day Play asked for, while that is still what the user wants.
+    play: Option<String>,
 }
 
 impl GetDataPanel {
@@ -200,11 +200,12 @@ impl GetDataPanel {
             day_before: DEFAULT_JOIN_DAY_BEFORE,
             day_before_target: None,
             day_before_stage: None,
-            request_out_dir: None,
+            in_flight: None,
             day_before_change: None,
             pending_tape: None,
             chain_day: None,
             source: Box::new(ManifestSource::new(provider_manifest(METATRADER), shelf)),
+            play: None,
         }
     }
 
@@ -214,76 +215,83 @@ impl GetDataPanel {
         self.source.provider()
     }
 
-    /// Type a symbol into the field, as the keyboard would.
-    pub fn set_symbol(&mut self, symbol: &str) {
+    /// `symbol` becomes the market: nothing runs, and the calendar opens on
+    /// the latest day `library` holds of it.
+    ///
+    /// A look-up under way is cancelled; a download keeps running, and saying
+    /// how it goes, for its own market.
+    pub fn choose(&mut self, symbol: &str, library: Option<&Library>) {
+        if matches!(self.phase, Phase::Probing) {
+            self.cancel();
+            self.job = None;
+        }
         self.symbol = symbol.to_string();
-    }
-
-    /// The trader just arrived on this tab: put the chart's own instrument in
-    /// the field and ask the terminal what it holds, unless something is
-    /// already showing or running.
-    ///
-    /// "Which days can I get?" is the only reason to open this tab, so asking
-    /// it is the tab's job, not a button the trader must find first. Repeat
-    /// arrivals are free: a calendar already answered for this symbol is left
-    /// alone, so switching between the two halves never re-runs the look-up.
-    pub fn arrive(&mut self, out_dir: &str, chart_symbol: Option<&str>) {
-        if self.on_arrival(chart_symbol) {
-            self.probe(out_dir);
-        }
-    }
-
-    /// What arriving means, decided without touching a process: adopt the
-    /// chart's instrument when the field is empty, and answer whether the
-    /// terminal is worth asking.
-    ///
-    /// Split from [`Self::arrive`] so every one of these refusals is reachable
-    /// from a test with no MetaTrader, no Python and no network — the same
-    /// reason [`Self::absorb`] is split from the channel drain.
-    pub fn on_arrival(&mut self, chart_symbol: Option<&str>) -> bool {
-        if self.symbol.trim().is_empty()
-            && let Some(symbol) = chart_symbol.map(str::trim).filter(|s| !s.is_empty())
-        {
-            self.symbol = symbol.to_string();
-        }
-        if self.is_busy() || self.symbol.trim().is_empty() {
-            return false;
-        }
-        // A calendar already measured for this symbol is the answer; switching
-        // between the two halves of the browser must not re-run the look-up.
-        // A stale one — measured for another symbol — is exactly the case
-        // worth re-asking, and the only one.
-        if self.available.is_some() && self.symbol.trim() == self.available_for {
-            return false;
-        }
-        // A refusal is not retried on arrival: the trader is reading the
-        // reason, and hammering the terminal would only replace it with itself.
-        !matches!(self.phase, Phase::Failed { .. })
-    }
-
-    /// Put `symbol` in the field and ask for its days at once — what clicking
-    /// one of the offered contracts means.
-    ///
-    /// Refused while the terminal is busy, as the view's chips are.
-    pub fn pick_symbol(&mut self, symbol: &str, out_dir: &str) {
-        if self.is_busy() {
-            return;
-        }
-        self.adopt_pick(symbol);
-        self.probe(out_dir);
-    }
-
-    /// What a pick changes, decided without touching a process — split out for
-    /// the same reason [`Self::on_arrival`] is: the state a click produces has
-    /// to be reachable from a test with no MetaTrader behind it.
-    pub fn adopt_pick(&mut self, symbol: &str) {
-        self.symbol = symbol.to_string();
-        // Another contract's days are not this one's; the calendar answers
-        // again before anything can be downloaded.
         self.days.selection.clear();
-        // A pick is an explicit ask, so it clears a previous refusal rather
-        // than being blocked by it.
-        self.phase = Phase::Idle;
+        if !self.is_busy() {
+            self.phase = Phase::Idle;
+            self.days.forget_batch();
+            self.day_before_stage = None;
+        }
+        self.days.held.refresh(library, symbol.trim());
+        let saved = library.map(|library| held_days(library, symbol));
+        if let Some((year, month, _)) = saved.and_then(|days| parse_day(days.last()?)) {
+            self.month = CivilDate::from_ymd(year, i64::from(month), 1);
+        }
+    }
+
+    /// Whether the source has answered for the market shown.
+    #[must_use]
+    pub fn looked_up(&self) -> bool {
+        self.available.is_some() && self.symbol.trim() == self.available_for
+    }
+
+    /// Whether the calendar has any day to offer.
+    #[must_use]
+    pub fn has_days(&self) -> bool {
+        !self.days.held.tapes().is_empty()
+            || (self.looked_up() && self.available.iter().any(|days| !days.is_empty()))
+    }
+
+    /// Whether the calendar offers `day`.
+    #[must_use]
+    pub fn offers(&self, day: &str) -> bool {
+        self.days.held.contains(day)
+            || (self.looked_up() && self.available.iter().any(|days| days.contains(day)))
+    }
+
+    /// The market a download runs or ran for, when it is not the one shown.
+    #[must_use]
+    pub fn other_market(&self) -> Option<&str> {
+        let asked = self.in_flight.as_ref()?.symbol.as_str();
+        (asked != self.symbol.trim()).then_some(asked)
+    }
+
+    /// The days the calendar offers: the source's and the ones on disk.
+    #[must_use]
+    pub fn shown_days(&self) -> BTreeSet<String> {
+        let mut days = self.days.held.tapes().clone();
+        if self.looked_up() {
+            days.extend(self.available.iter().flatten().cloned());
+        }
+        days
+    }
+
+    /// Download the picked day and play it once it lands.
+    pub fn download_and_play(&mut self, out_dir: &str) {
+        self.download(out_dir);
+        if self.is_busy() {
+            self.play = self.days.selection.only().map(str::to_owned);
+        }
+    }
+
+    /// Whether the download that just landed was asked for by Play.
+    pub fn take_play(&mut self) -> bool {
+        self.play.take().is_some()
+    }
+
+    /// The user moved on: what lands is saved, not played.
+    pub fn forget_play(&mut self) {
+        self.play = None;
     }
 
     /// Whether a download or probe is running.
@@ -303,8 +311,8 @@ impl GetDataPanel {
     /// `None` when the trader did not ask for it, when no day is picked, when
     /// the look-up has not answered, or when the broker holds nothing earlier.
     pub fn resolve_day_before(&self) -> Option<DayBeforeTarget> {
-        self.days
-            .day_before_target(self.day_before, self.available.as_ref())
+        let listed = self.available.as_ref().filter(|_| self.looked_up());
+        self.days.day_before_target(self.day_before, listed)
     }
 
     /// The day to *download* after the chosen one: the target above, unless
@@ -323,6 +331,7 @@ impl GetDataPanel {
     pub fn poll(&mut self) -> Option<GetDataAction> {
         let job = self.job.as_ref()?;
         let mut action = None;
+        let cancelled = job.is_cancelled();
         let mut ended = false;
         let mut absorbed = Vec::new();
         loop {
@@ -342,19 +351,23 @@ impl GetDataPanel {
                 // A day of several waits for its worker to end: the next one
                 // starts only once nothing else talks to the terminal.
                 ended |= self.days.batch().is_none();
-            } else if !self.is_busy() {
+            } else if !self.is_busy() && !matches!(self.phase, Phase::Finished { .. }) {
+                // `Done` still follows the run-up's line.
                 ended = true;
             }
         }
         // The worker is gone and never said why. Say so rather than leaving a
         // spinner turning forever.
         if disconnected && matches!(self.phase, Phase::Probing | Phase::Running { .. }) {
+            let fix = format!("Check {} is open, then try again.", self.source.label());
+            let (headline, fix) = if cancelled {
+                ("Cancelled.", None)
+            } else {
+                ("The download stopped.", Some(fix))
+            };
             self.phase = Phase::Failed {
-                headline: "the download stopped without finishing".to_string(),
-                fix: Some(format!(
-                    "Check {} is still open, then try again.",
-                    self.source.label()
-                )),
+                headline: headline.to_string(),
+                fix,
             };
         }
         // The second half's worker is gone without a word — cancelled, killed,
@@ -375,7 +388,7 @@ impl GetDataPanel {
             );
             self.day_before_stage = Some(DayBeforeStage::Failed {
                 day,
-                headline: "it stopped before finishing".to_string(),
+                headline: if cancelled { "cancelled" } else { "it stopped" }.to_string(),
             });
             action = action.or_else(|| self.pending_tape.take().map(GetDataAction::Downloaded));
         }
@@ -456,7 +469,7 @@ impl GetDataPanel {
             ReplayAnswer::Failed {
                 headline, fix, ask, ..
             } => {
-                let fix = self.raise_question(ask, fix, "look up the days again");
+                let fix = self.raise_question(ask, fix, "look up again");
                 self.phase = Phase::Failed { headline, fix };
                 None
             }
@@ -483,7 +496,7 @@ impl GetDataPanel {
                     target: "quantick::app",
                     schema_version = 1_u8,
                     event_code = "REPLAY_DAY_BEFORE_DOWNLOADED",
-                    symbol = self.symbol.trim(),
+                    symbol = (self.in_flight.as_ref()).map(|asked| asked.symbol.as_str()),
                     day = day.as_str(),
                     ticks,
                     "the day before the chosen session is on disk"
@@ -496,7 +509,7 @@ impl GetDataPanel {
                     target: "quantick::app",
                     schema_version = 1_u8,
                     event_code = "REPLAY_DAY_BEFORE_REFUSED",
-                    symbol = self.symbol.trim(),
+                    symbol = (self.in_flight.as_ref()).map(|asked| asked.symbol.as_str()),
                     day = day.as_str(),
                     detail = headline.as_str(),
                     "the day before could not be fetched; the chosen day is unaffected"
@@ -554,7 +567,7 @@ impl GetDataPanel {
         self.answer = self.answer.take().or(first);
         let what = ask.label.to_lowercase();
         self.ask = Some(ask);
-        Some(format!("Pick the {what} above, then {then}."))
+        Some(format!("Pick the {what}, then {then}."))
     }
 
     /// Start the oldest waiting day of a several-day download, once no job
@@ -584,13 +597,17 @@ impl GetDataPanel {
         // now. A trader who edits the path mid-download would otherwise get
         // the two tapes of one join in two folders, and both reported as
         // downloaded.
-        let Some(out_dir) = self.request_out_dir.clone() else {
+        let Some(asked) = self.in_flight.clone() else {
             return self.pending_tape.take().map(GetDataAction::Downloaded);
         };
         // No run-up of its own: the candles in front of the chosen day
         // already reach back over this one, and a second copy would be the
         // same minutes downloaded twice.
-        let request = self.request(Some(day.to_string()), 0, out_dir);
+        let request = DownloadRequest {
+            day: Some(day.to_string()),
+            context_sessions: 0,
+            ..asked
+        };
         match replay_download::run(self.source.as_ref(), &request) {
             Ok(job) => {
                 tracing::info!(
@@ -651,6 +668,7 @@ impl GetDataPanel {
     /// Start the download the three inputs describe; refused while
     /// [`Self::download_block`] names a reason.
     pub fn download(&mut self, out_dir: &str) {
+        self.play = None;
         if self.download_block().is_some() {
             return;
         }
@@ -661,6 +679,7 @@ impl GetDataPanel {
             self.day_before_stage = None;
             let request = self.request(None, self.context_sessions, PathBuf::from(out_dir));
             self.days.begin(request.template());
+            self.in_flight = Some(request);
             self.next_batch_day();
             return;
         }
@@ -679,7 +698,7 @@ impl GetDataPanel {
         self.pending_tape = None;
         self.chain_day = None;
         self.days.forget_batch();
-        self.request_out_dir = Some(request.out_dir.clone());
+        self.in_flight = Some(request.clone());
         self.phase = match self.launch(&request) {
             Ok(()) => phase,
             Err(e) => Phase::Failed {
@@ -717,7 +736,17 @@ impl GetDataPanel {
         // setting as it stands, not as it stood when the tick was last drawn.
         self.day_before = day_before;
         self.days.held.refresh(library, self.symbol.trim());
-        self.day_before_target = self.resolve_day_before();
+        if self.play.as_deref() != self.days.selection.only() {
+            self.play = None;
+        }
+        // A running download keeps the day before it was asked with, whatever
+        // market the calendar shows meanwhile.
+        let shown = (self.symbol.trim(), self.days.selection.only());
+        let moved = (self.in_flight.as_ref())
+            .is_some_and(|asked| (asked.symbol.as_str(), asked.day.as_deref()) != shown);
+        if !(moved && self.is_busy()) {
+            self.day_before_target = self.resolve_day_before();
+        }
         self.poll()
     }
 
@@ -743,7 +772,7 @@ impl GetDataPanel {
     pub fn day_before_note(&self) -> String {
         let target = self.day_before_target.as_ref();
         self.days
-            .day_before_note(self.day_before, self.available.is_some(), target)
+            .day_before_note(self.day_before, self.looked_up(), target)
     }
 
     /// Why Download cannot be pressed now, or `None` when it can: the first
@@ -754,7 +783,7 @@ impl GetDataPanel {
             Some("Type a symbol first")
         } else if self.days.nothing_to_fetch() {
             Some("Every picked day is already here")
-        } else if self.days.selection.is_empty() && self.available.is_none() {
+        } else if self.days.selection.is_empty() && !self.looked_up() {
             Some("Look up the symbol's days first")
         } else if self.days.selection.is_empty() {
             Some("Pick days from the calendar")
@@ -774,18 +803,16 @@ impl GetDataPanel {
     #[must_use]
     pub fn estimate_line(&self) -> Option<String> {
         if self.days.selection.len() > 1 {
-            return Some(self.days.estimate(self.context_sessions));
+            return Some(self.days.estimate());
         }
         let day = self.days.selection.only()?;
-        let (days, tapes) = match self.day_before_to_fetch() {
+        // Resolved here: a running download holds its own target.
+        let before = self.resolve_day_before();
+        let (days, tapes) = match before.as_ref().and_then(DayBeforeTarget::to_fetch) {
             Some(earlier) => (format!("{day} + {earlier}"), 2),
             None => (day.to_owned(), 1),
         };
-        Some(format!(
-            "Tape {days} · about {} · run-up {} session(s) · under 1 MB",
-            size_label(tape_bytes(tapes)),
-            self.context_sessions
-        ))
+        Some(format!("{days} · about {}", size_label(tape_bytes(tapes))))
     }
 
     /// The *day before* tick, clicked on this tab.
@@ -803,6 +830,7 @@ impl GetDataPanel {
     /// several-day download, every day still waiting. Days already
     /// downloaded stay.
     pub fn cancel(&mut self) {
+        self.play = None;
         self.days.cancel();
         if let Some(job) = self.job.as_ref() {
             job.cancel();

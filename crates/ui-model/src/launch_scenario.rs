@@ -82,10 +82,7 @@ pub trait Replay {
     fn open_get_data(&mut self, symbol: &str) {
         use crate::replay_browser::Intent;
         self.dispatch(Intent::OpenBrowser);
-        self.dispatch(Intent::EnterDownload {
-            symbol: Some(symbol.to_owned()),
-            explicit: true,
-        });
+        self.dispatch(Intent::LookUp(symbol.to_owned()));
     }
 }
 impl Scenario<'_> {

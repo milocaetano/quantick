@@ -5,6 +5,7 @@
 //! Each function answers what the panel asked for; the frame applies it.
 
 use eframe::egui;
+use quantick_workspace::arrangement::strip::StripSurface;
 
 use crate::app::arrangement_host::ArrangementHost;
 use crate::loading::LoadingTask;
@@ -16,10 +17,10 @@ use crate::surfaces::{BorrowedSurfaceEnv, DockFacts, PaperPanelEnv, SurfaceRespo
 use crate::surfaces::{Surfaces, ViewContext};
 use quantick_shell_runtime::frame_upkeep;
 use quantick_stores::config::AppConfig;
-use quantick_ui_model::replay_browser::Effects;
+use quantick_ui_model::replay_browser::{Effects, Intent as Replay};
 use quantick_ui_model::tool_rail::{Facts, Intent};
 
-/// The browser window and, while the *active* tab plays a session, its
+/// The replay page's requests and, while the *active* tab plays a session, its
 /// transport bar. A background tab's recording keeps advancing on its own
 /// feed thread; what it does not get is the strip, which speaks for one tab
 /// at a time (§11). Opens first on what the windows asked of it.
@@ -29,10 +30,20 @@ pub(super) fn draw_replay_browser(
     tabs: &ArrangementHost,
     config: &AppConfig,
     asked: &mut std::collections::BTreeSet<&'static str>,
+    chart: Option<u64>,
+    surface: &mut StripSurface,
 ) -> (Option<ReplayAction>, Effects) {
     let ctx = &ui.ctx().clone();
     for intent in quantick_ui_model::replay_browser::asked(asked) {
         surfaces.replay_browser.dispatch(intent);
+    }
+    if surfaces.replay_browser.model_state.browser_open {
+        // The drawer is drawn beside a market only.
+        surface.show_market();
+        surfaces
+            .dock
+            .open_tab(quantick_workspace::dock::DockTab::Session);
+        surfaces.replay_browser.dispatch(Replay::SetOpen(false));
     }
     let tab = &tabs[tabs.active_index()];
     // The instruments the download tab offers with one click. A dated
@@ -45,19 +56,41 @@ pub(super) fn draw_replay_browser(
     // exporter would be a click that can only end in a refusal, and
     // the chart behind this window is often on another venue entirely.
     let serves = surfaces.replay_browser.download_provider();
-    let market = crate::replay_view::MarketMenu {
-        current: (config.provider_of(&tab.core.feed_id) == Some(serves))
-            .then_some(tab.core.symbol.as_str()),
-        catalogue: config
+    let symbols = |served: bool| {
+        config
             .feeds
             .iter()
-            .filter(|feed| feed.provider == serves)
+            .filter(|feed| (feed.provider == serves) == served)
             .flat_map(|feed| feed.symbols.iter().map(String::as_str))
-            .collect(),
+            .collect::<Vec<_>>()
+    };
+    let catalogue = symbols(true);
+    let mut unserved = symbols(false);
+    unserved.retain(|symbol| !catalogue.contains(symbol));
+    let market = crate::replay_view::MarketMenu {
+        current: Some(tab.core.symbol.as_str()),
+        catalogue,
+        unserved,
+        chart,
     };
     surfaces
         .replay_browser
         .bind_pass(tab.link.replay.as_ref(), &market);
+    if let Some(id) = chart {
+        let held = if !tab.paper.is_flat() {
+            Some("a position or order is open")
+        } else {
+            let armed = tab.core.market.strategies.any_watching();
+            armed.then_some("a strategy is armed")
+        };
+        let replay = tab.link.replay.as_ref();
+        surfaces.replay_browser.model_state.observe_stand(
+            id,
+            (&tab.core.feed_id, &tab.core.symbol),
+            replay.map(|link| link.session.path.as_path()),
+            held,
+        );
+    }
     let response = surfaces.draw_slot_unscoped(
         quantick_ui_model::Slot::EarlyEdgePanels,
         &mut ViewContext { ctx, ui: Some(ui) },
@@ -114,24 +147,29 @@ pub(super) fn draw_dock(
         Vec::new()
     };
     let Tab { link, paper, .. } = tabs.runtime_mut(tabs.active_index());
+    // The dock and the page it draws are two fields of one registry.
+    let Surfaces {
+        dock,
+        replay_browser,
+        alerts,
+        ..
+    } = surfaces;
+    let mut replay_page = |ui: &mut egui::Ui| replay_browser.page(ui);
     let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv {
         replay: link.replay.as_ref(),
         paper,
         timezone: runtime.tz,
         facts: DockFacts {
             live_journals: &live,
-            alerts_open: surfaces.alerts.is_open(),
+            alerts_open: alerts.is_open(),
             route,
             kill: kill.as_ref(),
             strategies,
             plugins,
+            replay_page: Some(&mut replay_page),
         },
     });
-    surfaces.draw_slot_unscoped_with_env(
-        quantick_ui_model::Slot::LateEdgePanels,
-        &mut ViewContext { ctx, ui: Some(ui) },
-        Some(&mut env),
-    )
+    crate::surfaces::dock::draw_dock(dock, &mut ViewContext { ctx, ui: Some(ui) }, &mut env)
 }
 
 const OFF_TAPE: &str = "This trade is outside the bars on the flow chart - nothing to centre on.";

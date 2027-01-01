@@ -190,6 +190,26 @@ impl SessionEntry {
     pub fn size_label(&self) -> String {
         size_label(self.size_bytes)
     }
+
+    /// One line on what the file holds: its size, and what is missing or
+    /// inferred in it.
+    #[must_use]
+    pub fn detail_line(&self) -> String {
+        let mut parts = vec![self.size_label()];
+        match self.side_source.as_deref() {
+            Some("venue_flags") => {}
+            Some(source) if source.contains("tick_rule") || source.contains("fallback") => {
+                parts.push("sides inferred".to_owned());
+            }
+            Some(source) => parts.push(format!("sides: {source}")),
+            None => parts.push("sides: not recorded".to_owned()),
+        }
+        if !self.has_context {
+            parts.push("no run-up".to_owned());
+        }
+        parts.extend(self.notes.iter().cloned());
+        parts.join(" · ")
+    }
 }
 
 /// Everything the chosen folder holds: what can be played, and what cannot.
@@ -427,7 +447,7 @@ fn classify(path: &Path, size_bytes: u64, library: &mut Library) {
         Ok(header) => {
             let mut notes = Vec::new();
             if !header.timezone_declared {
-                notes.push("no `# timezone=` line — times are read as UTC".to_string());
+                notes.push("no timezone, read as UTC".to_string());
             }
             if !header.columns.ignored().is_empty() {
                 notes.push(format!(
@@ -437,7 +457,7 @@ fn classify(path: &Path, size_bytes: u64, library: &mut Library) {
             }
             let date = session::date_from_path(path);
             if date.is_none() {
-                notes.push("file name is not YYYYMMDD, so the session day is unknown".to_string());
+                notes.push("name is not YYYYMMDD, day unknown".to_string());
             }
             let symbol = header
                 .symbol

@@ -23,6 +23,8 @@ pub(crate) struct DockFacts<'a> {
     pub strategies: Option<&'a crate::strategy_desk::Rail>,
     /// The panel a plugin draws; none has a tab without it.
     pub plugins: Option<&'a quantick_shell_runtime::plugin_panel::Shown>,
+    /// Draws the replay page into the Session tab.
+    pub replay_page: Option<&'a mut dyn FnMut(&mut egui::Ui)>,
 }
 /// Validated indicator address and authoritative descriptor/preset services.
 pub(crate) struct IndicatorPanelEnv<'a> {

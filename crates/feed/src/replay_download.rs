@@ -252,7 +252,7 @@ impl DownloadJob {
     /// A job whose worker is already gone: the receiver end alone, with
     /// nothing behind it.
     ///
-    /// What a cancel, a killed terminal and a crashed exporter all look like
+    /// What a killed terminal and a crashed exporter look like
     /// to the panel draining it — a channel that only ever says
     /// `Disconnected`. Lets the paths that have to survive that be tested
     /// without a process, which is the only way they are exercised at all.
@@ -265,7 +265,7 @@ impl DownloadJob {
     pub fn stopped_for_test(events: Receiver<ReplayAnswer>) -> Self {
         Self {
             events,
-            cancelled: Arc::new(AtomicBool::new(true)),
+            cancelled: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -278,6 +278,12 @@ impl DownloadJob {
     /// session browser would list as a playable day.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether [`Self::cancel`] was asked.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
     }
 }
 

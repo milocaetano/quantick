@@ -71,7 +71,7 @@ fn an_unmeasurable_clock_raises_the_control_that_answers_it() {
         !fix.contains("--utc-offset-s"),
         "no command-line flags in a window: {fix}"
     );
-    assert!(fix.contains("above"), "it points at the control: {fix}");
+    assert!(fix.contains("Pick the"), "it points at the control: {fix}");
 }
 
 #[test]
@@ -118,85 +118,22 @@ fn a_probe_reply_moves_the_calendar_to_where_the_data_is() {
     assert_eq!(panel.month, CivilDate::from_ymd(2026, 8, 1));
 }
 
-/// Opening the tab *is* the question "what can I download?". The chart's
-/// own instrument answers "which one", so the trader types nothing.
+/// Choosing a market runs nothing: a day on disk must play with no command.
+/// A look-up's refusal belongs to the market it was about.
 #[test]
-fn arriving_adopts_the_chart_s_instrument_and_asks() {
+fn choosing_a_market_runs_nothing_and_clears_the_last_refusal() {
     let mut panel = GetDataPanel::new(None);
-    assert!(panel.on_arrival(Some("WINV26")));
-    assert_eq!(panel.symbol, "WINV26");
-}
-
-/// A symbol already typed is the trader's, not the chart's.
-#[test]
-fn arriving_never_overwrites_a_typed_symbol() {
-    let mut panel = GetDataPanel::new(None);
-    panel.set_symbol("WINQ26");
-    assert!(panel.on_arrival(Some("WINV26")));
-    assert_eq!(panel.symbol, "WINQ26");
-}
-
-/// Switching between the two halves of the browser must not re-run the
-/// look-up that already answered.
-#[test]
-fn arriving_on_an_answered_calendar_asks_nothing() {
-    let mut panel = GetDataPanel::new(None);
-    panel.absorb(days("WINV26", &["2026-08-13"]));
-    assert!(!panel.on_arrival(Some("WINV26")));
-}
-
-/// A calendar measured for another contract is stale, and stale is the one
-/// case worth asking again — showing another instrument's days under this
-/// name is the fastest way to download the wrong contract.
-#[test]
-fn arriving_after_the_chart_changed_contract_asks_again() {
-    let mut panel = GetDataPanel::new(None);
-    panel.absorb(days("WINQ26", &["2026-07-21"]));
-    panel.set_symbol("WINV26");
-    assert!(panel.on_arrival(Some("WINV26")));
-}
-
-/// The trader is reading why it failed; re-asking on arrival would replace
-/// that explanation with itself.
-#[test]
-fn arriving_does_not_retry_a_refusal() {
-    let mut panel = GetDataPanel::new(None);
-    panel.set_symbol("WINV26");
-    panel.absorb(refusal("the terminal does not serve WINV26", None, false));
-    assert!(!panel.on_arrival(Some("WINV26")));
-}
-
-/// Nothing on the chart and nothing typed: there is no question to ask.
-#[test]
-fn arriving_with_no_instrument_anywhere_asks_nothing() {
-    let mut panel = GetDataPanel::new(None);
-    assert!(!panel.on_arrival(None));
-    assert!(panel.symbol.is_empty());
-}
-
-/// Clicking an offered contract is the one explicit ask that clears a
-/// refusal — the trader has answered "which instrument" themselves, so
-/// leaving the old failure on screen would refuse a question nobody asked.
-#[test]
-fn picking_a_contract_clears_the_refusal_it_replaces() {
-    let mut panel = GetDataPanel::new(None);
-    panel.set_symbol("WINQ26");
     let offered = BTreeSet::from(["2026-07-21".to_owned()]);
+    panel.choose("WINQ26", None);
     panel.days.selection.click("2026-07-21", &offered, false);
     panel.absorb(refusal("the terminal does not serve WINQ26", None, false));
-    assert!(matches!(panel.phase, Phase::Failed { .. }));
 
-    panel.adopt_pick("WINV26");
+    panel.choose("WINV26", None);
 
     assert_eq!(panel.symbol, "WINV26");
-    assert!(
-        panel.days.selection.is_empty(),
-        "another contract's day means nothing here"
-    );
-    assert!(
-        !matches!(panel.phase, Phase::Failed { .. }),
-        "an explicit pick is not blocked by the last refusal"
-    );
+    assert!(panel.job.is_none(), "nothing was asked");
+    assert!(panel.days.selection.is_empty());
+    assert!(matches!(panel.phase, Phase::Idle));
 }
 
 /// The panel has to know whose instruments it can fetch *before* it offers
@@ -434,7 +371,7 @@ fn the_note_under_the_tick_never_contradicts_it() {
     panel.days.selection.clear();
     after_a_frame(&mut panel);
     assert!(
-        panel.day_before_note().contains("comes with it"),
+        panel.day_before_note().contains("comes with the day"),
         "{}",
         panel.day_before_note()
     );
@@ -442,7 +379,7 @@ fn the_note_under_the_tick_never_contradicts_it() {
     panel.day_before = false;
     after_a_frame(&mut panel);
     assert!(
-        panel.day_before_note().starts_with("Only the day you pick"),
+        panel.day_before_note().starts_with("Only the picked day"),
         "{}",
         panel.day_before_note()
     );
@@ -509,7 +446,7 @@ fn a_day_before_already_in_the_folder_is_joined_but_never_re_downloaded() {
         "so nothing is downloaded for it"
     );
     assert!(
-        panel.day_before_note().contains("already in this folder"),
+        panel.day_before_note().contains("is saved"),
         "{}",
         panel.day_before_note()
     );
@@ -528,7 +465,7 @@ fn a_look_up_still_running_never_reports_what_the_broker_holds() {
     after_a_frame(&mut panel);
 
     let note = panel.day_before_note();
-    assert!(note.contains("once the terminal has said"), "{note}");
+    assert!(note.contains("once the source lists"), "{note}");
     assert!(
         !note.contains("no earlier day"),
         "a fact it has not been told: {note}"
@@ -823,27 +760,32 @@ fn a_cancelled_queue_stays_busy_until_its_worker_has_ended() {
     );
 }
 
-/// The view hides Download and Look up days while the terminal works; the
-/// panel refuses them too, so no other caller can start a probe mid-chain
-/// and strand the tape held for the day before.
+/// A probe and a Download are refused while the terminal works, so neither can
+/// strand a queue. Another market may be looked at: the queue keeps its own.
 #[test]
-fn download_probe_and_pick_are_refused_while_busy() {
+fn another_market_is_looked_at_while_a_queue_keeps_its_own() {
     let (mut panel, log) = panel_picking(&["2026-08-27", "2026-08-28"], false);
     panel.download("replay");
-    assert!(panel.is_busy());
 
     panel.probe("replay");
-    panel.pick_symbol("WINQ26", "replay");
     panel.download("replay");
+    panel.choose("WINQ26", None);
 
     assert_eq!(
         asked(&log),
         ["2026-08-27"],
         "nothing else reached the source"
     );
-    assert!(panel.available.is_some(), "the calendar was not cleared");
-    assert_eq!(panel.symbol, "WINV26", "the pick did not take");
-    assert_eq!(panel.days.selection.len(), 2, "the picks stand");
+    assert!(panel.is_busy(), "the queue runs on");
+    assert_eq!(panel.other_market(), Some("WINV26"));
+    assert!(
+        panel.resolve_day_before().is_none(),
+        "another market's list"
+    );
+
+    land(&mut panel, vec![done("2026-08-27")]);
+    assert_eq!(asked(&log), ["2026-08-27", "2026-08-28"]);
+    assert_eq!(log.lock().unwrap()[1].symbol, "WINV26");
 }
 
 #[test]
@@ -913,14 +855,12 @@ fn the_download_block_names_the_first_thing_missing() {
 #[test]
 fn the_estimate_names_the_day_before_only_when_it_comes_too() {
     let mut panel = panel_on("2026-08-31");
-    let context = panel.context_sessions;
-
     panel.set_day_before(true);
     assert_eq!(
         panel.estimate_line().as_deref(),
         Some(
             format!(
-                "Tape 2026-08-31 + 2026-08-28 · about {} · run-up {context} session(s) · under 1 MB",
+                "2026-08-31 + 2026-08-28 · about {}",
                 quantick_replay::download_selection::size_label(
                     quantick_replay::download_selection::tape_bytes(2)
                 )
@@ -940,7 +880,7 @@ fn the_estimate_names_the_day_before_only_when_it_comes_too() {
         panel.estimate_line().as_deref(),
         Some(
             format!(
-                "Tape 2026-08-31 · about {} · run-up {context} session(s) · under 1 MB",
+                "2026-08-31 · about {}",
                 quantick_replay::download_selection::size_label(
                     quantick_replay::download_selection::tape_bytes(1)
                 )
@@ -1052,10 +992,7 @@ fn a_short_run_up_is_said_on_its_row() {
     let batch = panel.days.batch().expect("a batch");
     let asked = batch.template().context_sessions;
     let line = batch.rows()[0].line(asked);
-    assert!(
-        line.contains(&format!("run-up short: 2 of {asked} sessions")),
-        "{line}"
-    );
+    assert!(line.contains(&format!("run-up 2 of {asked}")), "{line}");
 }
 
 /// An unknown clock in a queue gets the answer one day gets: the control,
@@ -1070,7 +1007,7 @@ fn a_clock_refusal_in_a_queue_points_at_the_clock_control() {
     let DayStatus::Refused { fix: Some(fix), .. } = &statuses(&panel)[0] else {
         panic!("refused with a fix: {:?}", statuses(&panel));
     };
-    assert!(fix.contains("broker clock above"), "{fix}");
+    assert!(fix.contains("Pick the broker clock"), "{fix}");
     assert!(
         fix.contains("press Download again"),
         "a look-up would clear the picks: {fix}"
@@ -1104,9 +1041,7 @@ fn several_days_never_fetch_the_day_before_and_the_note_says_why() {
     after_a_frame(&mut panel);
     assert_eq!(panel.day_before_to_fetch(), None);
     assert!(
-        panel
-            .day_before_note()
-            .starts_with("Off while several days"),
+        panel.day_before_note().starts_with("Off with several days"),
         "{}",
         panel.day_before_note()
     );
@@ -1117,4 +1052,42 @@ fn a_new_look_up_clears_the_picked_days() {
     let (mut panel, _) = panel_picking(&["2026-08-28", "2026-08-31"], false);
     panel.probe("replay");
     assert!(panel.days.selection.is_empty());
+}
+
+/// Play asks for one day; whatever moves the user on leaves the landed day
+/// saved and the chart as it was.
+#[test]
+fn a_day_play_asked_for_plays_only_while_it_is_still_wanted() {
+    type Act = fn(&mut GetDataPanel);
+    let rows: [(&str, Act, bool); 5] = [
+        ("waited", |_| {}, true),
+        ("left the page", GetDataPanel::forget_play, false),
+        ("another day", |p| p.days.selection.clear(), false),
+        ("then Download", |p| p.download("replay"), false),
+        ("cancelled", GetDataPanel::cancel, false),
+    ];
+    for (row, act, plays) in rows {
+        let (mut panel, _) = panel_picking(&["2026-08-31"], false);
+        panel.set_day_before(false);
+        panel.download_and_play("replay");
+        act(&mut panel);
+        panel.phase = Phase::Running { ticks: 0 };
+        land(&mut panel, vec![done("20260831")]);
+        assert_eq!(panel.take_play(), plays, "row {row}");
+    }
+}
+
+#[test]
+fn a_cancelled_download_says_cancelled() {
+    let (mut panel, _) = panel_picking(&["2026-08-31"], false);
+    panel.download("replay");
+    let (sender, events) = std::sync::mpsc::channel::<ReplayAnswer>();
+    panel.job = Some(DownloadJob::stopped_for_test(events));
+    panel.cancel();
+    drop(sender);
+    panel.poll();
+    let Phase::Failed { headline, fix } = &panel.phase else {
+        panic!("not the failed phase");
+    };
+    assert_eq!((headline.as_str(), fix), ("Cancelled.", &None));
 }

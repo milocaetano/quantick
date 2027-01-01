@@ -16,10 +16,7 @@ impl TestBrowser for ReplayBrowser {
     }
     fn draw_browser(&mut self, ctx: &egui::Context, market: &MarketMenu<'_>) {
         self.bind_pass(None, market);
-        self.with_updates(
-            |_| {},
-            |view, session| BrowserPaint { session, view }.draw_browser(ctx),
-        );
+        crate::surfaces::replay_browser::page_window(self, ctx);
     }
 }
 
@@ -45,6 +42,8 @@ fn frame(
                 &MarketMenu {
                     current: None,
                     catalogue: vec![],
+                    unserved: vec![],
+                    chart: Some(1),
                 },
             )
         },
@@ -66,9 +65,10 @@ fn replay_format_paragraphs_and_csv_selection_survive_real_browser_scrolling() {
             view.dispatch(quantick_ui_model::replay_browser::Intent::OpenFormatHelp);
             let paragraphs: Vec<_> = format::FORMAT_HELP.split("\n\n").collect();
             let mut visible = vec![false; paragraphs.len()];
-            let mut pointer = egui::Pos2::ZERO;
+            // The help sits under the calendar: scroll from the middle of the page.
+            let mut pointer = egui::pos2(width / 2.0, 390.0);
             let mut copied = false;
-            for index in 0..220 {
+            for index in 0..320 {
                 let events = if index > 5 && index % 8 == 0 {
                     crate::event_test_support::wheel_at(pointer, -70.0)
                 } else {
@@ -153,12 +153,6 @@ fn supporting_guidance_fits_narrow_surfaces() {
                             let mut paint = BrowserPaint { session, view };
                             paint.draw_folder_row(ui);
                             paint.draw_format_help(ui);
-                            crate::replay_get_data::draw(
-                                &mut paint.view.io.get_data,
-                                ui,
-                                &paint.session.state().folder,
-                                &[],
-                            );
                         },
                     );
                 },
@@ -167,9 +161,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
             for clipped in &output.shapes {
                 if let egui::Shape::Text(text) = &clipped.shape {
                     let bounds = text.galley.rect.translate(text.pos.to_vec2());
-                    if text.galley.job.text.contains("Expected layout")
-                        || text.galley.job.text.contains("Type a symbol")
-                    {
+                    if text.galley.job.text.contains("Expected layout") {
                         prose += 1;
                         assert!(
                             bounds.right() <= width + 0.5,
@@ -182,10 +174,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                     }
                 }
             }
-            assert_eq!(
-                prose, 2,
-                "expanded format and lookup prerequisites are rendered"
-            );
+            assert_eq!(prose, 1, "the expanded format is rendered");
         }
     }
 }

@@ -238,7 +238,7 @@ pub(super) fn settle_drawing_rail(app: &mut QuantickApp, response: SurfaceRespon
 pub(super) fn settle_dock(app: &mut QuantickApp, ui: &mut egui::Ui, response: SurfaceResponse) {
     let ctx = &ui.ctx().clone();
     let tabs = &mut app.runtime.tabs;
-    let mut begun = begin_paper_panel_effects(tabs, &mut app.surfaces.replay_browser, response);
+    let mut begun = begin_paper_panel_effects(tabs, response);
     if let Ok(effects) = begun.as_mut()
         && let Some(press) = effects.route.take()
     {
@@ -384,7 +384,7 @@ pub(super) fn settle_paper_response_test(
     response: crate::surfaces::SurfaceResponse,
 ) -> Result<(), Box<crate::surfaces::SurfaceResponse>> {
     let tabs = &mut app.runtime.tabs;
-    let paper = begin_paper_panel_effects(tabs, &mut app.surfaces.replay_browser, response)?;
+    let paper = begin_paper_panel_effects(tabs, response)?;
     let close = finish_paper_panel_effects(tabs, &mut app.runtime.workspace, paper);
     if close {
         _ = hand_calls::window_act(app.as_window(), WindowAct::CloseReplay);
