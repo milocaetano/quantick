@@ -48,8 +48,8 @@ Quantick), use the plugin folder.
 
 A program plugin declares what its user sets, one `[[settings]]` entry each, and
 Quantick keeps the values. The calls `plugin.settings.read` and
-`plugin.settings.set` read and set them. No screen does yet, so until one does
-nobody can set a plugin that declares a secret or sends orders.
+`plugin.settings.set` read and set them; a plugin that declares a secret or
+sends orders is set only by hand, in the form below.
 
 | Key | Meaning |
 | --- | --- |
