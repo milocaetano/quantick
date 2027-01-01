@@ -2,9 +2,10 @@
 //!
 //! The screen calls the candles side the Trail. [`LaneView`] is not a third
 //! switch: it is the lane's `enabled` and `tape_only` read together, and a side
-//! closed by dragging the divider is this same view. Back beside the candles
-//! has one door, [`LiveLaneStyle::set_view`]: a side dragged shut returns at the
-//! size it had, any other at the default width ([`LiveLaneStyle::open_beside`]).
+//! closed by dragging the divider is this same view. Back beside the candles a
+//! switch or [`LiveLaneStyle::set_view`] returns a side dragged shut at the size
+//! it had; any other way but a hand's drag, and any other side, opens at the
+//! default width ([`LiveLaneStyle::open_beside`]).
 
 use super::lane::{DEFAULT_LIVE_LANE_SHARE, LiveLaneStyle};
 use super::lane_fold::LaneFold;
