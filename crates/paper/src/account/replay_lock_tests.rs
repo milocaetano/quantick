@@ -7,9 +7,10 @@ use rust_decimal::Decimal;
 
 use super::super::lock_tests::env;
 use super::*;
+use crate::plugin_api::Answer;
 use crate::route::Actor;
 use crate::scratch::ScratchDir;
-use crate::trading_lock::{LockReport, LockRules, TradingLock, store};
+use crate::trading_lock::{LockReport, LockRules, RouteAsset, TradingLock, store};
 
 const MINUTE: i64 = 60_000;
 /// 09:00 at -03:00 on 2025-12-03.
@@ -492,4 +493,100 @@ fn a_live_day_still_resets_at_local_midnight() {
     assert!(!buy(&mut account), "paused");
     tell(&host, LIVE + 901 * MINUTE);
     assert!(buy(&mut account), "a new day");
+}
+
+/// 21:00 on 2025-12-03: where a UTC day starts in this zone.
+const UTC_DAY: i64 = MIDNIGHT - 180 * MINUTE;
+
+/// No entries from 17:55 on a losing day.
+fn cutting() -> LockRules {
+    let mut rules = LockRules::default();
+    rules.cutoff.enabled = true;
+    rules.cutoff.at = ClockTime::from_ms(OPEN + 535 * MINUTE, HOME);
+    rules
+}
+
+/// A chart playing the UTC day of 2025-12-04.
+fn utc_day(dir: &ScratchDir, rules: LockRules) -> PaperAccount {
+    let mut account = chart(dir, &host(rules), SessionSource::Replay);
+    let date = CivilDate::from_ms(MIDNIGHT, HOME);
+    account.set_recorded_day(Some((UTC_DAY, Some(date))));
+    account.on_trade(&print(UTC_DAY, 1000));
+    account
+}
+
+fn shut(account: &PaperAccount) -> bool {
+    let lock = account.lock_on(Route::Sim).expect("its own");
+    lock.judge(SIM_WIN, None) != Answer::Pass
+}
+
+const SIM_WIN: RouteAsset<'static> = RouteAsset {
+    route: Route::Sim,
+    asset: "WIN",
+};
+
+#[test]
+fn an_evening_cutoff_ends_at_local_midnight_and_trips_again_at_its_hour() {
+    let (at_22, at_10, at_18) = (
+        UTC_DAY + 60 * MINUTE,
+        MIDNIGHT + 600 * MINUTE,
+        MIDNIGHT + 1_080 * MINUTE,
+    );
+    // Where a seek lands after 22:00, then each print told and whether it shuts.
+    type Row<'a> = (&'a str, Option<i64>, &'a [(i64, bool)]);
+    let rows: [Row<'_>; 3] = [
+        ("played", None, &[(at_10, false), (at_18, true)]),
+        (
+            "sought over midnight",
+            Some(at_10 - MINUTE),
+            &[(at_10, false), (at_18, true)],
+        ),
+        (
+            "sought back to the start",
+            Some(UTC_DAY),
+            &[(at_22, false), (at_18, false)],
+        ),
+    ];
+    for (name, seek, prints) in rows {
+        let dir = ScratchDir::new("replay-cutoff");
+        let mut account = utc_day(&dir, cutting());
+        lose(&mut account, UTC_DAY + 30 * MINUTE, 10);
+        account.on_trade(&print(at_22, 990));
+        assert!(shut(&account), "{name}: the evening");
+        if let Some(landed) = seek {
+            account.reset_timeline();
+            account.seed(&print(landed, 990));
+        }
+        for (at, expected) in prints {
+            account.on_trade(&print(*at, 990));
+            assert_eq!(shut(&account), *expected, "{name}: {at}");
+        }
+    }
+}
+
+#[test]
+fn every_other_lock_of_a_recorded_day_stays_over_local_midnight() {
+    type Set = fn(&LockHandle);
+    let rows: [(&str, Set); 4] = [
+        ("daily limit", |lock| {
+            lock.record_unattributed(SIM_WIN, Decimal::from(-10));
+        }),
+        ("running pause", |lock| {
+            lock.pause_now(SIM_WIN, 240).expect("paused");
+        }),
+        ("kill switch", |lock| lock.trip_day().expect("tripped")),
+        ("hand lock", |lock| lock.lock_now(SIM_WIN).expect("locked")),
+    ];
+    for (name, set) in rows {
+        let dir = ScratchDir::new("replay-stays");
+        let mut rules = cutting();
+        rules.daily_loss.enabled = name == "daily limit";
+        rules.daily_loss.limit_points = Decimal::from(5);
+        let mut account = utc_day(&dir, rules);
+        account.on_trade(&print(UTC_DAY + 60 * MINUTE, 1000));
+        set(account.lock_on(Route::Sim).expect("its own"));
+        assert!(shut(&account), "{name}: set");
+        account.on_trade(&print(MIDNIGHT + 30 * MINUTE, 1000));
+        assert!(shut(&account), "{name}: after midnight");
+    }
 }

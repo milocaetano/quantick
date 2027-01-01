@@ -8,7 +8,8 @@
 //! print, whatever its speed. Its session date is the recorded day
 //! ([`RecordedDay`]) from that day's first print on, across local midnight
 //! too; a print before it, of the day joined in front, has its own local
-//! date. The hour stays the print's local one. A jump back starts its day
+//! date. The hour stays the print's local one, and a cutoff ends at local
+//! midnight within the recorded day too. A jump back starts its day
 //! again at the first print told after it; a jump ahead goes on with the same
 //! day, a pause running included. Closes the jump itself forces belong to the
 //! day left.
@@ -123,11 +124,16 @@ impl PaperAccount {
             return;
         };
         let zone = self.replay_lock.zone;
+        let local = CivilDate::from_ms(now_ms, zone);
         let date = match self.replay_lock.day {
             Some((from_ms, named)) if now_ms >= from_ms => {
+                let told = seat.handle().told_ms();
+                if told.is_ok_and(|told| CivilDate::from_ms(told, zone) < local) {
+                    seat.handle().lift_cutoffs();
+                }
                 named.unwrap_or_else(|| CivilDate::from_ms(from_ms, zone))
             }
-            _ => CivilDate::from_ms(now_ms, zone),
+            _ => local,
         };
         seat.handle()
             .tell(now_ms, date, ClockTime::from_ms(now_ms, zone));
