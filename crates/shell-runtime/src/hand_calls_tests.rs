@@ -84,10 +84,13 @@ fn a_refused_canvas_act_is_toasted_and_the_acts_after_it_still_run() {
 #[test]
 fn a_refused_settings_call_is_toasted_and_only_the_themes_words_come_back() {
     use quantick_control_handlers::{appearance, desk::row_by_hand};
-    use quantick_control_wire::settings_sections::SettingsAct::RecordDeals;
+    use quantick_control_wire::settings_sections::{SettingSwitch, SettingsAct};
     let theme = appearance::by_hand(quantick_stores::appearance::Builtin::Light);
     for (call, answered) in [
-        (row_by_hand(RecordDeals(true)), None),
+        (
+            row_by_hand(SettingsAct::Switch(SettingSwitch::PerfReadings, true)),
+            None,
+        ),
         (theme, Some("refused".to_owned())),
     ] {
         let mut window = Window::default();

@@ -287,7 +287,7 @@ fn pane_snapshot<W: ChartPort + ?Sized>(
         timeline_revision: WireU64::new(state.timeline_revision()),
         pagination_revision: WireU64::new(pane.pagination_revision()),
         closed_bar_count: wire_usize(series.closed_slots()),
-        uncounted_prints: Some(WireU64::new(rule.uncounted_trades)),
+        uncounted_prints: None,
         inferred_price_step: state.inferred_price_step().map(canonical_decimal),
         held_prints: Some(WireU64::new(rule.held_prints)),
         off_grid_prints: Some(WireU64::new(rule.off_grid_prints)),

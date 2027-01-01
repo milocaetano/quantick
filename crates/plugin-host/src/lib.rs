@@ -12,7 +12,6 @@
 
 mod child_console;
 mod child_settings;
-mod deal_tally;
 mod error;
 pub mod exec_session;
 pub mod hub;

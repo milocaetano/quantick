@@ -4,7 +4,7 @@
 
 use quantick_engine::work_meter::{self, Counting, Tally};
 use quantick_engine::{
-    Bar, BarBuilder, DealBarBuilder, DealSample, DollarBarBuilder, ImbalanceBarBuilder,
+    Bar, BarBuilder, DollarBarBuilder, ImbalanceBarBuilder,
     ImbalanceUnit, RenkoBarBuilder, Side, TickBarBuilder, TimeBarBuilder, Trade, VolumeBarBuilder,
 };
 use rust_decimal::Decimal;
@@ -91,29 +91,11 @@ const RENKO: Budget = Budget {
     bytes: 0.0,
     copy_bytes: 0.0,
 };
-/// deals:500, a reading a second (the reading itself is observed outside the
-/// counted window; the budget covers `push_into` only). Calibrated at `ff300983`: 0 allocations, 0 bytes, 0 copy bytes per
-/// trade (120 bars closed in the window).
-const DEALS: Budget = Budget {
-    path: "engine.push.deals",
-    allocs: 0.0,
-    bytes: 0.0,
-    copy_bytes: 0.0,
-};
-
-// ---------------------------------------------------------------------------
-// Measurement.
-// ---------------------------------------------------------------------------
-
 /// Trades pushed before counting starts, so a builder's first buffers are
 /// not charged to the window.
 const WARMUP_TRADES: usize = 5_000;
 /// Trades counted.
 const MEASURED_TRADES: usize = 20_000;
-/// Trades between two venue deal-counter readings for the deal builder: one
-/// second of this tape.
-const TRADES_PER_READING: usize = 1_000;
-
 /// A deterministic burst of `n` trades around 36000: the generator of `benches/hot_path.rs`.
 fn make_trades(n: usize) -> Vec<Trade> {
     let base = Decimal::from(36_000);
@@ -146,9 +128,8 @@ fn add(a: Tally, b: Tally) -> Tally {
     }
 }
 
-/// Push the burst through `builder` as chart, backtest and bot do, feeding
-/// a deal-counter reading every [`TRADES_PER_READING`] trades to a builder
-/// that takes them, and hold the counted pushes to `budget`.
+/// Push the burst through `builder` as chart, backtest and bot do, and hold the counted pushes to
+/// `budget`.
 fn holds_to_budget(budget: Budget, mut builder: Box<dyn BarBuilder>) {
     let trades = make_trades(WARMUP_TRADES + MEASURED_TRADES);
     let mut closed: Vec<Bar> = Vec::with_capacity(4);
@@ -157,14 +138,6 @@ fn holds_to_budget(budget: Budget, mut builder: Box<dyn BarBuilder>) {
     // The first counted push that did heap work, so a red run names the trade.
     let mut first_moved: Option<(usize, Tally)> = None;
     for (index, trade) in trades.iter().enumerate() {
-        if index % TRADES_PER_READING == 0
-            && let Some(input) = builder.deal_counter_input()
-        {
-            input.observe(DealSample {
-                time_ms: trade.timestamp_ms,
-                session_deals: 3 * index as u64,
-            });
-        }
         let before = work_meter::tally();
         builder.push_into(std::hint::black_box(trade), &mut closed);
         let spent = work_meter::tally().since(before);
@@ -259,9 +232,4 @@ fn imbalance_dollar_push_holds_to_budget() {
 #[test]
 fn renko_push_holds_to_budget() {
     holds_to_budget(RENKO, Box::new(RenkoBarBuilder::new(4)));
-}
-
-#[test]
-fn deals_push_holds_to_budget() {
-    holds_to_budget(DEALS, Box::new(DealBarBuilder::new(500)));
 }

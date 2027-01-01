@@ -4,15 +4,13 @@ use std::ops::Range;
 use super::*;
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_engine::test_support::{flat_bar, trade};
-use quantick_engine::{DealSample, Side};
+use quantick_engine::Side;
 
-/// `trades:N` counts the venue's deals.
-const RULES: [&str; 5] = [
+const RULES: [&str; 4] = [
     "tick:1",
     "volume:1",
     "renko:2",
     "imbalance:trades:2",
-    "trades:1",
 ];
 const T0: i64 = 1_790_046_000_000;
 
@@ -24,12 +22,6 @@ fn cut(rule: &str, odd: Range<i64>, back_ms: i64) -> Vec<Bar> {
     for n in 0..100_i64 {
         let at = T0 + n * 400;
         let id = u64::try_from(n).unwrap();
-        if let Some(input) = builder.deal_counter_input() {
-            input.observe(DealSample {
-                time_ms: at - 1,
-                session_deals: id,
-            });
-        }
         let stamp = at - if odd.contains(&n) { back_ms } else { 0 };
         let price = (100 + 3 * n).to_string();
         builder.push_into(&trade(id, stamp, &price, "1", Side::Buy), &mut closed);

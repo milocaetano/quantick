@@ -7,7 +7,6 @@ use serde_json::json;
 
 use super::*;
 use crate::appearance::{Appearance, AppearancePort};
-use crate::deal_recorder::DealRecorder;
 use crate::test_support::run_call;
 use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_control_wire::settings_sections::{SettingSwitch, SettingsReadings};
@@ -42,12 +41,6 @@ impl Lend<Appearance> for FakeHost {
     }
 }
 
-impl DealRecordingPort for Door<'_> {
-    fn deal_recorder(&mut self, _index: usize) -> Option<&mut dyn DealRecorder> {
-        None
-    }
-}
-
 impl SettingsOwner for Door<'_> {
     fn readings(&self) -> SettingsReadings {
         self.0.readings
@@ -57,7 +50,6 @@ impl SettingsOwner for Door<'_> {
         match act {
             SettingsAct::Timezone(zone) => readings.timezone = zone,
             SettingsAct::Switch(switch, on) => readings.switches.set(switch, on),
-            SettingsAct::RecordDeals(on) => readings.record_deals = on,
             SettingsAct::OpenAppearance => {}
         }
         self.0.settled.push(act);
@@ -110,7 +102,6 @@ fn settings_open_shows_the_asked_section_and_display_when_none_is_named() {
     assert_eq!(host.section, Some(SettingsSection::Display));
     for (token, section) in [
         ("data", SettingsSection::Data),
-        ("recording", SettingsSection::Recording),
     ] {
         let value = json!({ "section": token });
         let answer =
@@ -259,11 +250,11 @@ fn settings_set_settles_each_named_row_and_answers_what_the_rows_show() {
 #[test]
 fn settings_set_with_nothing_named_reads_and_settles_nothing() {
     let (mut host, mut access, actor) = parts();
-    host.readings.record_deals = true;
+    host.readings.switches.set(SettingSwitch::PerfReadings, true);
     let answer =
         run_call::<SettingsSetInput, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert!(host.settled.is_empty());
-    assert_eq!(answer["record_deals"], true);
+    assert_eq!(answer["perf_readings"], true);
     assert_eq!(answer["timezone_offset_minutes"], -180);
 }
 
@@ -330,16 +321,12 @@ fn only_the_traders_own_hand_opens_agent_access() {
 }
 
 #[test]
-fn the_appearance_row_and_the_record_row_settle_through_their_calls() {
+fn the_appearance_row_settles_through_its_call() {
     let (mut host, mut access, actor) = parts();
     let opened = run_call::<AppearanceOpen, _>(&mut host, &mut access, &actor, &json!({}));
     assert_eq!(opened.unwrap(), json!({ "opened": true }));
-    let value = json!({ "record_deals": true });
-    let answer = run_call::<SettingsSetInput, _>(&mut host, &mut access, &actor, &value).unwrap();
-    assert_eq!(answer["record_deals"], true);
-    let settled = [SettingsAct::OpenAppearance, SettingsAct::RecordDeals(true)];
-    assert_eq!(host.settled, settled);
-    assert!(access.events.is_empty(), "neither writes a row");
+    assert_eq!(host.settled, [SettingsAct::OpenAppearance]);
+    assert!(access.events.is_empty(), "writes no row");
 }
 
 #[test]

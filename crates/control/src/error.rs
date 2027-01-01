@@ -155,7 +155,10 @@ impl ControlError {
 /// A caller holding an old name is told where to go rather than that nothing
 /// by that name ever existed.
 pub const RETIRED_CAPABILITIES: &[(&str, &[&str], &[&str])] =
-    &[("workspace.save", &["desk.save", "workspace.save_to"], &[])];
+    &[
+        ("workspace.save", &["desk.save", "workspace.save_to"], &[]),
+        ("feed.deal_recording.set", &[], &[]),
+    ];
 
 /// The refusal for a retired name, naming its successors in the message and in
 /// `details.successors`; `None` for any other name.
@@ -169,14 +172,15 @@ pub fn retired_capability(id: &str) -> Option<ControlError> {
     } else {
         format!(", of which {} is not built yet", planned.join(", "))
     };
-    let mut refusal = ControlError::known(
-        codes::CAPABILITY_RETIRED,
+    let message = if successors.is_empty() {
+        format!("{id} is retired and has no successor")
+    } else {
         format!(
             "{id} is retired; its successors are {}{not_built}",
             successors.join(", ")
-        ),
-        false,
-    );
+        )
+    };
+    let mut refusal = ControlError::known(codes::CAPABILITY_RETIRED, message, false);
     refusal.context.details =
         Some(serde_json::json!({ "successors": successors, "planned": planned }));
     Some(refusal)

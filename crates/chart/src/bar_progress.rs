@@ -25,7 +25,7 @@ const MS_PER_SECOND: i64 = 1_000;
 /// How far the forming bar is from closing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BarProgressReading {
-    /// A rule counting toward a fixed threshold: tick, volume, dollar, deals, Renko.
+    /// A rule counting toward a fixed threshold: tick, volume, dollar, Renko.
     Count {
         done: Decimal,
         target: Decimal,

@@ -9,7 +9,6 @@
 use quantick_engine::bar_registry::{
     BUILTIN_BARS, BarConfiguration, BarConfigurationError, BarRegistry,
 };
-use quantick_engine::bar_selection::BarInputAvailability;
 
 /// Why a spec cannot be run here.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -17,27 +16,15 @@ pub enum RunnableConfigurationError {
     /// Not a spec at all; the vocabulary's own reason.
     #[error("{0}")]
     Invalid(BarConfigurationError),
-    /// A deal-count (`trades:N`) spec. It cuts on the venue's deal counter,
-    /// which no exported session or replay tape carries yet, so it is refused,
-    /// never approximated by a tick count.
-    #[error("{} counts the venue's deal counter, which no exported session carries yet; the chart cuts it live and from its own recording", .0.to_config_string())]
-    NeedsDealCounter(BarConfiguration),
 }
 /// Resolve a definition this harness can run.
 pub fn parse_with_registry(
     registry: &BarRegistry,
     text: &str,
 ) -> Result<BarConfiguration, RunnableConfigurationError> {
-    let config = registry
+    registry
         .parse(text)
-        .map_err(RunnableConfigurationError::Invalid)?;
-    if BarInputAvailability::PRINTS
-        .refusal(config.requirements())
-        .is_some()
-    {
-        return Err(RunnableConfigurationError::NeedsDealCounter(config));
-    }
-    Ok(config)
+        .map_err(RunnableConfigurationError::Invalid)
 }
 
 /// The CLI keeps the resolved configuration through the actual runner.

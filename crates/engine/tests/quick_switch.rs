@@ -32,7 +32,6 @@ fn fifteen_lists_every_registered_kind_with_durations_first() {
             "imbalance:15",
             "imbalance:volume:15",
             "imbalance:dollar:15",
-            "trades:15",
             "renko:15",
         ]
     );
@@ -135,8 +134,8 @@ fn a_unit_letter_lists_time_bars_in_that_unit() {
 #[test]
 fn a_shared_letter_lists_every_kind_declaring_it_durations_first() {
     for (query, listed) in [
-        ("2000t", &["tick:2000", "trades:2000"][..]),
-        ("2000T", &["tick:2000", "trades:2000"][..]),
+        ("2000t", &["tick:2000"][..]),
+        ("2000T", &["tick:2000"][..]),
         ("1d", &["time:1d", "dollar:1"][..]),
         ("2D", &["time:2d", "dollar:2"][..]),
         ("10v", &["volume:10"][..]),
@@ -167,7 +166,7 @@ fn labels(query: &str) -> Vec<String> {
 #[test]
 fn every_row_reads_as_words() {
     for (query, rows) in [
-        ("2000t", &["2000 Ticks", "2000 Trades"][..]),
+        ("2000t", &["2000 Ticks"][..]),
         ("1t", &["1 Tick", "1 Trade"][..]),
         ("1d", &["1 Day", "1 Dollar"][..]),
         ("29d", &["29 Dollars"][..]),
@@ -229,7 +228,6 @@ fn a_bare_number_keeps_its_order_with_the_same_row_text() {
             "15 Imbalance (Trades)",
             "15 Imbalance (Volume)",
             "15 Imbalance (Dollar)",
-            "15 Trades",
             "15 Ticks (Renko)",
         ]
     );

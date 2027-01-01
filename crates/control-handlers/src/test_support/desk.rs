@@ -1,46 +1,25 @@
-use super::{FakeTab, FakeWindow};
-use crate::deal_recorder::{DealRecorder, DealRecordingPort};
+use super::FakeWindow;
 use crate::settings::SettingsOwner;
 use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings, SettingsSection};
 use quantick_workspace::workspace_commit::DeskWrite;
 
-/// The fake window's desk: its tabs' recorders and the record-by-default row.
-struct FakeDesk<'a> {
-    tabs: &'a mut Vec<FakeTab>,
-    record_by_default: &'a mut Option<bool>,
-}
+/// The fake window's desk.
+struct FakeDesk;
 
 impl crate::lend::Lend<crate::desk::Desk> for FakeWindow {
     fn lend(&mut self) -> Box<dyn crate::desk::DeskOwner + '_> {
-        let (tabs, record_by_default) = (&mut self.tabs, &mut self.record_by_default);
-        Box::new(FakeDesk {
-            tabs,
-            record_by_default,
-        })
+        Box::new(FakeDesk)
     }
 }
 
-impl DealRecordingPort for FakeDesk<'_> {
-    fn deal_recorder(&mut self, index: usize) -> Option<&mut dyn DealRecorder> {
-        Some(self.tabs.get_mut(index)?)
-    }
-}
-
-impl SettingsOwner for FakeDesk<'_> {
+impl SettingsOwner for FakeDesk {
     fn readings(&self) -> SettingsReadings {
-        SettingsReadings {
-            record_deals: self.record_by_default.unwrap_or_default(),
-            ..SettingsReadings::default()
-        }
+        SettingsReadings::default()
     }
-    fn settle(&mut self, act: SettingsAct) {
-        if let SettingsAct::RecordDeals(on) = act {
-            *self.record_by_default = Some(on);
-        }
-    }
+    fn settle(&mut self, _act: SettingsAct) {}
 }
 
-impl crate::desk::DeskOwner for FakeDesk<'_> {
+impl crate::desk::DeskOwner for FakeDesk {
     fn commit(&mut self, _write: DeskWrite) -> bool {
         false
     }

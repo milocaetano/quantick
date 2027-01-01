@@ -4,7 +4,6 @@
 //! session reads them and installs a prefix into.
 
 use quantick_drawings::{DrawingEffect, DrawingId, DrawingIntent, DrawingTool, Drawings};
-use quantick_engine::DealSample;
 use quantick_workspace::arrangement::Arrangement;
 use std::borrow::{Borrow as _, BorrowMut};
 
@@ -13,7 +12,6 @@ use crate::pane_core::PaneCore;
 use crate::pane_layers::FlowLayers;
 use crate::pane_stack::{PaneStack, PaneStackMut, TabPane};
 use crate::tab_core::TabCore;
-use crate::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
 use crate::tab_quote::market_decimals;
 use crate::tab_shell::TabShell;
 use quantick_chart::history_publication::HISTORY_WORKER_TRADES;
@@ -26,7 +24,6 @@ use quantick_engine::bar_selection::SelectionError;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneSide;
 use quantick_paper::PaperAccount;
-use quantick_replay::recorder::{DealChip, DealRecordingAction, RecordingView};
 use quantick_stores::config::AppConfig;
 use quantick_workspace::canvas_layout::CanvasLayout;
 use quantick_workspace::canvas_layout::clamp_pane_fraction;
@@ -341,81 +338,6 @@ impl<S: TabShell> Tab<S> {
     }
 }
 
-/// The deal readings every pane retains: what the feed counts, what the REC
-/// control asks for, and the views the chrome reads. What they decide is
-/// [`TabDeals`]'s; the tab recuts the panes and reveals the folder.
-impl<S: TabShell> Tab<S> {
-    /// The recorder beside the pane stack, borrowed apart.
-    pub fn deals(&mut self) -> TabDeals<'_, S::Pane> {
-        let (core, stack) = self.stack_beside_core();
-        TabDeals::new(&mut core.deal_recorder, stack)
-    }
-
-    /// A rewrite of the series is a rewrite: the view, the marks, the
-    /// indicators and the strategies of a pane cutting by deals follow it the
-    /// way they follow a spec switch, disarming as a replay seek does.
-    fn recut_deals(&mut self, recut: DealRecut) {
-        for index in recut {
-            let reason = quantick_strategy::DisarmReason::TimelineReset;
-            self.recut_pane_with(index, reason, |pane| pane.rebuild_bars());
-        }
-    }
-
-    /// What a REC action left the tab.
-    pub fn carry_out_deal(&mut self, outcome: DealOutcome) {
-        match outcome {
-            DealOutcome::Recut(recut) => self.recut_deals(recut),
-            DealOutcome::Reveal(dir) => S::reveal(&dir),
-            DealOutcome::Nothing => {}
-        }
-    }
-
-    /// See [`TabDeals::observe`].
-    pub fn observe_deal_counter(&mut self, sample: DealSample) {
-        let now = self.core.now.wall_ms;
-        let recut = self.deals().observe(sample, now);
-        self.recut_deals(recut);
-    }
-
-    /// See [`TabDeals::tick`].
-    pub fn tick_deal_recording(&mut self) {
-        let (available, now) = (self.link.feed_capabilities.deal_counter, self.core.now);
-        let recut = self.deals().tick(available, now.wall_ms);
-        self.recut_deals(recut);
-    }
-
-    /// See [`TabDeals::retain`].
-    pub fn retain_deal_samples(&mut self, samples: &[DealSample]) {
-        let recut = self.deals().retain(samples);
-        self.recut_deals(recut);
-    }
-
-    /// See [`TabDeals::execute`].
-    pub fn apply_deal_recording(&mut self, act: DealRecordingAction) {
-        let now = self.core.now.wall_ms;
-        let outcome = self.deals().execute(act, now);
-        self.carry_out_deal(outcome);
-    }
-
-    /// The recorder as the chrome sees it now ([`DealRecorder::live_view`]),
-    /// judged on the tape's clock: the newest print the tab holds.
-    ///
-    /// [`DealRecorder::live_view`]: quantick_replay::recorder::DealRecorder::live_view
-    #[must_use]
-    pub fn deal_recording_view(&self) -> Option<RecordingView> {
-        self.core
-            .deal_recorder
-            .live_view(self.link.replay.is_some(), self.link.latest_trade_ms)
-    }
-
-    /// See [`deals::chip`].
-    #[must_use]
-    pub fn deal_chip(&self) -> Option<DealChip> {
-        let (replaying, latest) = (self.link.replay.is_some(), self.link.latest_trade_ms);
-        deals::chip(&self.core.deal_recorder, &self.flow_pane, replaying, latest)
-    }
-}
-
 /// The strategies armed on the panes, as the tab settles them against its
 /// paper account, and the market state a rewound source throws away.
 impl<S: TabShell> Tab<S> {
@@ -550,10 +472,10 @@ impl<S: TabShell> Tab<S> {
     /// Sent by a source that rewound — seeking a replay, for instance. The
     /// chart is rebuilt from the history that follows rather than patched,
     /// because bars that already closed cannot be reopened.
-    pub fn reset_market_state(&mut self, keep_readings: bool) {
+    pub fn reset_market_state(&mut self) {
         self.core.session.timeline_reset();
         for pane in self.panes_mut() {
-            pane.reset_series_with(keep_readings);
+            pane.reset_series();
             // Indicators follow the chart into the empty state; the refill's
             // Backfilled event replays them (replay seek funnels through here,
             // so seeking inherits correct indicator behavior for free).
@@ -708,7 +630,6 @@ impl<S: TabShell> Tab<S> {
         pane.seed_from(
             self.flow_pane.series.state.trades(),
             self.flow_pane.series.state.backfill_trade_count(),
-            self.flow_pane.series.state.deal_samples(),
         );
         // Seeded from what the flow pane shows, so it also takes every page
         // the flow pane holds unpublished — a run's held pages, a recut in

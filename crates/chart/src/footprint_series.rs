@@ -11,7 +11,7 @@ use crate::print_ranges::PrintRanges;
 use crate::tick_membership::TickMembership;
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_engine::{
-    Bar, BarBuilder, BarFootprint, DEFAULT_LEVEL_CAP, DealSample, FootprintBuilder, Trade,
+    Bar, BarBuilder, BarFootprint, DEFAULT_LEVEL_CAP, FootprintBuilder, Trade,
 };
 use rust_decimal::Decimal;
 
@@ -35,20 +35,9 @@ pub struct FootprintSeries {
     pub(crate) print_ranges: PrintRanges,
 }
 
-pub(crate) fn seed_deal_counter(builder: &mut dyn BarBuilder, samples: &[DealSample]) {
-    let Some(input) = builder.deal_counter_input() else {
-        return;
-    };
-    for sample in samples {
-        input.observe(*sample);
-    }
-}
-
 /// Push print `index` of `tape` through `builder`, appending every bar it
 /// closed to `bars`, and, with the footprint layer on, fold it into the
-/// ladders — unless the builder left it *uncounted*. A deal bar counts
-/// nothing before its first reading: such a print belongs to no bar, so it
-/// belongs to no ladder either, or the ladders drift off the bars.
+/// ladders.
 /// Returns how many of the bars appended were cut late, from prints the
 /// builder held before this one ([`BarBuilder::push_into`]).
 pub(crate) fn fold_print<B, T>(
@@ -65,15 +54,12 @@ where
     T: Index<usize, Output = Trade> + ?Sized,
 {
     let trade = &tape[index];
-    let uncounted_before = builder.diagnostics().uncounted_trades;
     let pending = builder.partial().map_or(0, |bar| bar.trade_count);
     let first = bars.len();
     let late = builder.push_into(trade, bars);
-    let uncounted = builder.diagnostics().uncounted_trades != uncounted_before;
     let closed = &bars[first..];
     if canonical {
-        let forming = builder.partial().is_some();
-        (footprints.print_ranges).observe(index, uncounted, forming, closed);
+        footprints.print_ranges.observe(index, closed);
     }
     if canonical && let Some(membership) = footprints.tick_membership.as_mut() {
         // Installed only for fixed tick bars, which close at most one bar
@@ -81,18 +67,10 @@ where
         let included = closed
             .first()
             .is_some_and(|bar| bar.trade_count == pending.saturating_add(1));
-        membership.observe(!uncounted, !closed.is_empty(), included, trade);
+        membership.observe(!closed.is_empty(), included, trade);
     }
     if footprint_enabled {
-        if uncounted {
-            // A rollover ended the bar and this print counts for nothing:
-            // the ladder closes on what it held, the print folds nowhere.
-            for bar in closed {
-                footprints.close_without(bar);
-            }
-        } else {
-            footprints.observe(tape, index, closed);
-        }
+        footprints.observe(tape, index, closed);
     }
     late
 }
@@ -118,15 +96,13 @@ impl FootprintSeries {
     }
 
     /// Replay retained prints through the canonical close decision without changing
-    /// membership. Deal readings seed the scratch builder before the prints.
+    /// membership.
     pub(crate) fn refold(
         &mut self,
         spec: BarConfiguration,
         trades: &quantick_engine::trade_tape::TradeTape,
-        samples: &[DealSample],
     ) {
         let mut builder = spec.build();
-        seed_deal_counter(&mut *builder, samples);
         let mut cut = Vec::new();
         for index in 0..trades.len() {
             fold_print(&mut *builder, self, true, false, trades, index, &mut cut);
@@ -226,20 +202,6 @@ impl FootprintSeries {
             self.builder.push(print);
             self.pending = self.pending.saturating_add(1);
         }
-    }
-
-    /// Close the ladder for `bar` without folding `trade`: the print that
-    /// ended it belongs to no bar — a deal builder left it uncounted — so
-    /// the ladder closes on what it held and nothing opens the next one.
-    pub fn close_without(&mut self, bar: &Bar) {
-        debug_assert!(
-            bar.trade_count == self.pending,
-            "footprint trade counter drifted from the bar builder's"
-        );
-        if let Some(ladder) = self.builder.close() {
-            self.closed.push(ladder);
-        }
-        self.pending = 0;
     }
 
     /// One ladder per closed bar, same indices as `ChartState::bars()`.

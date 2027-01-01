@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use quantick_chart::history_publication::HISTORY_WORKER_TRADES;
 use quantick_chart_interaction::source_drain_plan::SourceDrainStage;
-use quantick_engine::{DealSample, Trade};
+use quantick_engine::{Trade};
 use quantick_sources::day_reference::VenueQuote;
 use quantick_sources::feed_event::{FeedEvent, FeedIntegrity, REFILL_PRINTS_PER_DRAIN};
 use quantick_sources::link_port::Pull;
@@ -68,8 +68,6 @@ pub trait DrainOwners {
     fn paper_set_symbol(&mut self);
     /// Move the paper mark to `trade` without filling against it.
     fn paper_seed(&mut self, trade: &Trade);
-    fn observe_deal_counter(&mut self, sample: DealSample);
-    fn tick_deal_recording(&mut self);
     /// Rebuild from an empty chart, as a source rewind asks.
     fn reset_market_state(&mut self);
     /// A pane's history rebuild failed: both history waits come down.
@@ -122,7 +120,6 @@ pub fn drain_source<O: DrainOwners>(
                     pane.core_mut().settle_pending_reanchor();
                 }
             }
-            SourceDrainStage::TickDealRecording => owners.tick_deal_recording(),
         }
     }
 }
@@ -237,7 +234,6 @@ fn receive_available<O: DrainOwners>(owners: &mut O, tab_id: u64, now_ms: i64) -
                     (parts.seams).retain(gap, &parts.core.feed_id, &parts.core.symbol);
                 }
             }
-            FeedEvent::DealCounter(sample) => owners.observe_deal_counter(sample),
             FeedEvent::DayReference(day) => owners.parts().quote.hold_day(day),
             FeedEvent::PriceDecimals(digits) => owners.parts().quote.decimals = Some(digits),
             FeedEvent::VenueLast { price, at_ms } => owners.parts().quote.hold_last(price, at_ms),

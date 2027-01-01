@@ -39,8 +39,7 @@ macro_rules! control_families {
             chart_settings { wire: [catalog], handlers: [pub chart_settings], actions: [register], ui: BEHAVIOURS }
             connection { wire: none, handlers: [pub connection], actions: [] }
             contract_roll { wire: [], handlers: [pub contract_roll], actions: [register], ui: BEHAVIOURS }
-            deal_recorder { wire: none, handlers: [pub deal_recorder], actions: [] }
-            deal_recording { wire: [], handlers: [pub deal_recording], actions: [register], ui: BEHAVIOURS }
+            deal_recording { wire: [catalog], handlers: [], actions: [] }
             desk { wire: [handler_catalog: desk], handlers: [pub desk], actions: [register], ui: BEHAVIOURS }
             drawing_autosave { wire: [catalog], handlers: [pub drawing_autosave], actions: [register] }
             drawing_magnet { wire: [], handlers: [pub drawing_magnet], actions: [register] }

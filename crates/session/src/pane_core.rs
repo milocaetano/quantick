@@ -422,12 +422,6 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         }
     }
 
-    /// Re-cut every retained print from the retained deal-counter readings.
-    pub fn rebuild_bars(&mut self) {
-        self.series.state.rebuild_bars();
-        self.bump_pagination_revision();
-    }
-
     /// Revision protecting the closed-bar prefix exposed through paginated
     /// chart-window reads. Live appends do not advance it; rewrites do.
     #[must_use]
@@ -798,12 +792,6 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// exist, because an empty series can answer nothing. The window's pane
     /// wraps this to drop the frame it measured too.
     pub fn reset_series(&mut self) {
-        self.reset_series_with(false);
-    }
-
-    /// Reset the tape while optionally retaining deal-counter readings for a
-    /// rebuild of the same market.
-    pub fn reset_series_with(&mut self, keep_readings: bool) {
         self.history_worker.cancel();
         for side in [LaneSide::Trail, LaneSide::Tape] {
             self.price_view_mut(side).forget_framing();
@@ -812,7 +800,7 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             owner.reset_flow_executions();
         }
         self.series
-            .reset(&mut self.model.history, &self.spec, keep_readings);
+            .reset(&mut self.model.history, &self.spec);
         self.publish_partial();
         self.model.reset_series_view();
     }
@@ -837,12 +825,11 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         &mut self,
         trades: &quantick_engine::trade_tape::TradeTape,
         backfill_count: usize,
-        deal_samples: &[quantick_engine::DealSample],
     ) {
         let history = &mut self.model.history;
         let effects = self
             .series
-            .seed_from(history, trades, backfill_count, deal_samples);
+            .seed_from(history, trades, backfill_count);
         self.apply_series_effects(effects);
     }
 

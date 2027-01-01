@@ -8,31 +8,14 @@ use rust_decimal::Decimal;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BarInputAvailability {
     pub traded_volume: bool,
-    pub deal_counter: bool,
-    pub deal_count: bool,
 }
 impl BarInputAvailability {
     pub const PRINTS: Self = Self {
         traded_volume: true,
-        deal_counter: false,
-        deal_count: false,
-    };
-    /// Restore may retain a temporarily unavailable selection. Only use at a
-    /// boundary that already established its source capabilities.
-    pub const ALL: Self = Self {
-        traded_volume: true,
-        deal_counter: true,
-        deal_count: true,
     };
     pub fn refusal(self, requirements: InputRequirements) -> Option<BarUnavailable> {
         if requirements.traded_volume && !self.traded_volume {
             Some(BarUnavailable::TradedVolume)
-        } else if requirements.deal_counter && !self.deal_count {
-            Some(if self.deal_counter {
-                BarUnavailable::DealCount
-            } else {
-                BarUnavailable::DealCounter
-            })
         } else {
             None
         }
@@ -41,17 +24,11 @@ impl BarInputAvailability {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BarUnavailable {
     TradedVolume,
-    DealCounter,
-    DealCount,
 }
 impl BarUnavailable {
     pub fn reason(self) -> &'static str {
         match self {
             Self::TradedVolume => "this source quotes prices but prints no traded volume",
-            Self::DealCounter => "this source has no deal counter — MetaTrader B3 only",
-            Self::DealCount => {
-                "no deal count yet — press REC to count from now, or load a recorded day"
-            }
         }
     }
 }

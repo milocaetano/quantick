@@ -108,7 +108,7 @@ pub(crate) fn seek_track(ui: &mut egui::Ui, progress: f32, scrub: &mut Option<f3
     None
 }
 
-pub(crate) use quantick_replay::deals::thousands;
+pub(crate) use quantick_replay::grouping::thousands;
 
 #[cfg(test)]
 mod tests;

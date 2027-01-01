@@ -272,7 +272,6 @@ pub fn spawn(request: ReplayRequest) -> FeedHandle {
             history_paging: false,
             history_boundary: None,
             traded_volume: true,
-            deal_counter: false,
             // The candles are the record it *can* page, and only when one was
             // downloaded beside it — which the chart marks as broker candles
             // wherever it draws them, so the trader reads what they got.

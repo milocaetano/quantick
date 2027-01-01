@@ -13,7 +13,6 @@
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::deal_recorder::DealRecordingPort;
 use crate::lend::{Family, Lend};
 use crate::settings::{
     APPEARANCE_OPEN_CAPABILITY_ID, SETTINGS_OPEN_CAPABILITY_ID, SETTINGS_SET_CAPABILITY_ID,
@@ -42,7 +41,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// The window's Settings rows, its tabs' deal recorders and its desk acts.
-pub trait DeskOwner: SettingsOwner + DealRecordingPort {
+pub trait DeskOwner: SettingsOwner {
     /// Run one desk write; `true` once it reached the disk.
     fn commit(&mut self, write: DeskWrite) -> bool;
     /// Bring Settings up on `section`.
@@ -121,7 +120,6 @@ pub fn row_by_hand(act: SettingsAct) -> Invoke {
         SettingsAct::OpenAppearance => return plain(APPEARANCE_OPEN_CAPABILITY_ID),
         SettingsAct::Timezone(zone) => input.timezone_offset_minutes = Some(zone.minutes()),
         SettingsAct::Switch(switch, on) => input.set_switch(switch, on),
-        SettingsAct::RecordDeals(on) => input.record_deals = Some(on),
     }
     Invoke::new(CommandId::new(SETTINGS_SET_CAPABILITY_ID), &input)
 }
@@ -273,7 +271,11 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsOpenInput {
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<SettingsOpenResult, ControlError> {
-        let section = input.section.unwrap_or_default();
+        let section = match input.section.unwrap_or_default() {
+            // The retired section: the window opens where it always does.
+            SettingsSection::Recording => SettingsSection::Display,
+            section => section,
+        };
         // Who makes this call now, never whose hand a rerun replays.
         let trader = cx.actor.actor_kind == ActorKind::HumanUi;
         if section == SettingsSection::AgentAccess && !trader {
@@ -293,7 +295,7 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsSetInput {
         id: SETTINGS_SET_CAPABILITY_ID,
         module: SETTINGS_MODULE_ID,
         title: "Change Settings rows",
-        description: "Sets the timezone, perf readings, progressive venue history, venue candles on charts cut by trades and record deals by default, as their Settings rows do, and answers what every row shows. The record deals choice is kept on disk, and turning it on can start recordings on open tabs. An offset the Timezone row does not list is refused before anything changes.",
+        description: "Sets the timezone, perf readings, progressive venue history and venue candles on charts cut by trades, as their Settings rows do, and answers what every row shows. An offset the Timezone row does not list is refused before anything changes.",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(
             "The call names the values it wants, so a repeat leaves the same settings.",
@@ -315,8 +317,7 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsSetInput {
             .switches()
             .map(|(switch, on)| SettingsAct::Switch(switch, on));
         let acts = (zone.map(SettingsAct::Timezone).into_iter())
-            .chain(switches)
-            .chain(asked.record_deals.map(SettingsAct::RecordDeals));
+            .chain(switches);
         let mut desk = app.lend();
         for act in acts {
             desk.settle(act);

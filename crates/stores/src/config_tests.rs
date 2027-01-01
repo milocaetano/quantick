@@ -1,6 +1,6 @@
 use super::loading::{parse, parse_with_additions};
 use super::*;
-use quantick_engine::bar_registry::definitions::{TICK, TIME, TRADES};
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 
 /// Every shipped feed names its tab code; a feed without one tags its
 /// tabs with its name's initials, and an unknown id with the id's.
@@ -1129,55 +1129,27 @@ fn layout_names_agree_between_serde_and_parse() {
     assert_eq!(DeclaredLayout::parse(" time "), Some(DeclaredLayout::Time));
 }
 
-/// A deal bar needs the venue's deal counter, and only a MetaTrader
-/// session declares one: `trades:N` and `record_deals` are refused on
-/// any other provider, naming the feed, and accepted on MetaTrader.
+/// A config written for the removed deal bar and its recorder still loads,
+/// the feed opening on the default tick bar.
 #[test]
-fn trades_bars_and_deal_recording_are_metatrader_only() {
-    let config = |provider: &str, key: &str| {
-        format!(
-            r#"
-                default_feed = "f"
-                default_symbol = "AAA"
-                [[feeds]]
-                id = "f"
-                name = "F"
-                provider = "{provider}"
-                symbols = ["AAA"]
-                {key}
-            "#
-        )
-    };
-    for key in [r#"default_bars = "trades:2000""#, "record_deals = true"] {
-        // What a venue counts is its plugin's fact.
-        let mut served = parse(
-            &config("binance", key),
-            ConfigSource::Embedded,
-            &AddedSymbols::default(),
-        )
-        .expect("nothing is known of a feed before its plugin");
-        served.register_installed_plugins(&shipped_plugins());
-        let message = served.validate().expect_err(key).to_string();
-        assert!(message.contains("'f'"), "the feed is named: {message}");
-        assert!(
-            message.contains("MetaTrader"),
-            "the reason is named: {message}"
-        );
-        let ok = parse(
-            &config("metatrader", key),
-            ConfigSource::Embedded,
-            &AddedSymbols::default(),
-        )
-        .unwrap_or_else(|error| panic!("{key} on MetaTrader: {error}"));
-        let feed_asks = key.starts_with("record_deals");
-        assert_eq!(ok.records_deals("f"), feed_asks);
-        assert_eq!(ok.records_by_default(None, "f"), feed_asks);
-        let saved = ok.records_by_default(Some(!feed_asks), "f");
-        assert_eq!(saved, !feed_asks, "a saved choice outranks the feed");
-        if key.starts_with("default_bars") {
-            assert_eq!(ok.startup_spec_for("f"), Some(TRADES.of(2000)));
-        }
-    }
+fn an_old_config_with_deal_keys_loads_and_opens_on_tick() {
+    let text = r#"
+        default_feed = "f"
+        default_symbol = "AAA"
+        [[feeds]]
+        id = "f"
+        name = "F"
+        provider = "metatrader"
+        symbols = ["AAA"]
+        default_bars = "trades:2000"
+        record_deals = true
+        [deals]
+        dir = "deals"
+    "#;
+    let config = parse(text, ConfigSource::Embedded, &AddedSymbols::default())
+        .expect("an old config loads");
+    let tick = quantick_engine::bar_registry::definitions::TICK.default_config();
+    assert_eq!(config.startup_spec_for("f"), Some(tick));
 }
 
 /// A `default_bars` no control could produce is refused at load, naming
@@ -1188,7 +1160,6 @@ fn an_invalid_default_bars_is_refused_at_load() {
     for bad in [
         "time:0",
         "tick:0",
-        "bananas:9",
         "time:5w",
         "time:13mo",
         "50",

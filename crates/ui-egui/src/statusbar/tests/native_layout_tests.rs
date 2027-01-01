@@ -19,8 +19,6 @@ pub(super) fn model(replaying: bool) -> StatusModel {
         feed_arrival_ms: None,
         tape_age_ms: None,
         feed_latency: None,
-        deal_recording: None,
-        deal_chip: None,
         side_note: Some("side: inferred (tick rule)".to_owned()),
         side_detail: None,
         sim_pnl: None,

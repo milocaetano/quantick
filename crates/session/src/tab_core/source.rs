@@ -11,7 +11,6 @@
 //! come back after the respawn. A recording stays opaque (`Recording`), so
 //! this owner never names the feed crate's request type.
 
-use quantick_engine::DealSample;
 use quantick_sources::recovery::AutoRoll;
 use quantick_sources::seams::TimelineSeams;
 use quantick_stores::config::{AppConfig, FeedConfig};
@@ -131,12 +130,8 @@ pub trait SourceOwners {
     fn mark_drawings_market_changed(&mut self);
     /// The new feed opens with one backfill in flight and a fresh tape.
     fn await_opening_fill(&mut self);
-    /// Throw the timeline away; `keep_readings` keeps the deal readings.
-    fn reset_market_state(&mut self, keep_readings: bool);
-    /// Put the flow pane's deal readings aside in the core's recorder.
-    fn stash_readings(&mut self);
-    /// Hand every pane back `readings`.
-    fn restore_readings(&mut self, readings: &[DealSample]);
+    /// Throw the timeline away.
+    fn reset_market_state(&mut self);
     /// Wear the arrived-at asset's bubble settings.
     fn apply_asset_bubbles(&mut self);
     /// Stop drawing a book: a recording carries no depth.
@@ -261,8 +256,7 @@ fn open_recording<O: SourceOwners>(config: &AppConfig, recording: O::Recording, 
     owners.disable_book();
     // The reset drops the readings with the series: the live market's are
     // put aside, to come back with it.
-    owners.stash_readings();
-    owners.reset_market_state(false);
+    owners.reset_market_state();
 }
 
 fn close_recording<O: SourceOwners>(
@@ -292,17 +286,14 @@ fn close_recording<O: SourceOwners>(
     let Some(feed) = feed else {
         // The config changed under us: nothing to go back to, so the chart
         // stays rather than dying.
-        owners.reset_market_state(false);
+        owners.reset_market_state();
         return SourceOutcome::Applied;
     };
     // The replay position journals under the replay source, before the
     // attach flips the journal back to live.
     owners.flatten_paper();
     owners.spawn_live(feed, false);
-    owners.reset_market_state(false);
-    // The live market's readings return ahead of the backfill.
-    let readings = owners.parts().core.deal_recorder.take_stash();
-    owners.restore_readings(&readings);
+    owners.reset_market_state();
     SourceOutcome::Applied
 }
 
@@ -358,7 +349,7 @@ fn recover<O: SourceOwners>(
         // A rebuild has no timeline to resume onto: no floor, no seam.
         parts.seams.disarm();
         owners.spawn_live(feed, false);
-        owners.reset_market_state(true);
+        owners.reset_market_state();
     }
     // The new session opens with a complete book snapshot; nothing to reset.
     owners.ensure_book_capture();

@@ -20,7 +20,6 @@ impl TickMembership {
 
     pub(crate) fn observe(
         &mut self,
-        admitted: bool,
         closed: bool,
         included: bool,
         trade: &quantick_engine::Trade,
@@ -29,8 +28,6 @@ impl TickMembership {
             self.openings.observe(trade.timestamp_ms);
             self.opening_anchors.observe(trade.timestamp_ms, self.next);
         }
-        // This owner is installed only for fixed tick bars, which admit every print.
-        debug_assert!(admitted);
         if closed && !included {
             self.closed.push(self.start..self.next);
             self.start = self.next;
