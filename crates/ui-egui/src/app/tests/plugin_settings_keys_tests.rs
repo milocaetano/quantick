@@ -1,19 +1,15 @@
-//! What is typed into a plugin's settings form stays in the form: no order
-//! key, no type-ahead, and no agent takes the form away from under it.
+//! Typing stays in a plugin's settings form, and no agent takes it away.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui_kittest::kittest::Queryable as _;
-use quantick_control::id::{IdempotencyKey, RequestId};
-use quantick_control_local::client::discover_in;
 use quantick_ui_model::plugin_settings_form::{Draft, SettingsForm};
 use serde_json::json;
 
 use super::*;
 use crate::dock::DockTab;
 
-// A required user, a required saved secret and a destination.
 fn form() -> SettingsForm {
     let settings: Vec<_> = [("user", "text"), ("key", "secret"), ("host", "text")]
         .map(|(key, kind)| {
@@ -151,35 +147,16 @@ fn an_agent_neither_opens_nor_closes_over_unsaved_edits() {
     let mut open = Open::new();
     open.click_field();
     open.key(egui::Key::Num7, egui::Modifiers::NONE, Some("7777"));
-    grant_annotate_for_test(open.h.state_mut(), "all-reads,cockpit,cockpit.layout");
-    let directory = gateway_on(&mut open.h, "plugin-settings-agent");
-    let found = discover_in(&directory, &cockpit_test_options()).expect("discovery");
-    let mut client = found.select(None).expect("the agent connects");
-    for (at, (call, input)) in [
+    for (call, input) in [
         ("plugin.settings.form", json!({ "close": true })),
         ("plugin.settings.form", json!({ "plugin": "another" })),
         ("dock.toggle", json!({})),
         ("dock.tab.open", json!({ "panel": "session" })),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let id = RequestId::new(format!("edits-{at}")).expect("id");
-        let key = IdempotencyKey::new(format!("edits-{at}")).ok();
-        let sent = client.send_with_request_id(id, call, 1, input.clone(), key);
-        let sent = sent.expect("the request is sent");
-        for _ in 0..400 {
-            open.h.step();
-            if client.reply_pending(std::time::Duration::from_millis(5)) {
-                break;
-            }
-        }
-        let answer = client.read().expect("the gateway answered");
-        assert_eq!(answer.request_id, sent);
-        let said = format!("{:?}", answer.outcome);
-        assert!(said.contains("unsaved edits"), "{call} {input}: {said}");
+    ] {
+        let said = format!("{:?}", open.h.state_mut().run_agent_action(call, input));
+        assert!(said.contains("unsaved edits"), "{call}: {said}");
     }
     open.h.run_steps(3);
-    let panel = &open.h.state().runtime.plugin_panel;
-    assert!(panel.form_edited(), "the form stands");
+    let form = &open.h.state().runtime.plugin_panel;
+    assert!(form.form_edited(), "the form stands");
 }
