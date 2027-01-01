@@ -7,6 +7,7 @@ use crate::theme;
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_control_handlers::{replay, session_reports};
+use quantick_feed::plugin::replay_provider;
 use quantick_feed::replay_desk::GetDataAction;
 use quantick_feed::{ReplayOptions, ReplayRequest};
 use quantick_replay::{clock::ReplayControl, clock::SPEEDS};
@@ -113,7 +114,10 @@ impl super::View<Model> for View {
             self.transport = ui.and_then(|ui| {
                 // The transport first: the day's strip sits above it.
                 let transport = self.draw_transport(ui, &link);
-                transport.or(self.draw_day_end(ui, session.state(), &link))
+                // A transport action wins the frame, so no look-up is sent then.
+                let free = transport.is_none();
+                let day = self.draw_day_end(ui, session.state(), &link, free);
+                transport.or(day)
             });
         }
     }
@@ -351,11 +355,21 @@ impl View {
         ui: &mut egui::Ui,
         state: &State,
         link: &ReplayView,
+        free: bool,
     ) -> Option<ReplayAction> {
-        let line = link.result_line()?;
-        let run = link.result.as_ref()?.run.as_ref();
+        // One window asks, or two finished replays would ask in turns.
         let focused = !self.background;
-        let (look_up, next) = replay_desk::day_end(state, &mut self.io, &link.session, focused);
+        let (Some(line), Some(result)) = (link.result_line(), link.result.as_ref()) else {
+            if focused {
+                self.io.forget_day_end();
+            }
+            return None;
+        };
+        let (run, open) = (result.run.as_ref(), result.open);
+        let served = |provider: &str| replay_provider(provider).0;
+        let asks = focused && free;
+        let (look_up, next) =
+            replay_desk::day_end(state, &mut self.io, &link.session, asks, served);
         let fetch = |ask| ReplayAction::Call(replay::fetch_by_hand(ask));
         let mut action = look_up.as_ref().map(fetch);
         let id = egui::Id::unique((ui.ctx().viewport_id(), "replay_day_end"));
@@ -370,14 +384,22 @@ impl View {
                         action = Some(ReplayAction::Call(session_reports::run_by_hand(run)));
                     }
                     let button = ui.add_enabled(
-                        matches!(next, NextDay::Play(_)),
+                        matches!(next, NextDay::Play { .. }),
                         egui::Button::new("Next day"),
                     );
-                    if let NextDay::Play(ask) = &next
+                    if let NextDay::Play { ask, partial } = &next
                         && let Some(day) = &ask.day
-                        && button.on_hover_text(format!("Play {day}")).clicked()
                     {
-                        action = Some(fetch(ask));
+                        let mut hint = format!("Play {day}");
+                        if *partial {
+                            hint.push_str(". The source has not listed its days: one in between may be missing");
+                        }
+                        if open {
+                            hint.push_str(". What is still open is closed at the last price");
+                        }
+                        if button.on_hover_text(hint).clicked() {
+                            action = Some(fetch(ask));
+                        }
                     }
                     ui.label(line);
                     if let NextDay::Off(why) = &next {

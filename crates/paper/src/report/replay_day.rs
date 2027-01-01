@@ -80,7 +80,7 @@ impl DayResult {
         let history = if self.repeated {
             "repeated"
         } else {
-            "first time"
+            "not traded before"
         };
         let open = (self.open).then_some("position or order still open, not counted");
         for part in [Some(history), holes, open].into_iter().flatten() {
