@@ -11,6 +11,7 @@ run them. Run either way:
 import contextlib
 import io
 import json
+import sys
 import tempfile
 from collections import namedtuple
 from datetime import datetime, timezone
@@ -373,6 +374,85 @@ def test_no_clock_anywhere_is_not_a_crash():
     with tempfile.TemporaryDirectory() as tmp:
         with clock_caches(Path(tmp) / "nothing.json"):
             assert offset_from_any_cached_symbol() is None
+
+
+class ClosedMt5(FakeMt5):
+    """A terminal that knows no symbol and measures nothing."""
+
+    def initialize(self):
+        return False
+
+    def symbol_info(self, symbol):
+        return None
+
+
+def refused(call):
+    """The one failure Quantick is told of when `call` stops the export."""
+    captured = io.StringIO()
+    with contextlib.redirect_stderr(captured):
+        try:
+            call()
+        except SystemExit:
+            pass
+    events = read_events(captured)
+    failures = [event for event in events if event.get("replay") == "failed"]
+    assert len(failures) == 1, events
+    return failures[0]
+
+
+@contextlib.contextmanager
+def metatrader_module(module):
+    """Run with `module` as the MetaTrader5 package; None fails its import."""
+    missing = object()
+    original = sys.modules.get("MetaTrader5", missing)
+    sys.modules["MetaTrader5"] = module
+    try:
+        yield
+    finally:
+        if original is missing:
+            del sys.modules["MetaTrader5"]
+        else:
+            sys.modules["MetaTrader5"] = original
+
+
+def test_each_refusal_says_whether_every_day_would_repeat_it():
+    # A several-day download stops at the first refusal about the machine or
+    # the instrument, and asks the next day after one about the day alone.
+    terminal = ClosedMt5(None)
+    with metatrader_module(None):
+        missing = refused(export_session.load_mt5)
+    with metatrader_module(terminal):
+        closed = refused(export_session.load_mt5)
+    with tempfile.TemporaryDirectory() as tmp:
+        with clock_caches(Path(tmp) / "nothing.json"):
+            clock = refused(
+                lambda: export_session.server_utc_offset_s(terminal, "WINV26", None)
+            )
+        out = Path(tmp)
+        empty, unserved = (
+            refused(
+                lambda ticks=ticks: export_tape(
+                    FakeMt5(ticks), "WINV26", "2026-08-12", B3_UTC_OFFSET_S, 0, out
+                )
+            )
+            for ticks in ([], None)
+        )
+    unknown = refused(lambda: export_session.resolve_symbol(terminal, "WINX99"))
+
+    for failure, every_day in [
+        (missing, True),
+        (closed, True),
+        (clock, True),
+        (unknown, True),
+        (empty, False),
+        (unserved, False),
+    ]:
+        assert failure["every_day"] is every_day, failure
+        assert failure["headline"] and failure["fix"], failure
+        assert "EXPORT_" not in failure["headline"], failure
+
+    assert clock["ask"]["key"] == "utc-offset-s"
+    assert clock["ask"]["choices"][0] == {"value": "-10800", "label": "-03:00"}
 
 
 if __name__ == "__main__":

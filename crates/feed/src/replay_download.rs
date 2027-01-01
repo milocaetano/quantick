@@ -6,6 +6,7 @@
 //! stderr speaks [`ReplayAnswer`].
 
 use quantick_engine::invariant::Invariant;
+use quantick_feed_plugin::DATA_DIR_ENV;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -157,7 +158,7 @@ pub struct ManifestSource {
     manifest: &'static PluginManifest,
     /// Where to look for the command's script.
     roots: Vec<PathBuf>,
-    /// Handed to the command as `QUANTICK_PLUGIN_DATA_DIR`.
+    /// Handed to the command as [`DATA_DIR_ENV`].
     data_dir: Option<PathBuf>,
 }
 
@@ -229,8 +230,8 @@ impl SessionSource for ManifestSource {
                 let mut command = Command::new(program);
                 command.args(&args);
                 match &self.data_dir {
-                    Some(dir) => command.env("QUANTICK_PLUGIN_DATA_DIR", dir),
-                    None => command.env_remove("QUANTICK_PLUGIN_DATA_DIR"),
+                    Some(dir) => command.env(DATA_DIR_ENV, dir),
+                    None => command.env_remove(DATA_DIR_ENV),
                 };
                 command
             })
