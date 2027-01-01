@@ -50,6 +50,8 @@ pub struct Script {
     /// Polls bring no state while set; otherwise each brings one.
     pub silent: bool,
     pub state_reads: u64,
+    /// The symbol whose states list the position; every one when unset.
+    pub position_on: Option<String>,
     /// The terminal is logged out, or gone: its states name no account and
     /// list nothing, over a link that is up.
     pub logged_out: bool,
@@ -219,7 +221,8 @@ impl TradingVenue for FakeBroker {
     fn book(&self) -> &Book {
         let script = self.script.borrow();
         let out = script.logged_out && !script.remembers;
-        if out || script.flat || script.position_unknown {
+        let elsewhere = (script.position_on.as_ref()).is_some_and(|on| *on != self.symbol);
+        if out || script.flat || script.position_unknown || elsewhere {
             return &self.nothing;
         }
         self.sim.book()
