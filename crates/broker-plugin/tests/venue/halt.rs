@@ -926,7 +926,7 @@ fn a_halt_that_only_stands_holds_its_own_accounts_and_a_press_every_one() {
     rig.snapshot(0);
     assert!(!rig.core.halted(), "another account");
     let buy = OrderIntent::market(quantick_engine::Side::Buy, dec(1));
-    let events = rig.press(|core| core.submit(buy.clone()));
+    let events = rig.press(|core| core.submit(buy));
     assert!(matches!(events[..], [VenueEvent::Placed(_)]), "{events:?}");
     assert!(rig.flattens().is_empty(), "it sends nothing by itself");
 
@@ -939,6 +939,6 @@ fn a_halt_that_only_stands_holds_its_own_accounts_and_a_press_every_one() {
     rig.core.hold_halt(&[]);
     rig.connect(LOGIN);
     rig.snapshot(0);
-    let events = rig.press(|core| core.submit(buy.clone()));
+    let events = rig.press(|core| core.submit(buy));
     assert_eq!(events, [VenueEvent::Rejected(RejectReason::KillHalted)]);
 }

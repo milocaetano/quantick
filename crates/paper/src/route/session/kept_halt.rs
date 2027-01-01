@@ -10,6 +10,7 @@ use quantick_trading::{BrokerVenue, TradeMode};
 use serde::{Deserialize, Serialize};
 
 use super::{BrokerSession, RouteHost};
+use crate::error::PaperError;
 
 const VERSION: u32 = 1;
 
@@ -35,29 +36,32 @@ pub(super) struct Kept {
 }
 
 /// The accounts in `file`; `None` without one.
-fn read(file: &Path) -> Result<Option<Vec<HaltedAccount>>, String> {
+fn read(file: &Path) -> Result<Option<Vec<HaltedAccount>>, PaperError> {
     let text = match std::fs::read_to_string(file) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(PaperError::io(error)),
     };
     match toml::from_str::<KeptFile>(&text) {
         Ok(kept) if kept.version == VERSION => Ok(Some(kept.accounts)),
-        Ok(kept) => Err(format!("its version is {}", kept.version)),
-        Err(error) => Err(error.message().to_owned()),
+        Ok(kept) => Err(PaperError::unreadable(format!(
+            "its version is {}",
+            kept.version
+        ))),
+        Err(error) => Err(PaperError::unreadable(error.message())),
     }
 }
 
-fn write(file: &Path, accounts: &[HaltedAccount]) -> Result<(), String> {
+fn write(file: &Path, accounts: &[HaltedAccount]) -> Result<(), PaperError> {
     let kept = KeptFile {
         version: VERSION,
         accounts: accounts.to_vec(),
     };
-    let text = toml::to_string(&kept).map_err(|error| error.to_string())?;
+    let text = toml::to_string(&kept).map_err(PaperError::io)?;
     let folder = file.parent().map_or(Ok(()), std::fs::create_dir_all);
     folder
         .and_then(|()| quantick_workspace::durable_file::replace(file, text))
-        .map_err(|error| error.to_string())
+        .map_err(PaperError::io)
 }
 
 impl BrokerSession {
