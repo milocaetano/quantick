@@ -222,6 +222,7 @@ impl ScaleHistorySection<'_> {
                 .clicked()
             {
                 config.price_grouping = candidate;
+                config.chosen_price_grouping = Some(candidate);
             }
             ui.small(
                 "Changing the capture bucket requires a fresh snapshot and clears retained L2 history.",
