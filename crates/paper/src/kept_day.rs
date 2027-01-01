@@ -763,6 +763,19 @@ impl KeptDay {
         new
     }
 
+    /// Take back every ledger's cutoff; the losses that tripped it stay
+    /// counted, so it trips again at its hour. For a recording's lock alone
+    /// (`trading_lock/replay.rs`): its one day may cross local midnight, where
+    /// a cutoff ends, as it is a rule on the hour, while the day goes on. The
+    /// live lock must never call it: its day ends there.
+    pub(crate) fn lift_cutoffs(&mut self) {
+        for route in self.routes.values_mut() {
+            if let Some(why) = route.ledger.cutoff.take() {
+                route.held.take_if(|held| held.why == why);
+            }
+        }
+    }
+
     /// Pause entries on the ledger `key` names until `until_ms`. The pause
     /// answers the losing run, which starts over; it `refuses` as
     /// [`Self::lock`] does.
