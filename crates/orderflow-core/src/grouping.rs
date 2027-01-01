@@ -4,6 +4,7 @@
 //! This module performs a projection-time sweep into wider visual ranges, so
 //! changing zoom or display grouping never resets honest retained history.
 
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
@@ -245,7 +246,7 @@ pub fn bucket_for_price(price: Decimal, grouping: EffectiveGrouping) -> Decimal 
 /// buckets still contribute to the honest total of the visible range.
 #[must_use]
 pub fn sweep_grouped_runs<'a>(
-    runs: impl IntoIterator<Item = &'a LiquidityRun>,
+    runs: impl IntoIterator<Item = impl Borrow<LiquidityRun>>,
     coverage: impl IntoIterator<Item = &'a CoverageSegment>,
     grouping: EffectiveGrouping,
     window: GroupingWindow,
@@ -286,8 +287,8 @@ fn render_end(grouping: EffectiveGrouping, window: GroupingWindow) -> Option<i64
 }
 
 /// The visual ranges `runs` change.
-fn collect_groups<'a>(
-    runs: impl IntoIterator<Item = &'a LiquidityRun>,
+fn collect_groups(
+    runs: impl IntoIterator<Item = impl Borrow<LiquidityRun>>,
     grouping: EffectiveGrouping,
     window: GroupingWindow,
     render_end: i64,
@@ -302,6 +303,7 @@ fn collect_groups<'a>(
     let mut visual: BTreeMap<Decimal, Option<Decimal>> = BTreeMap::new();
 
     for run in runs {
+        let run: &LiquidityRun = run.borrow();
         if run.start_ms > render_end || run.end_ms.is_some_and(|end_ms| end_ms <= window.start_ms) {
             continue;
         }

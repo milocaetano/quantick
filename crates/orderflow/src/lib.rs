@@ -58,8 +58,8 @@ pub use grouping::{
     bucket_for_price, sweep_grouped_runs,
 };
 pub use history::{
-    Aggression, AggressorSide, BookEviction, CoverageGap, CoverageSegment, GroupingReset,
-    HistoryCounters, HistoryError, HistoryStatus, LiquidityRun, RestingSide, TapeAge,
+    Aggression, AggressorSide, BookEviction, BookHeld, CoverageGap, CoverageSegment, GroupingReset,
+    HeldLimit, HistoryCounters, HistoryError, HistoryStatus, LiquidityRun, RestingSide, TapeAge,
 };
 /// The history the view keeps: the core history read from the view's config.
 pub type LiquidityHistory = history::LiquidityHistory<HeatmapConfig>;
