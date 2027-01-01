@@ -49,8 +49,11 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        let folder =
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()));
+        // One kind of separator, as the script says its paths.
+        let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("{name}-{}", std::process::id()))
+            .components()
+            .collect();
         let source = Path::new(env!("CARGO_MANIFEST_DIR"));
         for part in ["bridge", "tools"] {
             std::fs::create_dir_all(folder.join(part)).expect("folder");
