@@ -10,20 +10,6 @@ use serde_json::json;
 use super::*;
 use crate::dock::DockTab;
 
-fn form() -> SettingsForm {
-    let settings: Vec<_> = [("user", "text"), ("key", "secret"), ("host", "text")]
-        .map(|(key, kind)| {
-            json!({ "key": key, "label": key, "kind": kind, "required": key != "host",
-                "advanced": false, "secret_destination": key == "host",
-                "secret_set": (kind == "secret").then_some(true),
-                "source": if kind == "secret" { "saved" } else { "unset" } })
-        })
-        .into();
-    let read = json!({ "plugin": "form-keys", "by_hand_only": true, "sends_orders": false,
-        "settings": settings });
-    SettingsForm::new("Keys".to_owned(), serde_json::from_value(read).unwrap())
-}
-
 struct Open {
     h: AppHarness,
     form: Rc<RefCell<SettingsForm>>,
@@ -33,7 +19,7 @@ impl Open {
     fn new() -> Self {
         let (mut app, _commands) = app_with_history(40);
         app.surfaces.dock.open_tab(DockTab::Plugins);
-        let form = app.runtime.plugin_panel.hold_form(form());
+        let form = app.runtime.plugin_panel.hold_keys_form();
         let h = app_harness(app, TEST_WINDOW);
         let mut open = Self { h, form };
         open.until("password");
@@ -157,6 +143,5 @@ fn an_agent_neither_opens_nor_closes_over_unsaved_edits() {
         assert!(said.contains("unsaved edits"), "{call}: {said}");
     }
     open.h.run_steps(3);
-    let form = &open.h.state().runtime.plugin_panel;
-    assert!(form.form_edited(), "the form stands");
+    assert!(open.h.state().runtime.plugin_panel.form_edited());
 }

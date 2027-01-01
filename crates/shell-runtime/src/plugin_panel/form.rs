@@ -77,8 +77,23 @@ impl super::PluginPanel {
 
 #[cfg(any(feature = "harness", test))]
 impl super::PluginPanel {
-    /// `form` as if it had been read and opened, for a test with no plugin installed.
-    pub fn hold_form(&mut self, form: SettingsForm) -> Rc<RefCell<SettingsForm>> {
+    /// A form of a required user, a required saved secret and a destination, as
+    /// if read and opened: for a window test with no plugin installed.
+    ///
+    /// # Panics
+    /// Never: the read it builds has the shape a form is made from.
+    pub fn hold_keys_form(&mut self) -> Rc<RefCell<SettingsForm>> {
+        let settings: Vec<_> = [("user", "text"), ("key", "secret"), ("host", "text")]
+            .map(|(key, kind)| {
+                json!({ "key": key, "label": key, "kind": kind, "required": key != "host",
+                    "advanced": false, "secret_destination": key == "host",
+                    "secret_set": (kind == "secret").then_some(true),
+                    "source": if kind == "secret" { "saved" } else { "unset" } })
+            })
+            .into();
+        let read = json!({ "plugin": "form-keys", "by_hand_only": true, "sends_orders": false,
+            "settings": settings });
+        let form = SettingsForm::new("Keys".to_owned(), decoded(read).expect("a read"));
         self.slot.open = Some(form.plugin.clone());
         let form = Rc::new(RefCell::new(form));
         self.form = Some(Rc::clone(&form));
