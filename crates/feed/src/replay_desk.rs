@@ -267,8 +267,8 @@ impl GetDataPanel {
             self.days.forget_batch();
             self.day_before_stage = None;
         }
-        self.days.held.refresh(library, symbol.trim());
-        let saved = library.map(|library| held_days(library, symbol));
+        self.days.held.refresh(library, provider, symbol.trim());
+        let saved = library.map(|library| held_days(library, provider, symbol));
         if let Some((year, month, _)) = saved.and_then(|days| parse_day(days.last()?)) {
             self.month = CivilDate::from_ymd(year, i64::from(month), 1);
         }
@@ -702,13 +702,14 @@ impl GetDataPanel {
         );
     }
 
-    /// A request for the typed symbol, in the broker clock the trader stated.
+    /// A request for the typed symbol, in the broker clock the trader stated,
+    /// writing under the provider's own folder of `out_dir`.
     pub fn request(&self, day: Option<String>, context: u32, out_dir: PathBuf) -> DownloadRequest {
         DownloadRequest {
             symbol: self.symbol.trim().to_string(),
             day,
             context_sessions: context,
-            out_dir,
+            out_dir: out_dir.join(&self.provider),
             answers: (self.ask.iter().zip(&self.answer))
                 .map(|(ask, value)| (ask.key.clone(), value.clone()))
                 .collect(),
@@ -798,7 +799,8 @@ impl GetDataPanel {
         // Before the drain: a download finishing this frame has to read the
         // setting as it stands, not as it stood when the tick was last drawn.
         self.day_before = day_before;
-        self.days.held.refresh(library, self.symbol.trim());
+        let (provider, symbol) = (&self.provider, self.symbol.trim());
+        self.days.held.refresh(library, provider, symbol);
         if self.play.as_deref() != self.days.selection.only() {
             self.play = None;
         }

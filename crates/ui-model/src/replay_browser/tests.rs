@@ -17,6 +17,7 @@ fn library(days: &[&str]) -> Library {
                 side_source: None,
                 has_quotes: false,
                 notes: Vec::new(),
+                provider: None,
                 has_context: false,
             })
             .collect(),
