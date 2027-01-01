@@ -876,7 +876,10 @@ impl PluginCore {
                 && row.triggered != Some(true)
         };
         let stops = rows.iter().filter(foreign).filter(stop);
-        let left = |row: &OrderReport| (engine_side(row.side), row.quantity - row.filled);
+        let left = |row: &OrderReport| {
+            let left = row.quantity.saturating_sub(row.filled);
+            (engine_side(row.side), left)
+        };
         self.foreign_stops = stops.map(left).collect();
         self.doubt_absent(request, rows, events);
         self.refresh_views();

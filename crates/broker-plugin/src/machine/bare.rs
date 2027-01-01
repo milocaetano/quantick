@@ -25,7 +25,9 @@ impl PluginCore {
             .foreign_stops
             .iter()
             .filter(|(side, _)| *side == closes);
-        let covered: Decimal = ours.chain(theirs.map(|(_, left)| *left)).sum();
+        let covered = ours
+            .chain(theirs.map(|(_, left)| *left))
+            .fold(Decimal::ZERO, Decimal::saturating_add);
         if covered >= open.quantity {
             return None;
         }
