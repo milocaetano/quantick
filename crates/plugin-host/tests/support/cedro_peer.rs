@@ -87,6 +87,8 @@ pub async fn serve_winfut(port: u16, secret: String) {
             tick_size: Some(Decimal::new(5, 0)),
             data_mode: PluginDataMode::Realtime,
             day_open: None,
+            valid_from_ms: None,
+            valid_until_ms: None,
         },
     )
     .await;

@@ -19,7 +19,7 @@ tick bridge (a switch) and the Python interpreter (not a batch file).
 ## What it serves
 
 Live trades, the side of each print, the order book, the deal counter, candles,
-*load older*, gaps and reconnects. It runs the built-in feed's own listener and
+*load older*, gaps, reconnects and the day's change from the settlement. It runs the built-in feed's own listener and
 decoder (`crates/feed-mt5`), linked.
 
 Symbol search and candles are read from the terminal on demand, also with the
@@ -45,7 +45,11 @@ interpreter setting does not reach a download) and needs no bridge.
   or alarm reacts to them); what the bridge's history no longer reaches is
   marked as a gap.
 - The session's opening slices are not drawn on their own: *load older* shows them.
-- No settlement reference (day change), no latency split.
+- No latency split.
+- The day's change is not withdrawn: after a new bridge session that reads no
+  settlement, the last session's reference stays over its own span.
+- A tab that opens after the next session's settlement was read is told only
+  that one, so it shows no change for the session just closed.
 - Prices show the decimals of the book's tick size, none stated without a book.
 
 ## The bridges

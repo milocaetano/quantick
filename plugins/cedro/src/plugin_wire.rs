@@ -1026,6 +1026,8 @@ async fn handle_cedro_message(
                     tick_size: reference.tick_size,
                     data_mode: PluginDataMode::Unknown,
                     day_open: None,
+                    valid_from_ms: None,
+                    valid_until_ms: None,
                 },
             )
             .await?;
@@ -1118,6 +1120,8 @@ async fn flush_books(
                     tick_size: Some(tick),
                     data_mode: PluginDataMode::Unknown,
                     day_open: None,
+                    valid_from_ms: None,
+                    valid_until_ms: None,
                 },
             )
             .await?;
