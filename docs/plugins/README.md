@@ -19,7 +19,7 @@ A new broker, data source or feature is a plugin: one folder that says what it o
 
 In Rust, start from [`plugins/kit`](../../plugins/kit). You write the manifest, the venue's wire format, its connections, and three methods of `Plugin`; the kit runs the session.
 
-## Where it lives
+## Shipped with quantick
 
 quantick finds a folder at `plugins/<id>/` in its data folder (`QUANTICK_DATA_DIR` moves it).
 
