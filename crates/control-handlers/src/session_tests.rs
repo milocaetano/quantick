@@ -31,6 +31,7 @@ impl SessionTab for Tab {
             speed: 2.0,
             rewinds: 1,
             day_prints: (1, 3),
+            result: Some("Day: no trades".to_owned()),
         })
     }
 }
@@ -72,6 +73,7 @@ fn the_replay_scope_reads_a_linked_recording_and_names_its_trace() {
     assert!(row.replaying);
     let session = row.session.as_ref().expect("the recording reads");
     assert_eq!(session.file_name, "WINJ26_20260316.csv");
+    assert_eq!(session.result.as_deref(), Some("Day: no trades"));
     assert_eq!(session.date.as_deref(), Some("2026-03-16"));
     assert_eq!(session.side_source.as_deref(), Some("tick_rule"));
     assert_eq!(

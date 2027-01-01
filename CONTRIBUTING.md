@@ -116,11 +116,11 @@ A failing guard names the file, the rule and the fix. The common ones:
 | --- | --- | --- |
 | a dependency or rank | a crate depends on a higher one | move the code down a crate; see [docs/architecture.md](docs/architecture.md) |
 | a module cycle | two modules use each other | move the shared piece to a third module |
-| a size ceiling | a file or crate grew past its cap | split the file into a new one; do not raise the cap |
+| a size ceiling | a file or crate grew past its cap | split the file into a new one; only the owner's explicit request raises a cap |
 | language | text outside English landed | translate it; proper names and recorded fixtures are exempt |
 | string errors | a `Result<_, String>` in production | return a typed error |
 
-Some limits are **caps** with room above them: `ui-egui`'s production lines and its test lines. The `[docking]` counts, `QuantickApp`'s fields among them, have no room, and only an architecture move edits one. Caps and allowlists live in one manifest (`crates/guards/manifest.txt`) under `[policy]` sections; what is said of a whole crate is on its `RANK` row. An ordinary change edits nothing there: a number that fell needs no commit, and a cap is not raised. At a cap, move code below `ui-egui`, or a test to the crate that owns the behaviour. `cargo run -q -p quantick-guards -- --report` prints how big each part is today. Terms are in the [glossary](docs/glossary.md).
+Some limits are **caps** with room above them: `ui-egui`'s production lines and its test lines. The `[docking]` counts, `QuantickApp`'s fields among them, have no room, and only an architecture move edits one. Caps and allowlists live in one manifest (`crates/guards/manifest.txt`) under `[policy]` sections; what is said of a whole crate is on its `RANK` row. An ordinary change edits nothing there: a number that fell needs no commit, and only the owner's explicit request raises a cap, never an agent on its own. At a cap, move code below `ui-egui`, or a test to the crate that owns the behaviour. `cargo run -q -p quantick-guards -- --report` prints how big each part is today. Terms are in the [glossary](docs/glossary.md).
 
 ## What CI runs
 

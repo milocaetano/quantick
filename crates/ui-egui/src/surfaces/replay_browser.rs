@@ -6,15 +6,18 @@ use crate::replay_view::{
 use crate::theme;
 use eframe::egui;
 use egui_phosphor::regular as icons;
+use quantick_control_handlers::{replay, session_reports};
+use quantick_feed::plugin::replay_provider;
 use quantick_feed::replay_desk::GetDataAction;
 use quantick_feed::{ReplayOptions, ReplayRequest};
 use quantick_replay::{clock::ReplayControl, clock::SPEEDS};
 use quantick_session::feed_state::ReplayView;
 pub(crate) use quantick_shell_runtime::replay_desk::ReplayIo;
+use quantick_shell_runtime::replay_desk::{self, NextDay};
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::{
     UpdateSession,
-    replay_browser::{Effects, Intent, Model},
+    replay_browser::{Effects, Intent, Model, State},
 };
 use std::sync::Arc;
 #[path = "replay_browser/page.rs"]
@@ -108,7 +111,14 @@ impl super::View<Model> for View {
         self.pump(session, target.context());
         if let Some(link) = link {
             let ui = target.ui.as_deref_mut();
-            self.transport = ui.and_then(|ui| self.draw_transport(ui, &link));
+            self.transport = ui.and_then(|ui| {
+                // The transport first: the day's strip sits above it.
+                let transport = self.draw_transport(ui, &link);
+                // A transport action wins the frame, so no look-up is sent then.
+                let free = transport.is_none();
+                let day = self.draw_day_end(ui, session.state(), &link, free);
+                transport.or(day)
+            });
         }
     }
 }
@@ -261,12 +271,7 @@ impl View {
 
         egui::Panel::bottom(egui::Id::unique((ctx.viewport_id(), "replay_transport")))
             .exact_size(TRANSPORT_HEIGHT)
-            .frame(crate::panel_chrome::line_inside(
-                egui::Frame::NONE
-                    .fill(palette.chrome())
-                    .inner_margin(egui::Margin::symmetric(10, 3)),
-                |m| m.top = -1,
-            ))
+            .frame(strip_frame(palette.chrome()))
             .show(ui, |ui| {
                 ui.visuals_mut().override_text_color = Some(palette.text_primary());
                 ui.horizontal_centered(|ui| {
@@ -343,6 +348,62 @@ impl View {
         action
     }
 
+    /// Above the transport once the last print is out: how the day went, this
+    /// run in the Trades report, and the next day.
+    fn draw_day_end(
+        &mut self,
+        ui: &mut egui::Ui,
+        state: &State,
+        link: &ReplayView,
+        free: bool,
+    ) -> Option<ReplayAction> {
+        // One window asks, or two finished replays would ask in turns.
+        let focused = !self.background;
+        let (Some(line), Some(result)) = (link.result_line(), link.result.as_ref()) else {
+            if focused {
+                self.io.forget_day_end();
+            }
+            return None;
+        };
+        let (run, open) = (result.run.as_ref(), result.open);
+        let served = |provider: &str| replay_provider(provider).0;
+        let asks = focused && free;
+        let (look_up, next) =
+            replay_desk::day_end(state, &mut self.io, &link.session, asks, served);
+        let fetch = |ask| ReplayAction::Call(replay::fetch_by_hand(ask));
+        let mut action = look_up.as_ref().map(fetch);
+        let id = egui::Id::unique((ui.ctx().viewport_id(), "replay_day_end"));
+        egui::Panel::bottom(id)
+            .frame(strip_frame(theme::get(ui.ctx()).chrome()))
+            .show(ui, |ui| {
+                // Wrapped: a narrow window adds a row and hides nothing.
+                ui.horizontal_wrapped(|ui| {
+                    let trades = ui.add_enabled(run.is_some(), egui::Button::new("Trades"));
+                    let trades = trades.on_hover_text("This run in the Trades report");
+                    if let Some(run) = run.filter(|_| trades.clicked()) {
+                        action = Some(ReplayAction::Call(session_reports::run_by_hand(run)));
+                    }
+                    let button = ui.add_enabled(
+                        matches!(next, NextDay::Play { .. }),
+                        egui::Button::new("Next day"),
+                    );
+                    if let NextDay::Play { ask, partial } = &next
+                        && let Some(day) = &ask.day
+                    {
+                        let hint = replay_desk::next_day_hint(day, *partial, open);
+                        if button.on_hover_text(hint).clicked() {
+                            action = Some(fetch(ask));
+                        }
+                    }
+                    ui.label(line);
+                    if let NextDay::Off(why) = &next {
+                        ui.weak(format!("Next day off: {why}"));
+                    }
+                });
+            });
+        action
+    }
+
     fn draw_seek(
         &mut self,
         ui: &mut egui::Ui,
@@ -382,6 +443,14 @@ impl View {
         }
         action
     }
+}
+
+/// The frame of a strip above the status bar.
+fn strip_frame(fill: egui::Color32) -> egui::Frame {
+    let frame = egui::Frame::NONE
+        .fill(fill)
+        .inner_margin(egui::Margin::symmetric(10, 3));
+    crate::panel_chrome::line_inside(frame, |m| m.top = -1)
 }
 
 /// The page in a window of its own, for tests that draw it without the dock.

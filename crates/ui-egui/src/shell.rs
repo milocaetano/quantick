@@ -150,6 +150,7 @@ pub(crate) fn play_detached(tab: &mut Tab, recording: quantick_feed::ReplayLink)
     tab.link.replay = Some(quantick_session::feed_state::ReplayView {
         session: recording.session,
         status: recording.status.reading(),
+        result: None,
     });
 }
 

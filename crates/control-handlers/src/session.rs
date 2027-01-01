@@ -46,6 +46,8 @@ pub struct ReplayReading<'a> {
     /// `(played, total)` prints over the session's own day, from the same
     /// function the transport bar draws them with.
     pub day_prints: (usize, usize),
+    /// [`quantick_session::feed_state::ReplayView::result_line`].
+    pub result: Option<String>,
 }
 
 /// One open tab as the session scopes read it.
@@ -224,6 +226,7 @@ fn replay_session_snapshot(link: &ReplayReading<'_>) -> ReplaySessionSnapshot {
     let joined = session.day_before_prints();
     let (day_played, day_total) = link.day_prints;
     ReplaySessionSnapshot {
+        result: link.result.clone(),
         symbol: session.symbol.clone(),
         date: session
             .date
