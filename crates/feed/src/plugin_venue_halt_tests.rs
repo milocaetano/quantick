@@ -5,7 +5,8 @@
 use quantick_paper::PaperAccount;
 use quantick_paper::account::{AccountEnv, TicketForm};
 use quantick_paper::route::{
-    AccountsPort, Actor, BrokerSession, Route, RouteHost, RoutePress, RouteRequest, SourceFacts,
+    AccountsPort, Actor, BrokerSession, KillNotice, Route, RouteHost, RoutePress, RouteRequest,
+    RowState, SourceFacts,
 };
 
 use super::*;
@@ -168,6 +169,11 @@ impl Run {
     fn tripped(&self) -> bool {
         self.session.read(&self.host).kill.tripped
     }
+
+    fn notice(&self) -> KillNotice {
+        let view = &self.host.account;
+        self.session.kill_notice(view, &[view]).expect("on")
+    }
 }
 
 #[test]
@@ -239,6 +245,16 @@ fn a_restored_halt_lets_an_exit_go() {
     next.until("the position", |run| {
         run.venue().is_some_and(|venue| venue.position().is_some())
     });
+    next.frames(5);
+    assert!(next.tripped());
+    assert!(Run::refused(&next.buy()), "the halt stands");
+    let notice = next.notice();
+    assert!(
+        notice.sentence.contains("nothing is closing it"),
+        "{}",
+        notice.sentence
+    );
+    assert_eq!(notice.row.expect("on").state, RowState::Enabled);
     let sent = home.sent();
     next.host.account.flatten_by_hand();
     let deadline = Instant::now() + PATIENCE;
@@ -260,5 +276,15 @@ fn a_kept_halt_holds_the_accounts_it_names_and_no_other() {
         assert!(run.tripped(), "{held}");
         assert_eq!(Run::refused(&run.buy()), held, "{accounts}");
         assert!(home.dir.join(FILE).exists(), "only a clear removes it");
+        if held {
+            continue;
+        }
+        // Another account's: cleared from here, with no file edited.
+        let row = run.notice().row.expect("on");
+        assert_eq!(row.state, RowState::Enabled, "{row:?}");
+        assert!(row.subs.iter().any(|sub| sub.contains("account 7")), "{row:?}");
+        run.kill(false);
+        run.frames(5);
+        assert!(!home.dir.join(FILE).exists() && !run.tripped());
     }
 }

@@ -272,6 +272,6 @@ fn a_halt_the_window_cannot_clear_says_what_the_trader_can_do() {
     desk.script.borrow_mut().kill.held_here = false;
     let unknown = "Not yet: what is open at the broker is not known. Check the terminal.";
     let again =
-        "Press the kill switch again on this account, which locks the day too, then clear it.";
+        "Press the kill switch again on this account, which closes its open positions and locks the day, then clear it.";
     assert_eq!(desk.row().subs, [unknown, again]);
 }

@@ -211,10 +211,12 @@ its `hello`, and again when the link changes.
 
 ### The Kill Switch After a Restart
 
-The app writes a press to its own data folder before the flatten leaves, with the
-accounts it is for. At the next start the switch stands until the trader clears it:
-no entry goes to those accounts, every account while the press named none, and the
-app sends no flatten by itself. A plugin has nothing to keep for this.
+The app sends the flatten first and then writes the press to its own data folder,
+with the accounts it is for. At the next start the switch stands until the trader
+clears it: no entry goes to those accounts, every account while the press named
+none, and the app sends no flatten by itself. Nothing is then being closed: what is
+open is the trader's to close. A halt of an earlier run may be cleared from another
+account. A plugin has nothing to keep for this.
 
 ### Conformance
 

@@ -179,9 +179,8 @@ impl BrokerSession {
         }
         self.ensure_venue(host);
         let answer = if on {
-            // On the disk before a flatten leaves.
-            self.keep_press(host);
             self.desk.kill(host);
+            self.keep_press(host);
             self.pressed = self.desk.venue(host).is_none();
             (self.killed, self.clearing) = (true, None);
             self.day_pending = true;
@@ -199,7 +198,7 @@ impl BrokerSession {
         if self.desk.venue(host).is_some() {
             // A bridge removes its own file.
             if self.kept.is_some() {
-                self.drop_halt_file()?;
+                self.clear_file(host)?;
             }
             if self.desk.clear_broker(host) {
                 return Err(Refusal::LinkDown);
@@ -211,12 +210,20 @@ impl BrokerSession {
         if host.source().broker_enabled {
             return (!self.killed).then_some(()).ok_or(Refusal::LinkDown);
         }
-        self.drop_halt_file()?;
+        self.clear_file(host)?;
         self.release(host);
         Ok(())
     }
 
     /// Release the simulators once the broker asked to clear is clear.
+    fn clear_file(&mut self, host: &mut dyn RouteHost) -> Result<(), Refusal> {
+        if self.drop_halt_file()? {
+            let said = "The kill switch file still holds what another run of quantick pressed.";
+            host.toast(said.to_owned());
+        }
+        Ok(())
+    }
+
     fn release_once_clear(&mut self, host: &mut dyn RouteHost) {
         if self.clearing.is_some() && self.desk.venue(host).is_some_and(|venue| !venue.halted()) {
             self.release(host);
@@ -469,7 +476,8 @@ impl BrokerSession {
         let attached = || charts.iter().find_map(|chart| chart.broker());
         let venue = self.desk.loose_venue().or_else(attached);
         // The sheet stands exactly while broker routes are offered.
-        let on = KillNotice::read(self.killed, self.sheet.is_some(), venue, view, charts);
+        let (offered, restored) = (self.sheet.is_some(), self.restored());
+        let on = KillNotice::read(self.killed, offered, venue, view, charts, restored);
         let today = view.host_lock().is_some_and(|lock| lock.tripped_today());
         let Some(mut on) = on else {
             // A recording's simulator is free again: its day is another one.
@@ -493,6 +501,11 @@ impl BrokerSession {
         let file = self.halt_file.as_deref().filter(|_| stuck);
         if let Some((row, file)) = on.row.as_mut().zip(file) {
             row.subs.push(clear_hold::way_out(file));
+        }
+        let up = venue.is_some_and(|venue| venue.link_state() == LinkState::Up);
+        let file = self.halt_file.as_deref().filter(|_| restored && !up);
+        if let Some((row, file)) = on.row.as_mut().zip(file) {
+            row.subs.push(clear_hold::never_started(file));
         }
         Some(on)
     }

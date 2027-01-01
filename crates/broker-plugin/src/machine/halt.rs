@@ -465,7 +465,11 @@ impl PluginCore {
             open_elsewhere,
             accounts: self.halt.accounts.clone(),
             held_here,
-            late: held_here && !in_time && (open_elsewhere || !self.is_flat()),
+            // A halt that only stands closes nothing, so nothing of it is late.
+            late: held_here
+                && self.halt.pressed_now
+                && !in_time
+                && (open_elsewhere || !self.is_flat()),
             note: self.halt.on.then(|| HALT_MAPPED_ONLY.to_owned()),
             ..KillBridge::default()
         }

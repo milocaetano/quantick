@@ -342,7 +342,8 @@ fn a_halt_that_only_stands_reads_every_contract_and_closes_none() {
     rig.after(1_000);
     there(&mut rig, &[], position_on(OTHER, 1), true);
     assert!(rig.flattens().is_empty());
-    assert!(rig.core.kill_bridge().late);
+    let kill = rig.core.kill_bridge();
+    assert!(kill.open_elsewhere && !kill.late, "nothing closes it, so nothing is late");
 }
 
 #[test]

@@ -678,3 +678,40 @@ fn an_agent_s_permission_follows_the_chosen_broker() {
     let taken = desk.runtime.route(&config).request(flatten);
     assert_eq!(taken, Ok(()), "the plugin's word");
 }
+
+thread_local! {
+    static KEPT_HOME: std::cell::RefCell<std::path::PathBuf> = std::cell::RefCell::default();
+}
+
+fn kept_home(name: &str) -> std::path::PathBuf {
+    KEPT_HOME.with_borrow(|home| home.join(name))
+}
+
+#[test]
+fn a_kill_switch_file_left_there_brings_the_plugin_s_session_up_halted() {
+    use quantick_sources::config::{PluginVenueSettings, VenueGrant};
+
+    let dir = crate::scratch::ScratchDir::new("kept-halt-wiring");
+    KEPT_HOME.set(dir.path().to_path_buf());
+    let mut config = test_config();
+    let plugin = PluginVenueSettings {
+        enabled: true,
+        ..PluginVenueSettings::default()
+    };
+    config.broker.plugins.insert("example-broker".to_owned(), plugin);
+    let chosen = Some(VenueGrant::Plugin("example-broker".to_owned()));
+    let account = quantick_paper::PaperAccount::with_trades_dir(dir.path().join("trades"));
+    let notice = || {
+        let session = super::broker_session(&config, chosen.as_ref(), kept_home);
+        session.kill_notice(&account, &[&account])
+    };
+    assert_eq!(notice(), None, "no file, no halt");
+
+    std::fs::write(
+        dir.path().join("plugin-kill-switch.halt"),
+        "version = 1\naccounts = []\n",
+    )
+    .expect("written");
+    let on = notice().expect("halted");
+    assert!(on.sentence.contains("earlier run"), "{}", on.sentence);
+}
