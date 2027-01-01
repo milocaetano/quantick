@@ -215,7 +215,7 @@ impl BrokerSession {
         Ok(())
     }
 
-    /// Release the simulators once the broker asked to clear is clear.
+    /// Take the halt off the disk, and say what another run keeps there.
     fn clear_file(&mut self, host: &mut dyn RouteHost) -> Result<(), Refusal> {
         if self.drop_halt_file()? {
             let said = "The kill switch file still holds what another run of quantick pressed.";
@@ -224,6 +224,7 @@ impl BrokerSession {
         Ok(())
     }
 
+    /// Release the simulators once the broker asked to clear is clear.
     fn release_once_clear(&mut self, host: &mut dyn RouteHost) {
         if self.clearing.is_some() && self.desk.venue(host).is_some_and(|venue| !venue.halted()) {
             self.release(host);
