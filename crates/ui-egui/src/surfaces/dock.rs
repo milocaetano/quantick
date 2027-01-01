@@ -27,6 +27,12 @@ pub const TAB_STRIP_WIDTH: f32 = 36.0;
 /// Radius of the open-position badge on the Trading strip icon, in pixels.
 const BADGE_RADIUS_PX: f32 = 3.5;
 
+/// Behind the ticket's title while orders go to the simulator.
+const SIMULATED_HELP: &str = "Simulated fills from the tape - no broker. A market order fills at \
+     the next print; a limit at its own price when the tape trades at or through it; a stop at \
+     the print that triggers it. Nothing here touches a real account. Money comes from the point \
+     value you declared, else from instruments.toml.";
+
 /// Draw the strip and, when a tab is open, its body panel.
 fn draw(
     dock: &mut UpdateSession<'_, Model>,
@@ -95,6 +101,8 @@ fn draw(
     if let Some(tab) = dock.state().tab() {
         let mut open_ticket = false;
         let mut collapse = false;
+        let mut toggled = None;
+        let open = dock.state().ticket();
         let id = egui::Id::unique((ctx.viewport_id(), "dock_body", tab.index()));
         let panel = egui::Panel::right(id)
             .resizable(true)
@@ -114,7 +122,10 @@ fn draw(
                 let mut export = false;
                 let route = env.facts.route.filter(|_| tab == DockTab::Trading);
                 let named = env.facts.plugins.and_then(|p| p.title(tab));
-                draw_tab_header(ui, (tab, route, named), &mut collapse, |ui| {
+                let simulated =
+                    tab == DockTab::Trading && !env.paper.account().route_kind().is_broker();
+                let help = simulated.then_some(SIMULATED_HELP);
+                draw_tab_header(ui, (tab, route, named, help), &mut collapse, |ui| {
                     if tab == DockTab::Trades
                         && ui
                             .small_button(icons::DOWNLOAD_SIMPLE)
@@ -140,13 +151,14 @@ fn draw(
                                 if let Some(sheet) = env.facts.route {
                                     response.route = account_route::draw_route_block(ui, sheet);
                                 }
-                                env.paper.draw_trading_tab(ui, env.facts.kill)
+                                env.paper.draw_trading_tab(ui, env.facts.kill, open)
                             });
                         match scrolled.inner {
                             Some(TradingTabAction::PickTradesDir) => {
                                 response.pick_trades_dir = true;
                             }
                             Some(TradingTabAction::Route(press)) => response.route = Some(press),
+                            Some(TradingTabAction::Section(section)) => toggled = Some(section),
                             None => {}
                         }
                     }
@@ -171,6 +183,10 @@ fn draw(
             tab,
             width: panel.response.rect.width(),
         });
+        if let Some(section) = toggled {
+            dock.update(Intent::ToggleTicket(section));
+            ctx.request_repaint();
+        }
         if collapse {
             dock.update(Intent::Collapse);
         }
@@ -186,7 +202,12 @@ fn draw(
 /// The Trades tab writes it on the settings panels' title plate.
 fn draw_tab_header(
     ui: &mut egui::Ui,
-    (tab, route, plugin): (DockTab, Option<&quantick_paper::route::Sheet>, Option<&str>),
+    (tab, route, plugin, help): (
+        DockTab,
+        Option<&quantick_paper::route::Sheet>,
+        Option<&str>,
+        Option<&str>,
+    ),
     collapse: &mut bool,
     actions: impl FnOnce(&mut egui::Ui),
 ) {
@@ -195,7 +216,16 @@ fn draw_tab_header(
         let ink = (ui.visuals().override_text_color).unwrap_or(palette.text_primary());
         let title = plugin.unwrap_or_else(|| quantick_paper::route::dock_title(tab, route));
         let ink = route.map_or(ink, |sheet| account_route::tone_color(sheet.tone, ink));
-        ui.label(egui::RichText::new(title).strong().color(ink));
+        let words = egui::RichText::new(title).color(ink);
+        let words = if tab == DockTab::Trading {
+            crate::paper_trading::bold(ui, words)
+        } else {
+            words.strong()
+        };
+        let title = ui.label(words);
+        if let Some(help) = help {
+            title.on_hover_text(help);
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // `×` is Latin-1, so it renders in egui's default proportional
             // font without borrowing an icon that means "delete".
@@ -213,7 +243,10 @@ fn draw_tab_header(
         crate::panel_chrome::title_plate(ui, |ui| ui.horizontal(row));
     } else {
         ui.horizontal(row);
-        ui.separator();
+        // The ticket's first card is its own divider.
+        if tab != DockTab::Trading {
+            ui.separator();
+        }
     }
 }
 
