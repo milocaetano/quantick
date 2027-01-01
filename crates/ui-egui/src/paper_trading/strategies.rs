@@ -91,7 +91,7 @@ fn manual_offsets(ui: &mut egui::Ui, ticket: &mut Ticket) {
             ui.add(
                 egui::TextEdit::singleline(text)
                     .desired_width(width)
-                    .vertical_align(egui::Align::Center)
+                    .align(egui::Align2::LEFT_CENTER)
                     .min_size(egui::vec2(0.0, shape::FIELD_HEIGHT)),
             );
             let unit = egui::RichText::new("pts").color(palette.text_faint());

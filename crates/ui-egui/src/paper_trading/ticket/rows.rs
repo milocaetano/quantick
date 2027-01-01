@@ -22,12 +22,12 @@ impl PaperTrading {
         for section in TicketSection::ALL {
             let shown = open.is_open(section);
             let (title, value, warn) = match section {
-                TicketSection::Risk => ("Risk per trade", self.risk_value(), false),
+                TicketSection::Risk => (section.title(), self.risk_value(), false),
                 TicketSection::ChartClicks => {
                     let (value, warn) = self.chart_clicks_value();
-                    ("Chart click trading", value, warn)
+                    (section.title(), value, warn)
                 }
-                TicketSection::DisplayFiles => ("Display and files", self.display_value(), false),
+                TicketSection::DisplayFiles => (section.title(), self.display_value(), false),
             };
             if shape::section_row(ui, title, (&value, warn), shown) {
                 action = Some(TradingTabAction::Section(section));

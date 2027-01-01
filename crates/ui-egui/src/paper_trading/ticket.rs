@@ -7,7 +7,6 @@
 //! which is where the money path lives.
 
 use eframe::egui;
-use egui_phosphor::regular as icons;
 use quantick_engine::Side;
 use quantick_paper::EntryKind;
 use quantick_paper::account::ExitChoice;
@@ -244,8 +243,7 @@ impl PaperTrading {
                         egui::TextEdit::singleline(&mut self.paper.desk.ticket.qty_text)
                             .font(egui::TextStyle::Monospace)
                             .frame(egui::Frame::NONE)
-                            .horizontal_align(egui::Align::Center)
-                            .vertical_align(egui::Align::Center)
+                            .align(egui::Align2::CENTER_CENTER)
                             .min_size(egui::vec2(0.0, shape::FIELD_HEIGHT - 2.0))
                             .desired_width((ui.available_width() - 40.0).max(40.0)),
                     );

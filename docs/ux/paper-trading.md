@@ -89,7 +89,8 @@ Fields share one label column. Top to bottom:
 8. **Three rows**, shut until pressed, each showing its value: `Risk per trade`,
    `Chart click trading`, and `Display and files` (P&L unit, the history folder
    and its picker). Without a hand: `dock.tab.open` with `panel: trading` and
-   `section: risk | chart_clicks | display_files | none`.
+   `section: risk | chart_clicks | display_files | none`. The scene lists each
+   row as `dock.section.<id>`, selected while it is open.
 9. **Working orders** — only when something rests or is queued: an accent dash,
    `#id`, side, `LMT 2 @ 95` and `×`. Hovering a row lifts its chart line.
 

@@ -118,6 +118,16 @@ impl TicketSection {
     /// Every section, in panel order.
     pub const ALL: [Self; 3] = [Self::Risk, Self::ChartClicks, Self::DisplayFiles];
 
+    /// The words on the row.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Risk => "Risk per trade",
+            Self::ChartClicks => "Chart click trading",
+            Self::DisplayFiles => "Display and files",
+        }
+    }
+
     /// The stable wire name, as [`DockTab::id`].
     #[must_use]
     pub const fn id(self) -> &'static str {
