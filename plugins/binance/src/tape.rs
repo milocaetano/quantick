@@ -69,6 +69,8 @@ struct Tape {
     ever_connected: bool,
     /// No live print has followed the opening history yet.
     opening: bool,
+    /// What `batch` holds traded before the live stream was heard.
+    recovering: bool,
 }
 
 fn capabilities(retention_reached: bool) -> PluginCapabilitiesWire {
@@ -139,6 +141,7 @@ pub async fn run(
         retention_reached: false,
         ever_connected: false,
         opening: true,
+        recovering: false,
     };
     if tape.open(asked.max(OPENING_PRINTS)).await.is_none() {
         return;
@@ -292,6 +295,10 @@ impl Tape {
         let symbol = self.symbol.clone();
         let message = match batch.as_slice() {
             [] => return Some(()),
+            held if self.recovering => PluginToHostMsg::RecoveredTrades {
+                symbol,
+                trades: wires(held),
+            },
             [one] => PluginToHostMsg::Trade {
                 symbol,
                 trade: one.wire(),
@@ -306,9 +313,8 @@ impl Tape {
     }
 
     /// Put the live executions on the tape, after what the opening missed.
-    /// A recovered print is a print like any other: the protocol takes no
-    /// second history, and the host's kept tape would drop what one repeats
-    /// of its newest millisecond.
+    /// What it missed goes out first, as recovered prints: history to the
+    /// chart, which no second backfill could be.
     async fn on_live(&mut self, trades: Vec<Trade>) -> Option<()> {
         let mut batch = Vec::with_capacity(trades.len());
         for trade in trades {
@@ -319,9 +325,12 @@ impl Tape {
                     continue;
                 }
                 self.opening = false;
+                self.recovering = true;
                 for recovered in self.opening_hole(&trade).await {
                     self.put(recovered, &mut batch).await?;
                 }
+                self.batch(&mut batch).await?;
+                self.recovering = false;
             }
             self.put(trade, &mut batch).await?;
         }
