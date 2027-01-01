@@ -616,7 +616,9 @@ fn the_focused_panes_selector_recuts_only_that_pane() {
     let flow_spec = *tab.flow_pane.series.state.spec();
     let pane = tab.focused_pane_mut();
     let time = SelectionCommand::Select(TIME.id);
-    pane.spec.update(time, BarInputAvailability::PRINTS).unwrap();
+    pane.spec
+        .update(time, BarInputAvailability::PRINTS)
+        .unwrap();
     pane.spec.retain(TIME.of(5 * MINUTE));
     tab.apply_spec_changes();
     tab.apply_spec_changes();

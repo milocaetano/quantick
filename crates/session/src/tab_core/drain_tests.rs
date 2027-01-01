@@ -456,10 +456,7 @@ fn the_source_drain_walks_its_stages_as_given() {
         SourceDrainStage::PrepareSymbol,
     ];
     drain_source(&mut owners, TAB, stages, NOW);
-    assert_eq!(
-        owners.calls,
-        [Call::Rebuilding(false), Call::SetSymbol]
-    );
+    assert_eq!(owners.calls, [Call::Rebuilding(false), Call::SetSymbol]);
 }
 
 /// The new session's recovery window, landing while a page request is out,

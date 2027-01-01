@@ -218,11 +218,7 @@ pub enum SettingRow {
 
 impl SettingsSection {
     /// Every section, in the order the window lists them.
-    pub const ALL: [Self; 3] = [
-        Self::Display,
-        Self::Data,
-        Self::AgentAccess,
-    ];
+    pub const ALL: [Self; 3] = [Self::Display, Self::Data, Self::AgentAccess];
 
     /// What the window's list calls it.
     #[must_use]

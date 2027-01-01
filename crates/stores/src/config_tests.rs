@@ -1146,8 +1146,8 @@ fn an_old_config_with_deal_keys_loads_and_opens_on_tick() {
         [deals]
         dir = "deals"
     "#;
-    let config = parse(text, ConfigSource::Embedded, &AddedSymbols::default())
-        .expect("an old config loads");
+    let config =
+        parse(text, ConfigSource::Embedded, &AddedSymbols::default()).expect("an old config loads");
     let tick = quantick_engine::bar_registry::definitions::TICK.default_config();
     assert_eq!(config.startup_spec_for("f"), Some(tick));
 }
@@ -1157,13 +1157,7 @@ fn an_old_config_with_deal_keys_loads_and_opens_on_tick() {
 /// factory-default chart.
 #[test]
 fn an_invalid_default_bars_is_refused_at_load() {
-    for bad in [
-        "time:0",
-        "tick:0",
-        "time:5w",
-        "time:13mo",
-        "50",
-    ] {
+    for bad in ["time:0", "tick:0", "time:5w", "time:13mo", "50"] {
         let text = format!(
             r#"
                 default_feed = "b"

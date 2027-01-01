@@ -154,11 +154,10 @@ impl ControlError {
 /// which of those are named ahead of being built (none today).
 /// A caller holding an old name is told where to go rather than that nothing
 /// by that name ever existed.
-pub const RETIRED_CAPABILITIES: &[(&str, &[&str], &[&str])] =
-    &[
-        ("workspace.save", &["desk.save", "workspace.save_to"], &[]),
-        ("feed.deal_recording.set", &[], &[]),
-    ];
+pub const RETIRED_CAPABILITIES: &[(&str, &[&str], &[&str])] = &[
+    ("workspace.save", &["desk.save", "workspace.save_to"], &[]),
+    ("feed.deal_recording.set", &[], &[]),
+];
 
 /// The refusal for a retired name, naming its successors in the message and in
 /// `details.successors`; `None` for any other name.

@@ -137,7 +137,10 @@ fn retained_parameters_and_deferred_rebuild_belong_to_the_headless_owner() {
 #[test]
 fn selecting_time_opens_on_the_default_minute() {
     let mut selection = BarSelection::new(TICK.of(1));
-    let effect = selection.update(SelectionCommand::Select("time"), BarInputAvailability::PRINTS);
+    let effect = selection.update(
+        SelectionCommand::Select("time"),
+        BarInputAvailability::PRINTS,
+    );
     assert_eq!(effect.unwrap(), SelectionEffect::Changed);
     assert_eq!(selection.spec(), TIME.of(60_000));
 }
@@ -166,19 +169,13 @@ fn every_family_member_exposes_the_same_parameter_contract() {
     let expected = [
         ("tick:50", "count", "trades", false),
         ("volume:5", "quantity", "base_asset_quantity", true),
-        (
-            "dollar:500000",
-            "notional",
-            "quote_asset_notional",
-            true,
-        ),
+        ("dollar:500000", "notional", "quote_asset_notional", true),
         ("time:1m", "interval_ms", "milliseconds", false),
         ("imbalance:100", "target", "target_trades", false),
         ("renko:50", "ticks", "ticks", false),
     ];
     assert_eq!(BUILTIN_BARS.definitions().len(), expected.len());
-    for (definition, (text, name, unit, volume)) in
-        BUILTIN_BARS.definitions().iter().zip(expected)
+    for (definition, (text, name, unit, volume)) in BUILTIN_BARS.definitions().iter().zip(expected)
     {
         let config = definition.default_config();
         assert_eq!(config.to_config_string(), text);

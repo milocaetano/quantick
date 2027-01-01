@@ -7,9 +7,7 @@
 
 use crate::bar_progress::BarProgressReading;
 use quantick_engine::trade_tape::TradeTape;
-use quantick_engine::{
-    Bar, BarBuilder, BarBuilderDiagnostics, BarFootprint, PriceGrid, Trade,
-};
+use quantick_engine::{Bar, BarBuilder, BarBuilderDiagnostics, BarFootprint, PriceGrid, Trade};
 /// The bar vocabulary lives in the engine, one definition for the chart, the
 /// backtest and the bot.
 pub use quantick_engine::{MAX_TIME_INTERVAL_MS, MIN_TIME_INTERVAL_MS};
@@ -372,8 +370,7 @@ impl ChartState {
     fn refold_footprints(&mut self, group: Decimal) {
         self.bump_series_revision();
         self.footprints.reset(group);
-        self.footprints
-            .refold(self.spec, &self.trades);
+        self.footprints.refold(self.spec, &self.trades);
     }
 
     /// Which of [`Self::trades`] each bar holds, and the feed gaps in them.

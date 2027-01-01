@@ -10,9 +10,7 @@ use std::ops::Index;
 use crate::print_ranges::PrintRanges;
 use crate::tick_membership::TickMembership;
 use quantick_engine::bar_registry::BarConfiguration;
-use quantick_engine::{
-    Bar, BarBuilder, BarFootprint, DEFAULT_LEVEL_CAP, FootprintBuilder, Trade,
-};
+use quantick_engine::{Bar, BarBuilder, BarFootprint, DEFAULT_LEVEL_CAP, FootprintBuilder, Trade};
 use rust_decimal::Decimal;
 
 /// Row width used until the feed reports the instrument's real `price_step` —

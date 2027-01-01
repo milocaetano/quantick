@@ -4,8 +4,8 @@
 
 use quantick_engine::work_meter::{self, Counting, Tally};
 use quantick_engine::{
-    Bar, BarBuilder, DollarBarBuilder, ImbalanceBarBuilder,
-    ImbalanceUnit, RenkoBarBuilder, Side, TickBarBuilder, TimeBarBuilder, Trade, VolumeBarBuilder,
+    Bar, BarBuilder, DollarBarBuilder, ImbalanceBarBuilder, ImbalanceUnit, RenkoBarBuilder, Side,
+    TickBarBuilder, TimeBarBuilder, Trade, VolumeBarBuilder,
 };
 use rust_decimal::Decimal;
 

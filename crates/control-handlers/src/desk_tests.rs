@@ -100,9 +100,7 @@ fn settings_open_shows_the_asked_section_and_display_when_none_is_named() {
         run_call::<SettingsOpenInput, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["section"], "display");
     assert_eq!(host.section, Some(SettingsSection::Display));
-    for (token, section) in [
-        ("data", SettingsSection::Data),
-    ] {
+    for (token, section) in [("data", SettingsSection::Data)] {
         let value = json!({ "section": token });
         let answer =
             run_call::<SettingsOpenInput, _>(&mut host, &mut access, &actor, &value).unwrap();
@@ -250,7 +248,9 @@ fn settings_set_settles_each_named_row_and_answers_what_the_rows_show() {
 #[test]
 fn settings_set_with_nothing_named_reads_and_settles_nothing() {
     let (mut host, mut access, actor) = parts();
-    host.readings.switches.set(SettingSwitch::PerfReadings, true);
+    host.readings
+        .switches
+        .set(SettingSwitch::PerfReadings, true);
     let answer =
         run_call::<SettingsSetInput, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert!(host.settled.is_empty());

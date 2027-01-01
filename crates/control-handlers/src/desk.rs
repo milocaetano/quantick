@@ -40,7 +40,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-/// The window's Settings rows, its tabs' deal recorders and its desk acts.
+/// The window's Settings rows and its desk acts.
 pub trait DeskOwner: SettingsOwner {
     /// Run one desk write; `true` once it reached the disk.
     fn commit(&mut self, write: DeskWrite) -> bool;
@@ -316,8 +316,7 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsSetInput {
         let switches = asked
             .switches()
             .map(|(switch, on)| SettingsAct::Switch(switch, on));
-        let acts = (zone.map(SettingsAct::Timezone).into_iter())
-            .chain(switches);
+        let acts = (zone.map(SettingsAct::Timezone).into_iter()).chain(switches);
         let mut desk = app.lend();
         for act in acts {
             desk.settle(act);

@@ -18,7 +18,10 @@ fn rules<'a>(rules: impl IntoIterator<Item = &'a mut String>) -> bool {
 }
 
 pub(crate) fn recipe(recipe: &mut WorkspaceRecipe) -> bool {
-    let panes = recipe.panes.iter_mut().filter_map(|pane| pane.bars.as_mut());
+    let panes = recipe
+        .panes
+        .iter_mut()
+        .filter_map(|pane| pane.bars.as_mut());
     rules(panes.chain(recipe.legacy_context_bars.iter_mut()))
 }
 
@@ -27,7 +30,11 @@ fn tab(saved: &mut SavedTab) -> bool {
         .chain(saved.time_bars.as_mut())
         .chain(saved.context_bars.iter_mut());
     let mut replaced = rules(own);
-    for held in saved.workspace_copy.iter_mut().chain(saved.workspace_parked.values_mut()) {
+    for held in saved
+        .workspace_copy
+        .iter_mut()
+        .chain(saved.workspace_parked.values_mut())
+    {
         replaced |= recipe(held);
     }
     replaced
@@ -41,7 +48,12 @@ impl Workspace {
             .saved
             .iter_mut()
             .flat_map(|one| one.tabs.iter_mut().chain(one.parked.iter_mut()));
-        for saved in self.tabs.iter_mut().chain(self.parked.iter_mut()).chain(bookmarked) {
+        for saved in self
+            .tabs
+            .iter_mut()
+            .chain(self.parked.iter_mut())
+            .chain(bookmarked)
+        {
             self.replaced_bars |= tab(saved);
         }
     }

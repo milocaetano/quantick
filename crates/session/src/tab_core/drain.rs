@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use quantick_chart::history_publication::HISTORY_WORKER_TRADES;
 use quantick_chart_interaction::source_drain_plan::SourceDrainStage;
-use quantick_engine::{Trade};
+use quantick_engine::Trade;
 use quantick_sources::day_reference::VenueQuote;
 use quantick_sources::feed_event::{FeedEvent, FeedIntegrity, REFILL_PRINTS_PER_DRAIN};
 use quantick_sources::link_port::Pull;

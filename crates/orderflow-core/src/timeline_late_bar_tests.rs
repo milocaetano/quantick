@@ -2,16 +2,11 @@
 use std::ops::Range;
 
 use super::*;
+use quantick_engine::Side;
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_engine::test_support::{flat_bar, trade};
-use quantick_engine::Side;
 
-const RULES: [&str; 4] = [
-    "tick:1",
-    "volume:1",
-    "renko:2",
-    "imbalance:trades:2",
-];
+const RULES: [&str; 4] = ["tick:1", "volume:1", "renko:2", "imbalance:trades:2"];
 const T0: i64 = 1_790_046_000_000;
 
 /// A hundred prints, enough for Renko to know its step, cut by `rule`, those

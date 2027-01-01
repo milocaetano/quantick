@@ -18,12 +18,7 @@ impl TickMembership {
         spec.id() == "tick"
     }
 
-    pub(crate) fn observe(
-        &mut self,
-        closed: bool,
-        included: bool,
-        trade: &quantick_engine::Trade,
-    ) {
+    pub(crate) fn observe(&mut self, closed: bool, included: bool, trade: &quantick_engine::Trade) {
         if trade.quantity > rust_decimal::Decimal::ZERO {
             self.openings.observe(trade.timestamp_ms);
             self.opening_anchors.observe(trade.timestamp_ms, self.next);

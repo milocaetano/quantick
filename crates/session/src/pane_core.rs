@@ -799,8 +799,7 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         if let Some(owner) = self.orderflow.as_mut() {
             owner.reset_flow_executions();
         }
-        self.series
-            .reset(&mut self.model.history, &self.spec);
+        self.series.reset(&mut self.model.history, &self.spec);
         self.publish_partial();
         self.model.reset_series_view();
     }
@@ -827,9 +826,7 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         backfill_count: usize,
     ) {
         let history = &mut self.model.history;
-        let effects = self
-            .series
-            .seed_from(history, trades, backfill_count);
+        let effects = self.series.seed_from(history, trades, backfill_count);
         self.apply_series_effects(effects);
     }
 

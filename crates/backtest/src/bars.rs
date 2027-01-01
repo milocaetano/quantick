@@ -3,8 +3,7 @@
 //! The configuration is the engine's [`BarConfiguration`] — `tick:100`, `volume:5`,
 //! `dollar:500000`, `time:1m`, `imbalance:volume:2500` — so the spec a trader
 //! reads off a tab is the spec they hand to a backtest, and both cut bars
-//! through the same registered factory. This module owns only
-//! the harness boundary: missing deal-counter data is refused, never invented.
+//! through the same registered factory.
 
 use quantick_engine::bar_registry::{
     BUILTIN_BARS, BarConfiguration, BarConfigurationError, BarRegistry,

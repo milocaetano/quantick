@@ -100,7 +100,7 @@ pub struct BarSpecInput {
     /// The pane's address (`0` is the flow pane).
     pub pane: WireU64,
     /// The same stable spelling configuration and workspace files use, such
-    /// as `tick:50`, `time:60000`, or `trades:2000`.
+    /// as `tick:50`, `time:60000`, or `dollar:500000`.
     pub spec: String,
 }
 
