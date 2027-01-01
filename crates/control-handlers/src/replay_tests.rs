@@ -5,6 +5,7 @@
 use quantick_control::envelope::ActorContext;
 use serde_json::{Value, json};
 
+use super::wire::{DayFetchInput, DayFetchResult};
 use super::*;
 use crate::lend::WorkspaceLender;
 use crate::scratch::ScratchDir;
@@ -68,6 +69,9 @@ impl ReplayTransportPort for &mut Window {
     }
     fn replay_folder(&self) -> PathBuf {
         self.folder.clone()
+    }
+    fn replay_fetch(&mut self, _: &DayFetchInput) -> Result<DayFetchResult, ControlError> {
+        Err(ControlError::invalid_request("no replay page here"))
     }
 }
 
