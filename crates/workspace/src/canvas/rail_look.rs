@@ -20,6 +20,9 @@ pub const HANDLE_COUNT_PX: (f32, f32) = (14.0, 36.0);
 /// How thick a handle is with one pane behind it: room for its faint `1`, and
 /// still within 9 px of an edge, off the prices.
 const HANDLE_ONE_THICK_PX: f32 = 7.0;
+/// The same on a flat handle, whose digit stands across its thickness: 7 px cut
+/// the `1` at the canvas's edge, and no prices lie above or below it.
+const HANDLE_ONE_FLAT_PX: f32 = 11.0;
 /// A counted handle where its line leaves no room for a whole one.
 pub const HANDLE_SHORT_PX: (f32, f32) = (14.0, 20.0);
 /// The outline around the handle, outside its fill.
@@ -338,8 +341,10 @@ impl Rail {
         let (thick, long) = match (panes, lit) {
             (0, true) => HANDLE_LIT_PX,
             (0, false) => HANDLE_PX,
-            (1, true) => (HANDLE_ONE_THICK_PX, HANDLE_LIT_PX.1),
-            (1, false) => (HANDLE_ONE_THICK_PX, HANDLE_PX.1),
+            (1, _) => {
+                let thick = [HANDLE_ONE_THICK_PX, HANDLE_ONE_FLAT_PX][usize::from(self.flat)];
+                (thick, [HANDLE_PX.1, HANDLE_LIT_PX.1][usize::from(lit)])
+            }
             _ if area.h < HANDLE_COUNT_PX.1 + 2.0 * gap => HANDLE_SHORT_PX,
             _ => HANDLE_COUNT_PX,
         };

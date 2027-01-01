@@ -46,7 +46,7 @@ fn the_handle_wears_the_mocks_sizes_centred_on_its_line() {
         ("no pane", 0, false, false, (4.0, 36.0), 2.0),
         ("counted", 3, false, false, (14.0, 36.0), 4.0),
         ("counted, hovered", 3, false, true, (14.0, 36.0), 4.0),
-        ("flat", 1, true, false, (36.0, 7.0), 4.0),
+        ("flat", 1, true, false, (36.0, 11.0), 4.0),
         ("flat, counted", 2, true, false, (36.0, 14.0), 4.0),
     ] {
         let rail = rail(charts, flat, 400.0, both);
