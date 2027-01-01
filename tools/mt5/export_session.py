@@ -419,7 +419,7 @@ def export_tape(
             day=day,
             last_error_code=code,
             last_error_msg=message,
-            fix="Pick another day, or open its chart in MetaTrader once.",
+            fix="Pick another day, or open its chart once.",
         )
         raise SystemExit(4)
 
