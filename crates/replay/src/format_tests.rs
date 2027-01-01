@@ -337,7 +337,8 @@ fn epoch_millis_is_the_inverse_of_civil_parts() {
 
 #[test]
 fn gap_lines_say_which_stretches_are_missing_or_that_none_is() {
-    let rows: [(&str, Option<&[(i64, i64)]>); 6] = [
+    type Gaps = Option<&'static [(i64, i64)]>;
+    let rows: [(&str, Gaps); 6] = [
         ("", None),
         ("# gap=\n", Some(&[])),
         ("# gap=50,60\n# gap=10, 20\n", Some(&[(10, 20), (50, 60)])),
