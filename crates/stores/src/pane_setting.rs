@@ -163,7 +163,11 @@ pub const TAPE_DRAGGED_SHUT: PaneSetting = PaneSetting {
     id: "tape_dragged_shut",
     menu: None,
     default: |_| Some(false.into()),
-    read: |pane| Some(pane.lane?.tape_dragged_shut().unwrap_or(false).into()),
+    // A pane without a tape has none dragged shut, so every pane reads it.
+    read: |pane| {
+        let dragged = pane.lane.and_then(LiveLaneStyle::tape_dragged_shut);
+        Some(dragged.unwrap_or(false).into())
+    },
     write: |pane, value| {
         let on = value.as_bool()?;
         let door = pane.lane.as_mut()?;

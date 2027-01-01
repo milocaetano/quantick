@@ -8,16 +8,16 @@ use quantick_orderflow::LaneFold;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Which side of the pane is closed.
+/// Which side of the pane is closed to a rail.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TapeFold {
     /// Candles and tape side by side: the view `beside`.
     #[default]
     Open,
-    /// The candles closed, on the left: the view `tape`, tape only.
+    /// The candles closed to a rail on the left: the view `tape`, tape only.
     Candles,
-    /// The tape closed, on the right: the view `candles`, the tape off.
+    /// The tape closed to a rail on the right: the view `candles`, the tape off.
     Tape,
 }
 
