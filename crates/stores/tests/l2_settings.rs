@@ -167,9 +167,11 @@ fn the_l2_reset_is_filed_and_the_chosen_bucket_stays_as_on_screen() {
     change(&path, "BTCUSDT", tune);
     change(&path, "BTCUSDT", HeatmapConfig::reset_l2_visuals);
     let (_, config) = open(&path, "BTCUSDT");
-    let mut kept = HeatmapConfig::default();
-    kept.price_grouping = Decimal::from(10);
-    kept.chosen_price_grouping = Some(Decimal::from(10));
+    let kept = HeatmapConfig {
+        price_grouping: Decimal::from(10),
+        chosen_price_grouping: Some(Decimal::from(10)),
+        ..HeatmapConfig::default()
+    };
     assert_eq!(l2_of(&config), l2_of(&kept));
 }
 
