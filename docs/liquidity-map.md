@@ -42,7 +42,7 @@ The visualization follows a few data-honesty rules:
 - Window clipping, retention boundaries, snapshots and synchronization gaps never create fake reduction markers.
 - Captured history is bounded and kept in memory only. Restarting the application starts a new capture.
 
-The chart exposes these settings:
+The chart exposes these settings. The L2 tab's own (layer switches, reduction filters, matching window, display range, brightness, quiet liquidity, intensity, retention and a bucket applied by hand) are saved per asset beside the heat colours:
 
 | Setting | Default | Range / behavior |
 | --- | ---: | --- |

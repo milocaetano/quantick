@@ -71,7 +71,8 @@ impl BookEngine {
     /// Adopt a price-derived capture bucket before synchronized book history.
     /// The independent tape may already contain its opening executions.
     pub(super) fn apply_auto_base(&mut self, base: Decimal, source: &'static str) {
-        if base <= Decimal::ZERO || base == self.config.price_grouping {
+        let chosen = self.config.chosen_price_grouping.is_some();
+        if chosen || base <= Decimal::ZERO || base == self.config.price_grouping {
             return;
         }
         let reset = if self.config.native_tape() {

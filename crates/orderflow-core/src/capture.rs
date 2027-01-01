@@ -35,7 +35,8 @@ pub const MAX_LIQUIDITY_CORRELATION_MS: i64 = 10_000;
 ///
 /// Changing this setting never asks [`LiquidityHistory`](crate::history::LiquidityHistory)
 /// to reinterpret or reset retained history.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DisplayGrouping {
     /// Render each captured base bucket independently.
     Native,
@@ -101,7 +102,8 @@ impl DisplayGrouping {
 }
 
 /// How displayed liquidity is normalized before applying the colour ramp.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum IntensityMode {
     /// Rank each level in the book's own distribution of resting sizes
     /// ([`HeatScale`](crate::history::HeatScale)) as it stood when the
