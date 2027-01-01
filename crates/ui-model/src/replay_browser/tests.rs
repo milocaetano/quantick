@@ -365,6 +365,10 @@ fn replay_offerings_rebuild_only_for_changed_borrowed_inputs_or_scan() {
     );
     assert!(state.observe_market(Some(("b", "WINJ26")), &[("a", "WINV26")]));
     assert_eq!(offered(&state), [("b", "WINJ26"), ("a", "WINV26")]);
+    // A replayed symbol on a feed that does not list it gets no second chip.
+    assert!(state.observe_market(Some(("b", "WINV26")), &[("a", "WINV26")]));
+    assert_eq!(state.chart_market(), Some(("a", "WINV26")));
+    assert_eq!(offered(&state), [("a", "WINV26"), ("", "WINJ26")]);
 }
 
 fn offered(state: &State) -> Vec<(&str, &str)> {

@@ -79,6 +79,17 @@ impl State {
         current: Option<(&str, &str)>,
         catalogue: &[(&str, &str)],
     ) -> bool {
+        // A replayed symbol stays on the feed it was opened from, which may not
+        // list it: the one provider that does is its market, and of several none.
+        let current = current.and_then(|chart| {
+            let mut listers = catalogue.iter().filter(|listed| listed.1 == chart.1);
+            match (listers.next(), listers.next()) {
+                _ if catalogue.contains(&chart) => Some(chart),
+                (None, _) => Some(chart),
+                (Some(only), None) => Some(*only),
+                _ => None,
+            }
+        });
         let held = self.market_catalogue.iter();
         let held = held.map(|(provider, symbol)| (provider.as_str(), symbol.as_str()));
         if self.chart_market() == current && held.eq(catalogue.iter().copied()) {
