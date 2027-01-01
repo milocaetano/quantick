@@ -288,7 +288,7 @@ impl QuantickApp {
                     delete_confirm(&mut self.layout_adapter(), ctx);
                 }
             }
-            FrameStage::ReplayBrowser => self.draw_replay_browser_stage(ui),
+            FrameStage::ReplayBrowser => self.draw_replay_browser_stage(ui, is_focused),
             FrameStage::DrawingRail => self.draw_drawing_rail_stage(ui),
             FrameStage::Dock => self.draw_dock_stage(ui),
             FrameStage::PinnedInspector => {
@@ -405,9 +405,11 @@ impl QuantickApp {
         }
     }
 
-    fn draw_replay_browser_stage(&mut self, ui: &mut egui::Ui) {
+    fn draw_replay_browser_stage(&mut self, ui: &mut egui::Ui, focused: bool) {
         let (asked, tabs, config) = (&mut self.chrome.windows, &self.runtime.tabs, &self.config);
-        let action = panels::draw_replay_browser(ui, &mut self.surfaces, tabs, config, asked);
+        let chart = focused.then(|| tabs.active_id());
+        let action =
+            panels::draw_replay_browser(ui, &mut self.surfaces, tabs, config, asked, chart);
         frame_calls::settle_replay_browser(self, action);
     }
 

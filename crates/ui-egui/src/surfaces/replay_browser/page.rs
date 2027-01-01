@@ -15,13 +15,13 @@ use super::BrowserPaint;
 use crate::replay_view::speed_chip;
 use crate::theme::{self, supporting_label};
 
-/// A day of the chosen market already in the folder, by its file.
-fn on_disk(page: &BrowserPaint<'_, '_>, day: &str) -> Option<PathBuf> {
+/// A day of the chosen market already in the folder: its file and what it holds.
+fn on_disk(page: &BrowserPaint<'_, '_>, day: &str) -> Option<(PathBuf, String)> {
     let symbol = page.view.io.get_data.symbol.trim();
     let library = page.session.state().library.as_ref()?;
     (library.sessions.iter())
         .find(|entry| entry.symbol == symbol && entry.date.is_some_and(|date| date.label() == day))
-        .map(|entry| entry.path.clone())
+        .map(|entry| (entry.path.clone(), entry.detail_line()))
 }
 
 impl BrowserPaint<'_, '_> {
@@ -31,10 +31,13 @@ impl BrowserPaint<'_, '_> {
         if state.library.is_none() && !state.folder.trim().is_empty() {
             self.dispatch(Intent::Rescan);
         }
-        if self.view.io.get_data.symbol.is_empty()
+        if !self.view.seeded
             && let Some(symbol) = self.session.state().chart_symbol().map(str::to_owned)
         {
-            self.choose_market(&symbol);
+            self.view.seeded = true;
+            if self.view.io.get_data.symbol.is_empty() {
+                self.choose_market(&symbol);
+            }
         }
         egui::ScrollArea::vertical()
             .id_salt("replay_page")
@@ -75,7 +78,7 @@ impl BrowserPaint<'_, '_> {
             .desired_width(f32::INFINITY);
         let response = ui.add(field);
         if response.changed() {
-            self.view.io.get_data.symbol = typed.clone();
+            self.view.io.get_data.choose(&typed, None);
         }
         let mut picked = (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
             .then(|| typed.trim().to_owned());
@@ -154,7 +157,7 @@ impl BrowserPaint<'_, '_> {
                         }
                         let picked = panel.days.selection.contains(&iso);
                         let cell = ui.selectable_label(picked, text);
-                        let hover = if saved { "saved" } else { source.as_str() };
+                        let hover = if saved { "saved" } else { &source };
                         if cell.on_hover_text(format!("{iso} · {hover}")).clicked() {
                             let range = ui.input(|i| i.modifiers.shift);
                             panel.days.selection.click(&iso, &days, range);
@@ -270,12 +273,22 @@ impl BrowserPaint<'_, '_> {
             crate::loading::inline(ui, &format!("loading {loading}"));
             return;
         }
-        if let Some(estimate) = self.view.io.get_data.estimate_line() {
-            muted(ui, &estimate);
-        }
         let saved =
             (self.view.io.get_data.days.selection.only()).and_then(|day| on_disk(self, day));
-        let blocked = self.view.io.get_data.download_block();
+        match &saved {
+            Some((_, detail)) => muted(ui, detail),
+            None => {
+                if let Some(estimate) = self.view.io.get_data.estimate_line() {
+                    muted(ui, &estimate);
+                }
+            }
+        }
+        let blocked = if self.unserved() {
+            Some("No download")
+        } else {
+            self.view.io.get_data.download_block()
+        };
+        let saved = saved.map(|(path, _)| path);
         let (mut play, mut download) = (false, false);
         ui.horizontal(|ui| {
             let one = self.view.io.get_data.days.selection.only().is_some();
@@ -285,14 +298,20 @@ impl BrowserPaint<'_, '_> {
                 .add_enabled(saved.is_some() || (one && blocked.is_none()), button)
                 .on_disabled_hover_text("Pick one day")
                 .clicked();
-            download = ui
-                .add_enabled(blocked.is_none(), egui::Button::new("Download"))
+            let mut button = ui.add_enabled(blocked.is_none(), egui::Button::new("Download"));
+            if saved.is_some() {
+                button = button.on_hover_text("Replaces the saved file");
+            }
+            download = button
                 .on_disabled_hover_text(blocked.unwrap_or_default())
                 .clicked();
         });
         let folder = self.session.state().folder.clone();
         match saved {
-            Some(path) if play => self.dispatch(Intent::Play(path)),
+            Some(path) if play => {
+                self.view.io.get_data.forget_play();
+                self.dispatch(Intent::Play(path));
+            }
             _ if play => self.view.io.get_data.download_and_play(&folder),
             _ if download => self.view.io.get_data.download(&folder),
             _ => {}

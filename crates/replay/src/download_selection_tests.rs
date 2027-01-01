@@ -302,11 +302,10 @@ fn cancelling_stops_the_running_day_and_everything_behind_it() {
 fn the_estimate_counts_every_selected_day() {
     let selection = selection_of(&["2026-07-29", "2026-07-30", "2026-07-31"]);
     let days = days_over(selection.clone(), &library_of(&[("WINV26", "2026-07-30")]));
-    let estimate = days.estimate(5);
+    let estimate = days.estimate();
     assert!(estimate.contains("2 of 3 days"), "{estimate}");
-    assert!(estimate.contains("1 already here"), "{estimate}");
+    assert!(estimate.contains("1 saved"), "{estimate}");
     assert!(estimate.contains("93.5 MB"), "two tapes' worth: {estimate}");
-    assert!(estimate.contains("5 session(s)"), "{estimate}");
 
     let all = [
         ("WINV26", "2026-07-29"),
@@ -315,9 +314,9 @@ fn the_estimate_counts_every_selected_day() {
     ];
     let all_here = days_over(selection, &library_of(&all));
     assert!(
-        all_here.estimate(5).contains("nothing to download"),
+        all_here.estimate().contains("all saved"),
         "{}",
-        all_here.estimate(5)
+        all_here.estimate()
     );
 }
 
@@ -342,7 +341,7 @@ fn a_refusal_every_day_would_repeat_stops_the_rest_untried() {
         "the fix is kept beside the refusal: {refused}"
     );
     assert!(
-        batch.rows()[1].line(0).contains("refused the same way"),
+        batch.rows()[1].line(0).contains("same refusal"),
         "and the untried days say why: {}",
         batch.rows()[1].line(0)
     );
@@ -415,7 +414,7 @@ fn a_tape_is_held_with_or_without_its_run_up_and_says_which() {
     let batch = days.batch().expect("a batch");
     assert_eq!(batch.to_fetch(), 1, "neither tape is fetched over");
     let line = batch.rows()[0].line(5);
-    assert!(line.contains("no run-up beside it"), "{line}");
+    assert!(line.contains("no run-up"), "{line}");
     assert!(!batch.rows()[1].line(5).contains("no run-up"));
     let summary = batch.summary().line();
     assert!(
@@ -458,8 +457,7 @@ fn a_short_run_up_is_labelled_on_its_row_and_in_the_summary() {
 
     let batch = days.batch().expect("a batch");
     let line = batch.rows()[0].line(5);
-    assert!(line.contains("run-up short: 2 of 5 sessions"), "{line}");
-    assert!(line.contains("fewer sessions than asked for"), "{line}");
+    assert!(line.contains("run-up 2 of 5"), "{line}");
     assert!(
         batch.rows()[1].line(5).contains("0 of 5"),
         "{}",
@@ -517,7 +515,7 @@ fn the_day_before_is_the_broker_s_previous_day_and_only_for_one_pick() {
     assert_eq!(two.day_before_target(true, Some(&offered())), None);
     assert!(
         two.day_before_note(true, true, None)
-            .starts_with("Off while several")
+            .starts_with("Off with several")
     );
 }
 

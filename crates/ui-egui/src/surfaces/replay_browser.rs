@@ -43,6 +43,13 @@ pub(crate) struct View {
     transport: Option<ReplayAction>,
     /// What the drawer page asked since the last pass.
     asked: Effects,
+    /// Whether the page was drawn since the last pump.
+    shown: bool,
+    /// The chart on screen, and whether this pass is another window's.
+    chart: u64,
+    background: bool,
+    /// The page took the chart's market, once.
+    seeded: bool,
 }
 /// Every ordinary intent executes one local operation, then settles its terminal receipt.
 pub(crate) fn dispatch(session: &mut UpdateSession<'_, Model>, io: &mut ReplayIo, intent: Intent) {
@@ -97,6 +104,13 @@ impl ReplayIo {
 }
 impl View {
     fn pump(&mut self, session: &mut UpdateSession<'_, Model>, ctx: &egui::Context) {
+        // A day that lands opens on the focused window's chart, never another.
+        if self.background {
+            return;
+        }
+        if !std::mem::take(&mut self.shown) {
+            self.io.get_data.forget_play();
+        }
         if let Some(event) = self.io.picker_event() {
             dispatch(session, &mut self.io, event);
         }
@@ -241,7 +255,10 @@ impl ReplayBrowserExt for ReplayBrowser {
         let mut asked = Effects::default();
         self.with_updates(
             |response| merge(&mut asked, response),
-            |view, session| BrowserPaint { session, view }.draw_page(ui),
+            |view, session| {
+                view.shown = true;
+                BrowserPaint { session, view }.draw_page(ui);
+            },
         );
         self.view.asked.merge(asked);
     }
@@ -256,6 +273,12 @@ impl ReplayBrowserExt for ReplayBrowser {
     }
     fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>) {
         self.view.pass_link = link.cloned();
+        self.view.background = market.chart.is_none();
+        if let Some(chart) = market.chart
+            && std::mem::replace(&mut self.view.chart, chart) != chart
+        {
+            self.view.io.get_data.forget_play();
+        }
         self.model_state
             .observe_market(market.current, &market.catalogue, &market.unserved);
     }

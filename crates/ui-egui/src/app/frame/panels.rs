@@ -29,6 +29,7 @@ pub(super) fn draw_replay_browser(
     tabs: &ArrangementHost,
     config: &AppConfig,
     asked: &mut std::collections::BTreeSet<&'static str>,
+    chart: Option<u64>,
 ) -> (Option<ReplayAction>, Effects) {
     let ctx = &ui.ctx().clone();
     for intent in quantick_ui_model::replay_browser::asked(asked) {
@@ -66,6 +67,7 @@ pub(super) fn draw_replay_browser(
         current: Some(tab.core.symbol.as_str()),
         catalogue,
         unserved,
+        chart,
     };
     surfaces
         .replay_browser
