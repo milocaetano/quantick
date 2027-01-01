@@ -370,8 +370,33 @@ fn a_first_start_with_no_plugins_asks_for_every_later_one() {
     assert!(!PluginRegistry::discover(&root).is_on("added"));
 }
 
-/// A plugin's further feeds are listed and switched under their own ids, and
-/// stand in for a built-in of the same id.
+/// A built-in's switch is its own: no manifest may answer for its id.
+#[test]
+fn a_manifest_taking_a_built_in_providers_id_is_refused() {
+    let root = ScratchDir::new("plugins-reserved-ids");
+    let plugins_root = root.join("plugins");
+    let feed = "[[feeds]]\nid = \"metatrader\"\nname = \"Mine\"\n";
+    for (case, id, feeds) in [("its id", "metatrader", ""), ("a feed id", "mine", feed)] {
+        let source = root.join(id);
+        write_plugin_manifest(&source, id, "Mine", "MINE", 'M');
+        let manifest = source.join(PLUGIN_MANIFEST_FILE);
+        let text = fs::read_to_string(&manifest).expect("the manifest");
+        fs::write(&manifest, text + feeds).expect("its feeds");
+
+        let refused = PluginRegistry::install_from_dir(&plugins_root, &source)
+            .expect_err(case)
+            .to_string();
+        assert!(refused.contains("'metatrader'"), "{case}: {refused}");
+
+        let registry = PluginRegistry::discover(&root);
+        assert!(registry.get(id).is_none(), "{case}");
+        let listed = registry.built_in().any(|(one, _)| one.id == "metatrader");
+        assert!(listed, "{case}");
+        fs::remove_dir_all(&source).expect("the next case");
+    }
+}
+
+/// A plugin's further feeds are listed and switched under their own ids.
 #[test]
 fn a_feed_a_plugin_offers_is_listed_and_switched_by_its_own_id() {
     let root = ScratchDir::new("plugins-offered");
@@ -386,11 +411,6 @@ fn a_feed_a_plugin_offers_is_listed_and_switched_by_its_own_id() {
 
     let offered = |root: &Path| {
         let registry = PluginRegistry::discover(root);
-        assert!(
-            registry
-                .built_in()
-                .all(|(one, _)| one.id != "binance-futures")
-        );
         let rows = registry.offered().map(|(_, feed, on)| (feed.id, on));
         rows.collect::<Vec<_>>()
     };
