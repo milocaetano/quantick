@@ -188,3 +188,41 @@ fn backfill_frames_never_split_a_millisecond_and_only_the_last_is_whole() {
         .collect();
     assert_eq!(shape, [(wire::PRINTS_PER_FRAME + 1, false), (1, true)]);
 }
+
+#[test]
+fn candles_are_the_bridges_block_cut_at_before_ms() {
+    let bar = |open_time| Bar {
+        open_time,
+        close_time: open_time + 59_999,
+        open: Decimal::ONE,
+        high: Decimal::from(3),
+        low: Decimal::ONE,
+        close: Decimal::TWO,
+        buy_volume: Decimal::ONE,
+        sell_volume: Decimal::ONE,
+        trade_count: 0,
+    };
+    let mut symbol = charted();
+    let out = symbol.on_event(Mt5Event::Rates {
+        interval_ms: 60_000,
+        bars: vec![bar(0), bar(60_000)],
+        partial: true,
+    });
+    assert!(matches!(
+        &out[..],
+        [Out::SymbolCapabilities { capabilities, .. }] if capabilities.ohlcv_history
+    ));
+    // A day asked of a bridge that pushed only minutes is answered in minutes.
+    let out = symbol.candles(CandleRequest {
+        request_id: 3,
+        symbol: "WIN$N".to_owned(),
+        interval_ms: 86_400_000,
+        span_ms: 86_400_000,
+        before_ms: Some(60_000),
+    });
+    assert!(matches!(
+        &out[..],
+        [Out::OhlcvHistory { request_id: 3, interval_ms: 60_000, candles, is_last: true, incomplete: true, .. }]
+            if candles.len() == 1 && candles[0].open_time_ms == 0 && candles[0].volume == Decimal::TWO
+    ));
+}
