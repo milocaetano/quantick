@@ -196,12 +196,12 @@ fn each_edit_changes_only_what_it_names() {
         },
         StrategyEdit::SetLeg {
             row: 1,
-            leg: Leg::Target,
+            leg: Leg::TakeProfit,
             points: None,
         },
         StrategyEdit::SetLeg {
             row: 1,
-            leg: Leg::Stop,
+            leg: Leg::StopLoss,
             points: Some(dec(7)),
         },
     ];
@@ -254,7 +254,7 @@ fn rows_are_added_up_to_the_limit_and_removed_by_index() {
 fn an_edit_outside_the_ladder_is_refused_and_changes_nothing() {
     let stop = |points| StrategyEdit::SetLeg {
         row: 0,
-        leg: Leg::Stop,
+        leg: Leg::StopLoss,
         points: Some(points),
     };
     let share = |percent| StrategyEdit::SetShare { row: 0, percent };
@@ -291,7 +291,7 @@ fn an_edit_outside_the_ladder_is_refused_and_changes_nothing() {
             "a leg on a missing row",
             StrategyEdit::SetLeg {
                 row: 2,
-                leg: Leg::Target,
+                leg: Leg::TakeProfit,
                 points: Some(dec(5)),
             },
             StrategyEditError::NoSuchRow,
@@ -323,7 +323,7 @@ fn an_edit_outside_the_ladder_is_refused_and_changes_nothing() {
 #[test]
 fn a_points_plan_rests_as_many_points_away_on_any_tick() {
     let mut points = OrderStrategy::starter(0, Some(Decimal::ONE));
-    for leg in [Leg::Stop, Leg::Target] {
+    for leg in [Leg::StopLoss, Leg::TakeProfit] {
         let edit = StrategyEdit::leg_typed(0, leg, "100").expect("a number");
         points.apply(edit).expect("in range");
     }
@@ -344,11 +344,11 @@ fn a_points_plan_rests_as_many_points_away_on_any_tick() {
 
 #[test]
 fn a_box_reads_as_points_no_leg_or_nothing() {
-    let typed = |text| StrategyEdit::leg_typed(0, Leg::Stop, text);
+    let typed = |text| StrategyEdit::leg_typed(0, Leg::StopLoss, text);
     let leg = |points| {
         Some(StrategyEdit::SetLeg {
             row: 0,
-            leg: Leg::Stop,
+            leg: Leg::StopLoss,
             points,
         })
     };
