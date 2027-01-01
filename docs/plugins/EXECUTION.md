@@ -209,6 +209,13 @@ its `hello`, and again when the link changes.
   reads another: never as the old number, never as zero. If the line's symbol cannot
   be read, that goes for every symbol of the session.
 
+### The Kill Switch After a Restart
+
+The app writes a press to its own data folder before the flatten leaves, with the
+accounts it is for. At the next start the switch stands until the trader clears it:
+no entry goes to those accounts, every account while the press named none, and the
+app sends no flatten by itself. A plugin has nothing to keep for this.
+
 ### Conformance
 
 `crates/plugin-conformance` checks a running plugin against these rules. A plugin's

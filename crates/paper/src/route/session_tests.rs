@@ -9,6 +9,8 @@ use super::*;
 
 #[path = "clear_hold_tests.rs"]
 mod clear_hold_tests;
+#[path = "kept_halt_tests.rs"]
+mod kept_halt_tests;
 #[path = "switch_tests.rs"]
 mod switch_tests;
 

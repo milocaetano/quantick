@@ -1,5 +1,7 @@
 //! The kill switch on every contract of the symbol map.
 
+use std::slice::from_ref;
+
 use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
     HALT_CUT_OFF, HALT_MAPPED_ONLY, HALT_OWED, HALT_UNREAD, OWED_UNTAKEN, WAIT_MS,
@@ -908,4 +910,35 @@ fn clearing_the_switch_takes_its_lines_away() {
     rig.flattened(rig.flattens()[0].0);
     rig.next_snapshot(0);
     rig.submit(OrderIntent::market(quantick_engine::Side::Buy, dec(1)));
+}
+
+#[test]
+fn a_halt_that_only_stands_holds_its_own_accounts_and_a_press_every_one() {
+    let away = HaltedAccount {
+        login: LOGIN + 1,
+        server: "example-demo".to_owned(),
+        trade_mode: quantick_trading::TradeMode::Unknown,
+    };
+    let mut rig = Rig::unconnected(config());
+    rig.core.hold_halt(from_ref(&away));
+    assert!(rig.core.halted(), "while no account is named");
+    rig.connect(LOGIN);
+    rig.snapshot(0);
+    assert!(!rig.core.halted(), "another account");
+    let buy = OrderIntent::market(quantick_engine::Side::Buy, dec(1));
+    let events = rig.press(|core| core.submit(buy.clone()));
+    assert!(matches!(events[..], [VenueEvent::Placed(_)]), "{events:?}");
+    assert!(rig.flattens().is_empty(), "it sends nothing by itself");
+
+    halt(&mut rig);
+    assert!(rig.core.halted(), "a press of this run");
+    rig.connect(LOGIN + 2);
+    assert!(rig.core.halted(), "on whatever account is named after it");
+
+    let mut rig = Rig::unconnected(config());
+    rig.core.hold_halt(&[]);
+    rig.connect(LOGIN);
+    rig.snapshot(0);
+    let events = rig.press(|core| core.submit(buy.clone()));
+    assert_eq!(events, [VenueEvent::Rejected(RejectReason::KillHalted)]);
 }

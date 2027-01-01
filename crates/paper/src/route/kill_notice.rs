@@ -132,8 +132,15 @@ impl KillNotice {
             parts.push(broker_part(venue, &name));
         }
         let state = parts.iter().map(|(state, _)| *state).max()?;
+        // A halt of an earlier run holds no other account than its own.
+        let spared = state == KillState::OtherAccount && venue.is_some() && !latched;
         // Released on the simulators, still held at the broker.
-        let (status, lead) = if tripped || on_broker {
+        let (status, lead) = if spared && on_broker {
+            (
+                "kill switch on for another account".to_owned(),
+                format!("Kill switch on for another broker account: orders on the {name} go."),
+            )
+        } else if tripped || on_broker {
             (
                 "kill switch on · orders blocked".to_owned(),
                 "Kill switch on: orders are blocked.".to_owned(),

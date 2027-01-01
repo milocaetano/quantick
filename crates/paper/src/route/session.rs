@@ -22,6 +22,7 @@ use super::sheet::{RowState, Sheet};
 use super::{AccountKey, AccountRoute, Actor, Refusal, Route, RouteRequest};
 use crate::PaperAccount;
 
+mod kept_halt;
 mod switch;
 
 /// The host as the session reaches it: its tabs' accounts, and what only a
@@ -97,8 +98,11 @@ pub struct BrokerSession {
     clear_words: Option<String>,
     /// The press on the row that clears it, while it is held.
     hold: ClearHold,
-    /// The file the bridge keeps its halt in.
+    /// The file the halt is kept in, by the bridge or by quantick
+    /// ([`Self::kept_halt`]).
     halt_file: Option<PathBuf>,
+    /// Set where quantick writes that file itself.
+    kept: Option<kept_halt::Kept>,
     /// It was pressed with no venue there to take it.
     pressed: bool,
     /// The accounts the halt is for, for a venue built again.
@@ -175,6 +179,8 @@ impl BrokerSession {
         }
         self.ensure_venue(host);
         let answer = if on {
+            // On the disk before a flatten leaves.
+            self.keep_press(host);
             self.desk.kill(host);
             self.pressed = self.desk.venue(host).is_none();
             (self.killed, self.clearing) = (true, None);
@@ -191,6 +197,10 @@ impl BrokerSession {
     /// Ask the broker to clear; without one, clear.
     fn clear(&mut self, host: &mut dyn RouteHost) -> Result<(), Refusal> {
         if self.desk.venue(host).is_some() {
+            // A bridge removes its own file.
+            if self.kept.is_some() {
+                self.drop_halt_file()?;
+            }
             if self.desk.clear_broker(host) {
                 return Err(Refusal::LinkDown);
             }
@@ -201,9 +211,7 @@ impl BrokerSession {
         if host.source().broker_enabled {
             return (!self.killed).then_some(()).ok_or(Refusal::LinkDown);
         }
-        if let Some(file) = self.halt_file.as_deref().filter(|file| file.exists()) {
-            std::fs::remove_file(file).map_err(|_| Refusal::HaltFileKept)?;
-        }
+        self.drop_halt_file()?;
         self.release(host);
         Ok(())
     }
@@ -270,6 +278,10 @@ impl BrokerSession {
             self.revive(host, now_ms);
         }
         self.refresh(host);
+        if self.killed {
+            // The account a press waited for, once it is named.
+            self.keep_halt(host);
+        }
     }
 
     /// While the route reconnects, ask the connector to restart what the
@@ -475,6 +487,9 @@ impl BrokerSession {
             }
             row.progress = self.hold.progress();
         }
+        for words in self.kept_words() {
+            on.sentence = format!("{} {words}", on.sentence);
+        }
         let file = self.halt_file.as_deref().filter(|_| stuck);
         if let Some((row, file)) = on.row.as_mut().zip(file) {
             row.subs.push(clear_hold::way_out(file));
@@ -511,6 +526,10 @@ impl BrokerSession {
             sheet.rows.extend(self.switch_row(host));
         }
         let reconcile = self.desk.venue(host).map(BrokerVenue::reconcile);
+        let mut broker = self.desk.venue(host).map(BrokerVenue::kill_bridge);
+        if let (Some(broker), Some(durable)) = (&mut broker, self.durable()) {
+            broker.durable = broker.halted.then_some(durable);
+        }
         RouteRead {
             sheet,
             route: self.desk.route().route(),
@@ -520,7 +539,7 @@ impl BrokerSession {
                 simulators_halted: (host.tabs().into_iter())
                     .filter_map(|key| host.account(key))
                     .all(PaperAccount::sim_halted),
-                broker: self.desk.venue(host).map(BrokerVenue::kill_bridge),
+                broker,
                 broker_unreached: source.broker_enabled && !self.desk.has_venue(),
                 day_lock_pending: self.day_pending,
                 clear: self.clear_words.clone(),
