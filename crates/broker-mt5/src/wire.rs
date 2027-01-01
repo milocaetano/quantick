@@ -1,7 +1,7 @@
 //! The execution channel's lines, both ways.
 //!
 //! The contract is the "Execution channel" section of
-//! `bridge/mt5/PROTOCOL.md`; `bridge/mt5/quantick_bridge_exec.py` is the
+//! `plugins/metatrader/bridge/PROTOCOL.md`; `plugins/metatrader/bridge/quantick_bridge_exec.py` is the
 //! other end. Prices and volumes travel as decimal strings in both
 //! directions, so nothing on this side ever holds a float.
 

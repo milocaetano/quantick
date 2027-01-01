@@ -11,9 +11,9 @@
 //! Two bridges ship, and this crate cannot tell them apart — the protocol is
 //! the contract, not the implementation:
 //!
-//! - `bridge/mt5/quantick_bridge.py` — attaches to the running terminal
+//! - `plugins/metatrader/bridge/quantick_bridge.py` — attaches to the running terminal
 //!   through the official Python package and polls it. One command, no setup.
-//! - `bridge/mt5/QuantickBridge.mq5` — MQL5, runs on a chart inside the
+//! - `plugins/metatrader/bridge/QuantickBridge.mq5` — MQL5, runs on a chart inside the
 //!   terminal, so `OnBookEvent` pushes every book change at the instant it
 //!   happens. Costs a compile-and-attach; buys event-accurate depth.
 //!
@@ -93,7 +93,7 @@
 //! A `MT5_MAP_SUMMARY` where `side_from_flag` is ~100% buys would reveal the
 //! broken-flags pathology this crate's tick-rule default exists for (observed
 //! empirically on B3 `WIN$N`, 2026-07-23: every tick flagged BUY, `flags =
-//! 1080`). Re-verify any broker with `tools/mt5/record_ticks.py`.
+//! 1080`). Re-verify any broker with `plugins/metatrader/tools/record_ticks.py`.
 
 pub mod bridge_log;
 pub mod deals;

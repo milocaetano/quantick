@@ -42,7 +42,7 @@ To run it by hand anyway — to see its log lines up close, or to feed a quantic
 that is not yours:
 
 ```
-python bridge/mt5/quantick_bridge.py --symbol WINQ26
+python plugins/metatrader/bridge/quantick_bridge.py --symbol WINQ26
 ```
 
 `quantick_bridge.py` is the only file to run. Beside it sit the modules it
@@ -113,7 +113,7 @@ event-accurate book updates.
 
 1. **Compile** (either way):
    - MetaEditor: open `QuantickBridge.mq5`, press F7; or
-   - CLI: `MetaEditor64.exe /compile:"<repo>\bridge\mt5\QuantickBridge.mq5"`
+   - CLI: `MetaEditor64.exe /compile:"<repo>\plugins\metatrader\bridge\QuantickBridge.mq5"`
 2. **Copy** `QuantickBridge.ex5` into the terminal's `MQL5\Experts\` folder
    (MetaTrader: File → Open Data Folder → MQL5 → Experts), then refresh the
    Navigator (right-click → Refresh).
@@ -326,4 +326,4 @@ cargo run -p quantick-feed-mt5 --example replay_bridge -- \
 ```
 
 To record fresh fixtures from a live terminal (one-off, Python):
-`python tools/mt5/record_ticks.py --symbol "WIN$N" --out <file>`.
+`python plugins/metatrader/tools/record_ticks.py --symbol "WIN$N" --out <file>`.

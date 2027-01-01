@@ -178,7 +178,7 @@ impl Default for MetaTraderBrokerSettings {
             allow_agent_orders: false,
             exec_bridge_command: vec![
                 "python".to_string(),
-                "bridge/mt5/quantick_bridge_exec.py".to_string(),
+                "plugins/metatrader/bridge/quantick_bridge_exec.py".to_string(),
             ],
             halt_file: None,
         }

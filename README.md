@@ -132,7 +132,7 @@ Quantick is a Cargo workspace of small crates in [`crates/`](crates/). The rule 
 
 The design rules every change must keep (determinism, one engine for chart, backtest and bot, data honesty, local-only) are in [CLAUDE.md](CLAUDE.md#non-negotiable-design-rules).
 
-Outside `crates/`: [`bridge/mt5`](bridge/mt5) is the MetaTrader 5 expert advisor and its Python side, [`plugins`](plugins) holds provider plugins, [`schemas/control`](schemas/control) the published control-plane schemas, [`fuzz`](fuzz) the parser and decoder fuzz targets, and [`tools`](tools) the CI and capture helpers.
+Outside `crates/`: [`plugins`](plugins) holds provider plugins (the MetaTrader 5 expert advisor and its Python side are in [`plugins/metatrader`](plugins/metatrader)), [`schemas/control`](schemas/control) the published control-plane schemas, [`fuzz`](fuzz) the parser and decoder fuzz targets, and [`tools`](tools) the CI and capture helpers.
 
 ## How a trade travels
 
@@ -160,7 +160,7 @@ The backtest builds its bars with the same engine builders, which is why a backt
 
 ## Documentation
 
-[CONTRIBUTING.md](CONTRIBUTING.md) first, then [docs/architecture.md](docs/architecture.md) and the [ADRs](docs/architecture/decisions/); [docs/README.md](docs/README.md) indexes the rest, including [paper trading](docs/ux/paper-trading.md), the [control plane](docs/control-plane/) and the [MetaTrader 5 bridge](bridge/mt5/README.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) first, then [docs/architecture.md](docs/architecture.md) and the [ADRs](docs/architecture/decisions/); [docs/README.md](docs/README.md) indexes the rest, including [paper trading](docs/ux/paper-trading.md), the [control plane](docs/control-plane/) and the [MetaTrader 5 bridge](plugins/metatrader/bridge/README.md).
 
 ## What an agent can and cannot do
 

@@ -1537,21 +1537,10 @@ fn now_utc_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn current_brt_civil_date() -> CivilDate {
+pub(crate) fn current_brt_civil_date() -> CivilDate {
     let brt_ms = now_utc_ms().saturating_sub(BRT_TO_UTC_OFFSET_MS);
     let days = brt_ms.div_euclid(86_400_000);
-    // Howard Hinnant civil-from-days inverse.
-    let z = days.saturating_add(719_468);
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = (yoe as i64) + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = (y + if m <= 2 { 1 } else { 0 }) as i32;
-    CivilDate::new(year, m as u8, d as u8).unwrap_or(CivilDate {
+    CivilDate::from_days_since_epoch(days).unwrap_or(CivilDate {
         year: 1970,
         month: 1,
         day: 1,

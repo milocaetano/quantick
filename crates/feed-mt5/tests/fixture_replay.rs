@@ -1,6 +1,6 @@
 //! Golden replay of real recorded WIN$N ticks (B3 mini índice, 2026-07-23).
 //!
-//! The fixture was captured from a live terminal by `tools/mt5/record_ticks.py`
+//! The fixture was captured from a live terminal by `plugins/metatrader/tools/record_ticks.py`
 //! in the exact bridge wire format. Two guarantees are locked in here:
 //!
 //! 1. **Differential**: streaming the file through a real TCP session produces

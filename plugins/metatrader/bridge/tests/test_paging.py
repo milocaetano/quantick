@@ -4,7 +4,7 @@ The fake terminal, the bridge loader and the session builders live in
 `harness.py`, which `test_session_backfill.py` shares. What stays here is the
 behaviour being asserted.
 
-Run directly (`python bridge/mt5/tests/test_paging.py`) or through
+Run directly (`python plugins/metatrader/bridge/tests/test_paging.py`) or through
 `cargo test -p quantick-feed-mt5 --test bridge_paging`, which discovers and
 runs every suite in this folder so the four checks cover them.
 """

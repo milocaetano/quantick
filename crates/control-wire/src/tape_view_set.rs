@@ -58,7 +58,7 @@ crate::define_capability! {
     spec: TAPE_VIEW_SET = {
         module: quantick_control_host::authority::ORDERFLOW_MODULE_ID,
         title: "Show the trail, the tape, or both",
-        description: "Sets what a flow pane shows, as its Trail and Tape switches, Ctrl+Shift+R and Ctrl+Shift+T do. Trail is the candles side: beside shows candles and tape, arriving at the default width share, candles shows the candles alone, tape shows the tape alone. Allowed from any view, and a side closed by dragging the divider to its edge already is one of these views. Beside on a pane the market holds away releases the hold, as orderflow.tape.fold.set open does. Presentation only: executions are untouched, and the tape's layer switches keep their state.",
+        description: "Sets what a flow pane shows, as its Trail and Tape switches, Ctrl+Shift+R and Ctrl+Shift+T do. Trail is the candles side: beside shows candles and tape, arriving at the default width share, or at the size it had when the side away was dragged shut, candles shows the candles alone, tape shows the tape alone. Allowed from any view, and a side closed by dragging the divider to its edge already is one of these views. Beside on a pane the market holds away releases the hold, as orderflow.tape.fold.set open does. A side this call closes keeps no handle at its edge; only one dragged shut does. Presentation only: executions are untouched, and the tape's layer switches keep their state.",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(
             "Stable tab and pane IDs select the pane; repeating a view has no further effect, and the result and orderflow.bubbles report the view kept.",

@@ -12,6 +12,9 @@ bridged = true
 default_symbols = ["WINFUT", "WDOFUT", "WINZ26", "WING27", "PETR4"]
 asset_families = ["WIN*", "WDO*"]
 
+[replay]
+command = ["quantick-plugin-cedro.exe", "replay"]
+
 [[settings]]
 key = "user"
 label = "User"

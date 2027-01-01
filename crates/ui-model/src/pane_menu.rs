@@ -195,6 +195,7 @@ pub fn price_axis_entries<F: FlowLayers>(
     let pane = PaneRead {
         view: price_view,
         footprint: None,
+        lane: None,
     };
     entries.extend(pane_setting_entries(pane, PANE_SETTINGS));
     if marks_stand {

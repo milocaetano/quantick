@@ -415,6 +415,7 @@ pub fn put_pane_recipe<F: FlowLayers>(
     let mut settings = PaneWrite {
         view: pane.price_view,
         footprint,
+        lane: layer.orderflow.map(|door| door as _),
     };
     pane_setting::apply(recipe, index, &mut settings, PANE_SETTINGS);
 }
@@ -426,6 +427,7 @@ fn settings_read<'a, P: PaneRecordRead>(pane: &'a P, window: &'a FootprintConfig
     PaneRead {
         view: pane.price_view(),
         footprint: Some(footprint),
+        lane: (pane.layer_read().orderflow).map(|flow| &flow.config().live_lane),
     }
 }
 

@@ -225,7 +225,7 @@ symbol_bubble_presets = { "BTC" = "Crypto default", "ETH" = "Crypto default", "H
 symbol_asset_modes = { "BTC" = { quantity_unit = "BTC" }, "ETH" = { quantity_unit = "ETH" }, "HYPE" = { quantity_unit = "HYPE" }, "SOL" = { quantity_unit = "SOL" }, "ZEC" = { quantity_unit = "ZEC" } }
 symbol_icons = { "BTC" = { glyph = "B", colour = "#F7931A" }, "ETH" = { glyph = "Ξ", colour = "#627EEA" }, "HYPE" = { glyph = "H", colour = "#0F6B5C" }, "SOL" = { glyph = "S", colour = "#9945FF" }, "ZEC" = { glyph = "Z", colour = "#F4B728" } }
 
-# MetaTrader 5, via the QuantickBridge EA (see bridge/mt5/README.md for the
+# MetaTrader 5, via the QuantickBridge EA (see plugins/metatrader/bridge/README.md for the
 # one-time setup). The EA streams the chart it is attached to; the symbol
 # selected here must match that chart. The EA also streams Depth of Market, so
 # the book heatmap works here; note MT5 exposes only the top levels, and the
@@ -240,7 +240,7 @@ symbol_icons = { "BTC" = { glyph = "B", colour = "#F7931A" }, "ETH" = { glyph = 
 # Tickmill, a retail broker: XAUUSD is spot gold, US500/US30 are index CFDs.
 # A CFD is broker-quoted — it has no tape and no book. The bridge declares
 # that, quotes chart as one synthetic print per tick, and everything needing a
-# traded size switches itself off. See bridge/mt5/PROTOCOL.md, field `tape`.
+# traded size switches itself off. See plugins/metatrader/bridge/PROTOCOL.md, field `tape`.
 [[feeds]]
 id = "metatrader-tickmill"
 name = "MetaTrader 5 — Tickmill"
@@ -298,7 +298,7 @@ record_deals = true
 #   side_source — "tick_rule" (safe default) or "flags". MT5 aggressor flags
 #                 are broker-dependent: the B3 broker probed on 2026-07-23
 #                 stamped BUY on every tick, so flags there would chart 100%
-#                 buys. Verify a broker with tools/mt5/record_ticks.py before
+#                 buys. Verify a broker with plugins/metatrader/tools/record_ticks.py before
 #                 switching to "flags".
 [metatrader]
 listen_addr = "127.0.0.1:9100"
@@ -312,7 +312,7 @@ side_source = "tick_rule"
 #                      quantick, then from the working directory up), then the
 #                      script's arguments; --symbol/--host/--port are appended.
 bridge_autostart = true
-bridge_command = ["python", "bridge/mt5/quantick_bridge.py"]
+bridge_command = ["python", "plugins/metatrader/bridge/quantick_bridge.py"]
 
 # ---------------------------------------------------------------------------
 # Per-symbol ports — how quantick charts more than one MT5 symbol at a time.
@@ -359,10 +359,10 @@ US30 = 9103
 # already logged in, and nothing leaves 127.0.0.1.
 #
 # The execution bridge is its own process beside the tick bridge:
-#   python bridge/mt5/quantick_bridge_exec.py --port <exec_port> --secret-file <path>
+#   python plugins/metatrader/bridge/quantick_bridge_exec.py --port <exec_port> --secret-file <path>
 # It dials quantick and first sends this run's secret, read from the file
 # quantick logs as MT5_EXEC_SECRET_PUBLISHED. Its wire is the "Execution channel" of
-# bridge/mt5/PROTOCOL.md.
+# plugins/metatrader/bridge/PROTOCOL.md.
 #
 #   enabled            — offer broker routes at all. Default false.
 #   exec_port          — loopback port quantick listens on for the execution
@@ -401,7 +401,7 @@ exec_port = 9180
 magic = 7710001
 deviation_points = 10
 allow_agent_orders = false
-exec_bridge_command = ["python", "bridge/mt5/quantick_bridge_exec.py"]
+exec_bridge_command = ["python", "plugins/metatrader/bridge/quantick_bridge_exec.py"]
 
 # ---------------------------------------------------------------------------
 # Execution through an installed plugin — [broker.plugins.<id>], at most one,

@@ -5,10 +5,10 @@
 use std::time::Duration;
 
 use quantick_engine::{DealSample, Side};
-use quantick_feed_plugin::{
+use quantick_orderbook::{DepthEvent, DepthStatus};
+use quantick_plugin_host::{
     PluginNotice, PluginSessionHub, SubscriberCommand, connect_accepted_stream, generate_secret_hex,
 };
-use quantick_orderbook::{DepthEvent, DepthStatus};
 use quantick_sources::feed_event::FeedEvent;
 use quantick_sources::ohlcv::OhlcvSlice;
 use rust_decimal::Decimal;

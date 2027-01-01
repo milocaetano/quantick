@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use quantick_feed_plugin::exec_session::{EVENT_CAPACITY, OUTGOING_CAPACITY};
-use quantick_feed_plugin::{
+use quantick_plugin_host::exec_session::{EVENT_CAPACITY, OUTGOING_CAPACITY};
+use quantick_plugin_host::{
     ExecSession, HostToPluginMsg, LaunchOptions, MAX_LINE_BYTES, PluginManifest, PluginToHostMsg,
     SendRefused, SessionEvent, exec_session,
 };
@@ -464,7 +464,7 @@ async fn a_launch_that_fails_a_check_starts_no_process() {
     let bench = Bench::new().await;
     let good = bench.manifest("answers");
     let mut no_capability = good.clone();
-    no_capability.capabilities = vec![quantick_feed_plugin::PluginCapabilityKind::MarketData];
+    no_capability.capabilities = vec![quantick_plugin_host::PluginCapabilityKind::MarketData];
     let mut from_path = good.clone();
     from_path.command[0] = "not-in-the-folder".to_owned();
     let mut bare_name = good.clone();

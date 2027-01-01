@@ -14,7 +14,7 @@ prints longer than `SESSION_GAP_MS` is the market having been closed. That is
 the same rule the app already applies in `quantick_sources::history_reach`, and
 `crates/guards/tests/session_gap_agreement.rs` fails if the two values drift.
 
-Run directly (`python bridge/mt5/tests/test_session_backfill.py`) or through
+Run directly (`python plugins/metatrader/bridge/tests/test_session_backfill.py`) or through
 `cargo test -p quantick-feed-mt5 --test bridge_paging`, which discovers and
 runs every suite in this folder so the four checks cover them.
 """

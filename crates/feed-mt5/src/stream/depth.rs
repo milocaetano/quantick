@@ -80,7 +80,7 @@ impl DepthSession {
                 symbol = %self.symbol,
                 action = "trades_only",
                 "bridge declares no Depth of Market; the heatmap will stay empty \
-                 (recompile bridge/mt5/QuantickBridge.mq5, or the terminal refused the DOM)"
+                 (recompile plugins/metatrader/bridge/QuantickBridge.mq5, or the terminal refused the DOM)"
             ),
         }
     }

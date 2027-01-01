@@ -10,7 +10,7 @@
 //! Which backend runs is chosen at [`spawn`] time from a [`FeedSource`], so the
 //! consumer is provider-agnostic: it drains the same [`FeedHandle`] regardless
 //! of where the trades come from. [`plugin`] hosts the provider plugins;
-//! [`metatrader`] listens for the local QuantickBridge EA (see `bridge/mt5/`);
+//! [`metatrader`] listens for the local QuantickBridge EA (see `plugins/metatrader/bridge/`);
 //! [`replay`] plays a recorded session back through the very same channel,
 //! which is what lets market replay reuse the whole chart untouched.
 //!
@@ -58,9 +58,9 @@ use quantick_sources::timing::FeedLatency;
 
 pub use metatrader::forced_latency_split;
 pub use port::FeedPort;
-pub use quantick_feed_plugin::plugin_data_path;
-pub use quantick_feed_plugin::set_child_settings as set_plugin_child_settings;
-pub use quantick_feed_plugin::set_data_home as set_plugin_data_home;
+pub use quantick_plugin_host::plugin_data_path;
+pub use quantick_plugin_host::set_child_settings as set_plugin_child_settings;
+pub use quantick_plugin_host::set_data_home as set_plugin_data_home;
 pub use replay::{ReplayLink, ReplayOptions, ReplayRequest};
 
 /// Default number of recent trades to backfill so the chart opens populated,
