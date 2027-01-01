@@ -7,7 +7,7 @@
 //! session's start and end, so no file says "no holes": it lists the recorded ones, or stays
 //! unchecked.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -110,9 +110,9 @@ fn request(mut args: impl Iterator<Item = String>) -> Result<Request, Failure> {
     })
 }
 
-/// The dates `symbol` has a tape of, ascending.
-fn recorded_days(dirs: &TapeDirs, symbol: &str) -> io::Result<BTreeSet<CivilDate>> {
-    let mut days = BTreeSet::new();
+/// The dates `symbol` has a tape of, ascending, and the size of each tape.
+fn recorded_days(dirs: &TapeDirs, symbol: &str) -> io::Result<BTreeMap<CivilDate, u64>> {
+    let mut days = BTreeMap::new();
     for root in std::iter::once(&dirs.dir).chain(&dirs.old) {
         let entries = match fs::read_dir(root) {
             Ok(entries) => entries,
@@ -123,9 +123,11 @@ fn recorded_days(dirs: &TapeDirs, symbol: &str) -> io::Result<BTreeSet<CivilDate
             let entry = entry?;
             let tape = entry.path().join(format!("{symbol}.tape"));
             if let Some(date) = entry.file_name().to_str().and_then(parse_yyyymmdd)
-                && fs::metadata(tape).is_ok_and(|held| held.is_file() && held.len() > 0)
+                && let Ok(held) = fs::metadata(tape)
+                && held.is_file()
+                && held.len() > 0
             {
-                days.insert(date);
+                days.entry(date).or_insert(held.len());
             }
         }
     }
@@ -310,8 +312,9 @@ fn answer(
     today: CivilDate,
 ) -> Result<Vec<ReplayAnswer>, Failure> {
     let symbol = &request.symbol;
-    let mut days: Vec<CivilDate> = recorded_days(dirs, symbol)?.into_iter().collect();
-    days.retain(|&day| day < today);
+    let mut held = recorded_days(dirs, symbol)?;
+    held.retain(|&day, _| day < today);
+    let days: Vec<CivilDate> = held.keys().copied().collect();
     let none = || Failure {
         headline: format!("No finished day of {symbol} is recorded on this computer"),
         fix: "The plugin records while its feed is open; a day is offered after it ends.",
@@ -321,10 +324,10 @@ fn answer(
         if days.is_empty() {
             return Err(none());
         }
-        let days = days.into_iter().map(|day| ReplayDay {
+        let days = held.into_iter().map(|(day, bytes)| ReplayDay {
             day: day_text(day),
             detail: "trades".to_owned(),
-            bytes: None,
+            bytes: Some(bytes),
         });
         return Ok(vec![ReplayAnswer::Days {
             symbol: symbol.clone(),
@@ -355,6 +358,12 @@ fn answer(
     // Last, because the tape is what makes the day exist.
     let tape = folder.join(format!("{}.csv", day_text(day)));
     write_tape(&tape, symbol, &recorded)?;
+    // The page counts the day's prints from this.
+    answers.push(ReplayAnswer::Progress {
+        trades: recorded.trades.len() as u64,
+        bytes: None,
+        total_bytes: None,
+    });
     answers.push(ReplayAnswer::Done { tape });
     Ok(answers)
 }

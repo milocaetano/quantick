@@ -82,6 +82,11 @@ fn a_day_is_converted_with_side_time_gaps_and_without_torn_or_repeated_prints() 
                 sessions: 0,
                 complete: false
             },
+            ReplayAnswer::Progress {
+                trades: 5,
+                bytes: None,
+                total_bytes: None
+            },
             ReplayAnswer::Done { tape: file.clone() },
         ]
     );
