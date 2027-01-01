@@ -3,30 +3,28 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use quantick_plugin_protocol::{
-    HostToPluginMsg, PLUGIN_PROTOCOL_VERSION_V1, PluginBookCoverage, PluginDataMode,
-    PluginNoticeLevel, PluginSymbolInfoWire, PluginToHostMsg,
+    HostToPluginMsg, PluginBookCoverage, PluginNoticeLevel, PluginSymbolInfoWire, PluginToHostMsg,
 };
-use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
-use tokio::net::TcpStream;
-use tokio::net::tcp::OwnedWriteHalf;
 use tokio::sync::OnceCell;
 use tokio::sync::mpsc::{self, Receiver, Sender};
-use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
 use crate::backoff::{Backoff, DEFAULT_IDLE_TIMEOUT_SECS};
 use crate::book::{BookFrame, HYPERLIQUID_LEVELS_PER_SIDE};
-use crate::candles::{CANDLE_INTERVAL_1D, DAY_MS, fetch_history};
-use crate::day::{after_read, utc_day_start};
+use crate::candles::{CANDLE_INTERVAL_1D, fetch_history};
 use crate::depth::{BookSignal, run_depth_with_reconnect};
 use crate::history::{self, CandleRequest};
 use crate::stream::{TradeSignal, run_trades_with_reconnect};
 use crate::wire::{MappedBatch, TradeMapper};
 use crate::{CAPABILITIES, PLUGIN_ID, PLUGIN_VERSION, symbols};
+use quantick_plugin_kit::day::{DAY_MS, keep_open};
 use quantick_plugin_kit::list;
+use quantick_plugin_kit::session::{
+    self, Host, Identity, Plugin, Task, notice, quote, wall_clock_ms,
+};
 
 /// How long a new tape waits for the venue's first trades before it opens
 /// empty, so the chart stops loading.
@@ -50,15 +48,6 @@ enum Venue {
     RecoveryOver,
     DayOpen(i64, quantick_plugin_protocol::Decimal),
     Book(BookSignal),
-}
-
-/// A spawned task, aborted when dropped.
-struct Task(JoinHandle<()>);
-
-impl Drop for Task {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
 }
 
 struct Tape {
@@ -100,15 +89,8 @@ fn forward<T: Send + 'static>(
     }))
 }
 
-fn wall_clock_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-}
-
 struct Bridge {
     opts: Options,
-    host: OwnedWriteHalf,
     events: Events,
     candles: mpsc::UnboundedSender<CandleRequest>,
     tapes: BTreeMap<String, Tape>,
@@ -121,31 +103,6 @@ struct Bridge {
 }
 
 impl Bridge {
-    async fn send(&mut self, message: &PluginToHostMsg) -> Result<(), String> {
-        let mut line = serde_json::to_string(message).map_err(|e| format!("encode: {e}"))?;
-        line.push('\n');
-        self.host
-            .write_all(line.as_bytes())
-            .await
-            .map_err(|e| format!("write to quantick: {e}"))
-    }
-
-    async fn notice(
-        &mut self,
-        level: PluginNoticeLevel,
-        symbol: &str,
-        headline: Option<&str>,
-    ) -> Result<(), String> {
-        self.send(&PluginToHostMsg::Notice {
-            level,
-            symbol: Some(symbol.to_owned()),
-            headline: headline.map(str::to_owned),
-            next_step: None,
-            unlisted: None,
-        })
-        .await
-    }
-
     fn start_tape(&mut self, symbol: &str) {
         self.epochs += 1;
         let epoch = self.epochs;
@@ -227,11 +184,19 @@ impl Bridge {
             }
         });
     }
+}
 
-    /// `false` once quantick asked the plugin to end.
-    async fn on_host(&mut self, message: HostToPluginMsg) -> Result<bool, String> {
+impl Plugin for Bridge {
+    type Report = (String, u64, Venue);
+
+    fn candles(&mut self, request: CandleRequest) -> Result<(), String> {
+        self.candles
+            .send(request)
+            .map_err(|_| "the candle queue is gone".to_owned())
+    }
+
+    async fn on_host(&mut self, message: HostToPluginMsg, host: &mut Host) -> Result<(), String> {
         match message {
-            HostToPluginMsg::Ping { seq } => self.send(&PluginToHostMsg::Pong { seq }).await?,
             HostToPluginMsg::SubscribeTape { symbol, .. } => self.start_tape(&symbol),
             HostToPluginMsg::UnsubscribeTape { symbol } => {
                 self.tapes.remove(&symbol);
@@ -240,30 +205,12 @@ impl Bridge {
             HostToPluginMsg::UnsubscribeBook { symbol } => {
                 self.books.remove(&symbol);
             }
-            HostToPluginMsg::FetchOhlcv {
-                request_id,
-                symbol,
-                interval_ms,
-                span_ms,
-                before_ms,
-            } => {
-                let request = CandleRequest {
-                    request_id,
-                    symbol,
-                    interval_ms,
-                    span_ms,
-                    before_ms,
-                };
-                self.candles
-                    .send(request)
-                    .map_err(|_| "the candle queue is gone".to_owned())?;
-            }
             // The venue keeps no pageable trade history: an empty page, never
             // trades made up out of candles.
             HostToPluginMsg::LoadOlder {
                 request_id, symbol, ..
             } => {
-                self.send(&PluginToHostMsg::HistoryPrepended {
+                host.send(&PluginToHostMsg::HistoryPrepended {
                     request_id,
                     symbol,
                     trades: Vec::new(),
@@ -275,16 +222,16 @@ impl Bridge {
             HostToPluginMsg::ListSymbols { request_id, query } => {
                 self.list_symbols(request_id, query);
             }
-            HostToPluginMsg::Shutdown => return Ok(false),
             _ => warn!("a message a market-data plugin does not take was ignored"),
         }
-        Ok(true)
+        Ok(())
     }
 
-    async fn on_venue(&mut self, symbol: String, epoch: u64, event: Venue) -> Result<(), String> {
+    async fn on_report(&mut self, report: Self::Report, host: &mut Host) -> Result<(), String> {
+        let (symbol, epoch, event) = report;
         if let Venue::Book(signal) = event {
             if self.books.get(&symbol).is_some_and(|b| b.epoch == epoch) {
-                self.send(&book_frame(symbol, signal)).await?;
+                host.send(&book_frame(symbol, signal)).await?;
             }
             return Ok(());
         }
@@ -295,7 +242,7 @@ impl Bridge {
             Venue::Trades(TradeSignal::Batch(batch)) => {
                 let opening = std::mem::take(&mut tape.backfill_pending);
                 let connected = tape.connected;
-                self.on_batch(symbol, batch, opening, connected).await?;
+                on_batch(host, symbol, batch, opening, connected).await?;
             }
             Venue::Trades(TradeSignal::Link(up)) => {
                 tape.connected = up;
@@ -311,82 +258,71 @@ impl Bridge {
                         Some("connecting to Hyperliquid"),
                     ),
                 };
-                self.notice(level, &symbol, headline).await?;
+                host.send(&notice(level, &symbol, headline.map(str::to_owned)))
+                    .await?;
             }
             Venue::RecoveryOver => {
                 if std::mem::take(&mut tape.backfill_pending) {
                     let connected = tape.connected;
                     warn!(symbol, "no trades yet; the chart opens empty");
-                    self.on_batch(symbol, MappedBatch::default(), true, connected)
-                        .await?;
+                    on_batch(host, symbol, MappedBatch::default(), true, connected).await?;
                 }
             }
             Venue::DayOpen(day_start, open) => {
-                self.send(&PluginToHostMsg::QuoteReference {
-                    symbol,
-                    timestamp_ms: day_start,
-                    prev_close: None,
-                    open: None,
-                    high: None,
-                    low: None,
-                    last: None,
-                    tick_size: None,
-                    data_mode: PluginDataMode::Unknown,
-                    day_open: Some(open),
-                })
-                .await?;
+                host.send(&quote(&symbol, day_start, None, Some(open)))
+                    .await?;
             }
             Venue::Book(_) => {}
         }
         Ok(())
     }
+}
 
-    /// Put one venue batch on the tape, after the stretches where trades may be
-    /// missing around it: how many is unknown.
-    async fn on_batch(
-        &mut self,
-        symbol: String,
-        batch: MappedBatch,
-        opening: bool,
-        connected: bool,
-    ) -> Result<(), String> {
-        for gap in batch.losses {
-            self.send(&PluginToHostMsg::TapeGap {
-                symbol: symbol.clone(),
-                from_ms: gap.from_ms,
-                to_ms: gap.to_ms,
-                missing_messages: None,
-                non_monotonic: false,
-            })
-            .await?;
-        }
-        if !opening {
-            return self
-                .send(&PluginToHostMsg::TradesBatch {
-                    symbol,
-                    trades: batch.trades,
-                })
-                .await;
-        }
-        info!(
-            symbol,
-            count = batch.trades.len(),
-            "venue recovery window ready"
-        );
-        self.send(&PluginToHostMsg::TapeBackfill {
+/// Put one venue batch on the tape, after the stretches where trades may be
+/// missing around it: how many is unknown.
+async fn on_batch(
+    host: &mut Host,
+    symbol: String,
+    batch: MappedBatch,
+    opening: bool,
+    connected: bool,
+) -> Result<(), String> {
+    for gap in batch.losses {
+        host.send(&PluginToHostMsg::TapeGap {
             symbol: symbol.clone(),
-            trades: batch.trades,
-            complete: true,
+            from_ms: gap.from_ms,
+            to_ms: gap.to_ms,
+            missing_messages: None,
+            non_monotonic: false,
         })
         .await?;
-        // quantick keeps the word for a tab that joins later only once the
-        // symbol has a tape, so it is said again behind the backfill.
-        if connected {
-            self.notice(PluginNoticeLevel::Connected, &symbol, None)
-                .await?;
-        }
-        Ok(())
     }
+    if !opening {
+        return host
+            .send(&PluginToHostMsg::TradesBatch {
+                symbol,
+                trades: batch.trades,
+            })
+            .await;
+    }
+    info!(
+        symbol,
+        count = batch.trades.len(),
+        "venue recovery window ready"
+    );
+    host.send(&PluginToHostMsg::TapeBackfill {
+        symbol: symbol.clone(),
+        trades: batch.trades,
+        complete: true,
+    })
+    .await?;
+    // quantick keeps the word for a tab that joins later only once the
+    // symbol has a tape, so it is said again behind the backfill.
+    if connected {
+        host.send(&notice(PluginNoticeLevel::Connected, &symbol, None))
+            .await?;
+    }
+    Ok(())
 }
 
 fn book_frame(symbol: String, signal: BookSignal) -> PluginToHostMsg {
@@ -425,27 +361,19 @@ fn book_frame(symbol: String, signal: BookSignal) -> PluginToHostMsg {
 
 /// Keep the tape's day open current until the tape is dropped.
 async fn read_day_opens(url: String, coin: String, events: Events, symbol: String, epoch: u64) {
-    loop {
-        let asked = wall_clock_ms();
-        let day = fetch_history(
-            &url,
-            &coin,
-            CANDLE_INTERVAL_1D,
-            DAY_MS,
-            utc_day_start(asked),
-            asked,
-        )
-        .await;
-        let candles = day.map(|day| day.bars).unwrap_or_default();
-        let (open, wait) = after_read(&candles, asked, wall_clock_ms());
-        if let Some((day_start, open)) = open {
-            let report = (symbol.clone(), epoch, Venue::DayOpen(day_start, open));
-            if events.send(report).await.is_err() {
-                return;
-            }
-        }
-        tokio::time::sleep(wait).await;
-    }
+    let (url, coin, events, symbol) = (&url, &coin, &events, &symbol);
+    let read = |from_ms, to_ms| async move {
+        let day = fetch_history(url, coin, CANDLE_INTERVAL_1D, DAY_MS, from_ms, to_ms).await;
+        let bars = day.map(|day| day.bars).unwrap_or_default();
+        bars.iter()
+            .map(|bar| (bar.open_time_ms, bar.open))
+            .collect()
+    };
+    keep_open(read, |day_start, open| async move {
+        let report = (symbol.clone(), epoch, Venue::DayOpen(day_start, open));
+        events.send(report).await.is_ok()
+    })
+    .await;
 }
 
 /// Serve one quantick session until it says `shutdown` or goes away. A venue
@@ -455,16 +383,10 @@ async fn read_day_opens(url: String, coin: String, events: Events, symbol: Strin
 ///
 /// Returns why quantick could not be reached or written to.
 pub async fn run(opts: Options) -> Result<(), String> {
-    let stream = TcpStream::connect(&opts.host_addr)
-        .await
-        .map_err(|e| format!("connect to quantick at {}: {e}", opts.host_addr))?;
-    let _ = stream.set_nodelay(true);
-    let (read, host) = stream.into_split();
-    let mut lines = BufReader::new(read).lines();
-
-    let (events, mut venue) = mpsc::channel(CHANNEL);
+    let (host_addr, token) = (opts.host_addr.clone(), opts.token.clone());
+    let (events, venue) = mpsc::channel(CHANNEL);
     let (candles, requests) = mpsc::unbounded_channel();
-    let (frames, mut answers) = mpsc::channel(8);
+    let (frames, answers) = mpsc::channel(8);
     let _history = Task(tokio::spawn(history::serve(
         opts.venue_url.clone(),
         requests,
@@ -473,7 +395,6 @@ pub async fn run(opts: Options) -> Result<(), String> {
     )));
     let mut bridge = Bridge {
         opts,
-        host,
         events,
         candles,
         tapes: BTreeMap::new(),
@@ -482,40 +403,10 @@ pub async fn run(opts: Options) -> Result<(), String> {
         frames,
         listing: Arc::default(),
     };
-    bridge
-        .send(&PluginToHostMsg::Hello {
-            protocol: PLUGIN_PROTOCOL_VERSION_V1,
-            plugin_id: PLUGIN_ID.to_owned(),
-            version: PLUGIN_VERSION.to_owned(),
-            secret: bridge.opts.token.clone(),
-            data_mode: PluginDataMode::Unknown,
-            capabilities: CAPABILITIES,
-            execution: None,
-        })
-        .await?;
-
-    loop {
-        tokio::select! {
-            line = lines.next_line() => {
-                let Some(line) = line.map_err(|e| format!("read from quantick: {e}"))? else {
-                    return Ok(());
-                };
-                if line.trim().is_empty() {
-                    continue;
-                }
-                match serde_json::from_str::<HostToPluginMsg>(&line) {
-                    Ok(message) => {
-                        if !bridge.on_host(message).await? {
-                            return Ok(());
-                        }
-                    }
-                    Err(error) => warn!(%error, "ignored a line from quantick"),
-                }
-            }
-            Some((symbol, epoch, event)) = venue.recv() => {
-                bridge.on_venue(symbol, epoch, event).await?;
-            }
-            Some(frame) = answers.recv() => bridge.send(&frame).await?,
-        }
-    }
+    let identity = Identity {
+        plugin_id: PLUGIN_ID,
+        version: PLUGIN_VERSION,
+        capabilities: CAPABILITIES,
+    };
+    session::serve(&host_addr, token, identity, &mut bridge, venue, answers).await
 }

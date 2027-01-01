@@ -72,7 +72,7 @@ pub const KLINE_INTERVAL_1D: &str = "1d";
 
 /// Milliseconds in the [`KLINE_INTERVAL_1M`] bucket.
 pub const ONE_MINUTE_MS: i64 = 60_000;
-pub const DAY_MS: i64 = 86_400_000;
+pub use quantick_plugin_kit::day::DAY_MS;
 pub const WEEK_MS: i64 = 7 * DAY_MS;
 /// The month quantick counts in; Binance opens `1M` on the 1st as it does.
 pub const CALENDAR_MONTH_MS: i64 = 2_629_746_000;

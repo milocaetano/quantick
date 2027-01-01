@@ -1,7 +1,12 @@
 //! One candle request and the frames that answer it: a slice at a time, newest
 //! first, each small enough for the host.
 
+use std::future::Future;
+
 use quantick_plugin_protocol::{PluginCandleWire, PluginToHostMsg};
+use tokio::sync::mpsc::Sender;
+
+use crate::plan::plan;
 
 /// How much of a span one slice covers: two days, so the chart fills from the
 /// right while the rest is read.
@@ -65,6 +70,32 @@ impl CandleRequest {
         }
         frames
     }
+}
+
+/// Reads the request's span a slice at a time, newest first, and sends each
+/// slice's frames. `read` gives the candles of `[from_ms, to_ms]` and whether
+/// they cover it. `None` once nothing listens.
+pub async fn answer<F>(
+    request: &CandleRequest,
+    out: &Sender<PluginToHostMsg>,
+    now_ms: fn() -> i64,
+    read: impl Fn(i64, i64) -> F,
+) -> Option<()>
+where
+    F: Future<Output = (Vec<PluginCandleWire>, bool)>,
+{
+    let end_ms = request.before_ms.unwrap_or_else(now_ms);
+    // A short or failed slice makes the whole answer incomplete.
+    let mut complete = true;
+    for window in plan(end_ms, request.span_ms, Some(SLICE_MS)) {
+        // A page of months or weeks reaches past 1970; no venue opens there.
+        let (candles, whole) = read(window.from_ms.max(0), window.to_ms).await;
+        complete &= whole;
+        for frame in request.frames(&candles, window.last, complete) {
+            out.send(frame).await.ok()?;
+        }
+    }
+    Some(())
 }
 
 #[cfg(test)]
