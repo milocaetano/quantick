@@ -38,6 +38,26 @@ pub fn listed_markets<H: Lend<MarketPalette> + ?Sized>(host: &mut H) -> MarketSn
     market_palette::listed_markets(host)
 }
 
+/// The list the palette surface draws this frame: none while it is closed and
+/// no hook asks. With the palette open on `query`, what the plugins say of it;
+/// closed, the search ends.
+pub fn palette_markets<H: Lend<MarketPalette> + ?Sized>(
+    host: &mut H,
+    hooks_pending: bool,
+    query: Option<&str>,
+) -> Option<MarketSnapshot> {
+    if query.is_none() {
+        quantick_feed::plugin_search::close();
+    }
+    let mut listed = (hooks_pending || query.is_some()).then(|| listed_markets(host))?;
+    if let Some(query) = query {
+        let opened = std::mem::take(&mut listed.extras.opened);
+        listed.extras = host.lend().search_markets(query, false);
+        listed.extras.opened = opened;
+    }
+    Some(listed)
+}
+
 /// Settle pending automatic contract rolls across every open tab on `host`.
 pub fn settle_auto_rolls<H: MarketTabHost + ?Sized>(host: &mut H) -> Settled {
     contract_roll::settle_auto_rolls(host)

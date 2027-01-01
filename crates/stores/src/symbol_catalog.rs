@@ -97,6 +97,16 @@ impl SymbolCatalog<'_> {
         Ok(())
     }
 
+    /// Keep `symbol` of feed `feed_id` as the market opened last. A file that
+    /// cannot be written costs only the memory of it, and is logged.
+    pub fn remember_opened(&mut self, feed_id: &str, symbol: &str) {
+        let mut added = self.added.clone();
+        let changed = added.remember_opened(feed_id, symbol);
+        if changed && self.save(&added, symbol, "open_not_remembered").is_ok() {
+            *self.added = added;
+        }
+    }
+
     /// Why [`Self::remove`] would refuse `symbol` of feed `feed_id`, changing
     /// nothing: an unknown feed, a symbol it does not list, one the config
     /// ships ([`FeedConfig::ships`](crate::config::FeedConfig::ships), even

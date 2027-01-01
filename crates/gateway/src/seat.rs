@@ -3,7 +3,8 @@
 //! Contract: the one owner of the access lifecycle (off, starting, on,
 //! stopping), the grant the next connection receives, the running gateway's
 //! connections and revocations, and [`AccessSeat::admit`], the one authority
-//! check a queued request passes at the moment it runs. The application
+//! check a queued request passes at the moment it runs. A running gateway's
+//! grant is fixed at its start, so a grant edit while access is on restarts it. The application
 //! thread holds it and reads no window through it. Every transition that ends
 //! access answers [`Door::Closed`]: the holder then drops everything that came
 //! through the door — retained evidence and the semantic baseline.
@@ -51,6 +52,14 @@ pub enum Door {
     Closed,
 }
 
+/// What the last start was given, kept so a grant edit can start again.
+#[derive(Clone)]
+struct Opener {
+    contract: Arc<dyn ServedContract>,
+    options: GatewayOptions,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
 /// The access lifecycle and request authority of one running application.
 pub struct AccessSeat {
     identity: Option<ProcessIdentity>,
@@ -71,6 +80,9 @@ pub struct AccessSeat {
     /// One notification budget per connected client, dropped when the client
     /// disconnects so a long session cannot accumulate them.
     notification_limits: BTreeMap<ConnectionId, TokenBucket>,
+    last_opener: Option<Opener>,
+    /// Set by a grant edit while on: start again once the stop settles.
+    reopen: Option<Opener>,
 }
 
 impl AccessSeat {
@@ -109,6 +121,8 @@ impl AccessSeat {
             notice: None,
             last_drain: DrainObservation::default(),
             notification_limits: BTreeMap::new(),
+            last_opener: None,
+            reopen: None,
         }
     }
 
@@ -270,17 +284,29 @@ impl AccessSeat {
         Ok(())
     }
 
-    /// One membership edit of the next grant, while access is off and only
-    /// for a permission the contract offers.
-    pub fn request_permission(&mut self, permission: PermissionId, selected: bool, offered: bool) {
-        if !self.is_disabled() || !offered {
-            return;
+    /// One membership edit of the grant, only for a permission the contract
+    /// offers and never mid-transition. While access is on, a change restarts
+    /// it under the new grant: every client is revoked and reconnects.
+    pub fn request_permission(
+        &mut self,
+        permission: PermissionId,
+        selected: bool,
+        offered: bool,
+    ) -> Door {
+        if !offered || !(self.is_disabled() || self.is_enabled()) {
+            return Door::Open;
         }
-        if selected {
-            self.configured_scopes.insert(permission);
+        let changed = if selected {
+            self.configured_scopes.insert(permission)
         } else {
-            self.configured_scopes.remove(&permission);
+            self.configured_scopes.remove(&permission)
+        };
+        if !changed || self.is_disabled() {
+            return Door::Open;
         }
+        let door = self.request_disable();
+        self.reopen = self.last_opener.clone();
+        door
     }
 
     /// Start a gateway under the ceiling the grant derives. `wake` is how the
@@ -292,7 +318,7 @@ impl AccessSeat {
         wake: impl Fn() + Send + Sync + 'static,
     ) {
         let ceiling = self.profile();
-        self.start(contract, options, ceiling, wake);
+        self.start(contract, options, ceiling, Arc::new(wake));
     }
 
     fn start(
@@ -300,11 +326,16 @@ impl AccessSeat {
         contract: Arc<dyn ServedContract>,
         options: GatewayOptions,
         profile_ceiling: ProfileId,
-        wake: impl Fn() + Send + Sync + 'static,
+        wake: Arc<dyn Fn() + Send + Sync>,
     ) {
         if !self.is_disabled() {
             return;
         }
+        self.last_opener = Some(Opener {
+            contract: Arc::clone(&contract),
+            options: options.clone(),
+            wake: Arc::clone(&wake),
+        });
         let Some(identity) = self.identity.clone() else {
             return;
         };
@@ -324,7 +355,8 @@ impl AccessSeat {
         self.active_cancellation = Some(cancellation);
         self.state = AccessState::Enabling;
         self.notice = Some("Creating a new private token and loopback endpoint…".to_owned());
-        if let Err(error) = crate::spawn(start, contract, self.lifecycle_tx.clone(), wake) {
+        if let Err(error) = crate::spawn(start, contract, self.lifecycle_tx.clone(), move || wake())
+        {
             self.active_cancellation = None;
             self.state = AccessState::Disabled;
             self.notice = Some(format!("Could not start the local gateway thread: {error}"));
@@ -336,6 +368,7 @@ impl AccessSeat {
     /// bundle is every granted scope at once, and the grant is what has
     /// just been withdrawn.
     pub fn request_disable(&mut self) -> Door {
+        self.reopen = None;
         if let Some(cancellation) = &self.active_cancellation {
             cancellation.store(true, Ordering::Release);
         }
@@ -454,6 +487,10 @@ impl AccessSeat {
         } else {
             "The local gateway stopped unexpectedly; observer access is off.".to_owned()
         });
+        if let Some(opener) = self.reopen.take().filter(|_| expected) {
+            let ceiling = self.profile();
+            self.start(opener.contract, opener.options, ceiling, opener.wake);
+        }
         Door::Closed
     }
 
@@ -511,6 +548,7 @@ impl AccessSeat {
     /// Stop any gateway before the application exits, waiting a bounded
     /// time for it to acknowledge. With access off it returns at once.
     pub fn shutdown_for_exit(&mut self) -> Door {
+        self.reopen = None;
         if let Some(cancellation) = &self.active_cancellation {
             cancellation.store(true, Ordering::Release);
         }

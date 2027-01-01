@@ -3,6 +3,7 @@
 
 use super::copy::RECENT_CLOSED_LIMIT;
 use super::error::OpenChoiceError;
+use super::found::SearchExtras;
 
 /// What a venue can do today.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +117,7 @@ pub struct MarketWorld<'a> {
     /// The bar a new tab takes when its market has none of its own: the
     /// active tab's.
     pub inherited_bar: Option<&'a str>,
+    pub extras: &'a SearchExtras,
 }
 
 /// The same, owned: what the window hands the palette while it is open.
@@ -130,6 +132,7 @@ pub struct MarketSnapshot {
     pub workspaces: Vec<String>,
     /// See [`MarketWorld::inherited_bar`].
     pub inherited_bar: Option<String>,
+    pub extras: SearchExtras,
 }
 
 impl MarketSnapshot {
@@ -142,6 +145,7 @@ impl MarketSnapshot {
             recent: &self.recent,
             starter_feed: &self.starter_feed,
             inherited_bar: self.inherited_bar.as_deref(),
+            extras: &self.extras,
         }
     }
 

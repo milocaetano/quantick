@@ -13,9 +13,24 @@ pub mod day;
 pub mod depth;
 pub mod history;
 pub mod stream;
+pub mod symbols;
 pub mod wire;
 
 pub use bridge::{Options, STARTUP_RECOVERY_TIMEOUT, run};
+
+/// The venue's spelling of `symbol`: capitals, except its thousand-coins
+/// (`kPEPE`), whose `k` stays small.
+#[must_use]
+pub fn coin(symbol: &str) -> String {
+    let thousands = symbol
+        .strip_prefix('k')
+        .is_some_and(|rest| !rest.is_empty() && !rest.chars().any(char::is_lowercase));
+    if thousands {
+        symbol.to_owned()
+    } else {
+        symbol.to_uppercase()
+    }
+}
 use quantick_plugin_kit::connect;
 pub use quantick_plugin_kit::{backoff, plan};
 use quantick_plugin_protocol::PluginCapabilitiesWire;

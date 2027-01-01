@@ -316,7 +316,7 @@ fn the_view_says_where_each_value_comes_from_and_of_a_secret_only_whether_it_is_
         [
             (None, Some(Source::Inherited), None),
             (Some(false), None, None),
-            (Some(true), None, None),
+            (Some(true), Some(Source::Inherited), None),
             (None, Some(Source::Default), ten),
         ]
     );
@@ -338,7 +338,7 @@ fn the_view_says_where_each_value_comes_from_and_of_a_secret_only_whether_it_is_
     )
     .unwrap();
     let shown = shown();
-    assert_eq!(shown[1], (Some(true), None, None));
+    assert_eq!(shown[1], (Some(true), Some(Source::Saved), None));
     let three = Some(SettingValue::Number(3));
     assert_eq!(shown[3], (None, Some(Source::Saved), three));
     // Stored, but no start could carry it.
