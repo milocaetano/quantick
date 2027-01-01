@@ -180,5 +180,7 @@ pub fn quote(
         tick_size,
         data_mode: PluginDataMode::Unknown,
         day_open,
+        valid_from_ms: None,
+        valid_until_ms: None,
     }
 }
