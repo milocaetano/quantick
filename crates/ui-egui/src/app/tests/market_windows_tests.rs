@@ -476,9 +476,9 @@ fn market_windows_main_window_close_asks_once_and_quits_keeping_every_window() {
         let root = input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
         root.events.push(egui::ViewportEvent::Close);
         let now = frame_instant(&ctx);
-        let _ = ctx.test_pass(input, |ctx| {
+        ctx.test_pass(input, |ctx| {
             super::super::native_windows::tick(app, ctx, now)
-        });
+        })
     };
     close_root(&mut app);
     let close = &app.chrome.window_menu.tab_workspace.close;
@@ -492,8 +492,11 @@ fn market_windows_main_window_close_asks_once_and_quits_keeping_every_window() {
     assert_eq!(app.runtime.tabs.windows().windows().len(), 2);
 
     close_root(&mut app);
-    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Enter)]);
-    close_root(&mut app);
+    let told = run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Enter)]);
+    let root = |told: &egui::FullOutput| told.viewport_output[&egui::ViewportId::ROOT].clone();
+    assert!(root(&told).commands.contains(&egui::ViewportCommand::Close));
+    let next = root(&close_root(&mut app)).commands;
+    assert!(!next.contains(&egui::ViewportCommand::CancelClose));
     assert_eq!(app.runtime.tabs.windows().windows().len(), 2);
     let saved = app.workspace_state().capture_workspace();
     let windows: Vec<_> = saved.tabs.iter().map(|tab| tab.window).collect();
