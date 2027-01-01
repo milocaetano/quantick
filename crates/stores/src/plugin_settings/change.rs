@@ -6,7 +6,7 @@ use std::path::Path;
 use quantick_sources::plugin::{
     MIN_SECRET_BYTES, PluginManifest, Secret, SettingKind, SettingSpec, SettingValue,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{SecretVault, destination, home_of, is_text, save, saved, secret_name, spec};
 use crate::StoreError;
@@ -15,7 +15,7 @@ use crate::StoreError;
 pub const MAX_SECRET_BYTES: usize = 2560;
 
 /// Where the value a start is handed comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     Saved,
@@ -27,7 +27,7 @@ pub enum Source {
 }
 
 /// One declared setting and what stands for it. Of a secret only
-/// `secret_set`; of the rest the source, and the value unless it is an
+/// `secret_set` and whether it is saved or inherited; of the rest the source, and the value unless it is an
 /// inherited variable's, which is nobody's to read.
 #[derive(Debug)]
 pub struct Setting<'a> {
@@ -87,7 +87,10 @@ pub fn view<'a>(
                 held.problems.push(format!("setting '{}': {why}", spec.key));
                 None
             });
-            one.secret_set = Some(stored.as_ref().is_some_and(is_text) || from_env.is_some());
+            let saved = stored.as_ref().is_some_and(is_text);
+            let inherited = from_env.is_some().then_some(Source::Inherited);
+            one.source = saved.then_some(Source::Saved).or(inherited);
+            one.secret_set = Some(one.source.is_some());
         } else {
             let (source, value) = match held.values.remove(&spec.key) {
                 Some(value) => (Source::Saved, Some(value)),

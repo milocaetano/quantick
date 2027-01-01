@@ -34,6 +34,8 @@ toml.workspace = true
 # The provider's chat exchange (`strategy_describe::protocol`).
 serde.workspace = true
 serde_json.workspace = true
+# A typed secret is wiped.
+zeroize.workspace = true
 # The wire shapes, for the surfaces that speak only them.
 quantick-control-wire = { path = "../control-wire" }
 # The call an alert definition change runs as, owned beside its handler.

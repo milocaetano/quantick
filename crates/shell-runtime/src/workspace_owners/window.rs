@@ -117,6 +117,16 @@ where
     S::Flow: FlowLayers + ConfigDoor,
     C: WindowChrome<S> + ArrangementChrome<S> + LayoutChrome<S>,
 {
+    /// The settings form goes when the drawer is hidden or turned elsewhere.
+    fn drops_edits(&self, act: &WindowAct) -> bool {
+        let leaves = match act {
+            WindowAct::ToggleDock => true,
+            WindowAct::OpenDockTab(tab) => *tab != DockTab::Plugins,
+            _ => false,
+        };
+        leaves && self.runtime.plugin_panel.form_edited()
+    }
+
     fn act(&mut self, act: WindowAct) -> bool {
         match act {
             WindowAct::ToggleDock => self.chrome.toggle_dock(),

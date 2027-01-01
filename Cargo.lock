@@ -3779,6 +3779,7 @@ dependencies = [
  "quantick-workspace",
  "reqwest",
  "rust_decimal",
+ "serde",
  "serde_json",
  "tokio",
  "toml 0.8.20",
@@ -3975,6 +3976,7 @@ dependencies = [
  "thiserror 2.0.19",
  "toml 0.8.20",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]

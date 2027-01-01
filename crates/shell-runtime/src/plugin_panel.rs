@@ -25,6 +25,7 @@ use quantick_control::registry::CapabilityDescriptor;
 use quantick_control_handlers::TabDirectory;
 use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::lock_script::Files;
+use quantick_control_handlers::plugin_list::settings::FormSlot;
 use quantick_control_handlers::plugin_list::{Folders, Shelf};
 use quantick_control_handlers::trade::Paper;
 use quantick_control_wire::lock_script::ANSWERS;
@@ -33,12 +34,14 @@ use quantick_ui_model::dock::Intent;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::lamps::ScriptLamp;
 use quantick_ui_model::plugin_panel::{self as model, Drawing};
+use quantick_ui_model::plugin_settings_form::SettingsForm;
 use quantick_workspace::dock::DockTab;
 use serde_json::{Map, Value, json};
 
 use crate::hand_calls::{Hand, HandResult};
 use crate::scripts::panel_script_runtime;
 
+mod form;
 mod screen;
 use screen::{Chart, Heard, Market, Press, Question, Screen, Trust};
 
@@ -118,6 +121,9 @@ pub struct PluginPanel {
     /// Keeps a test's read of the folders unanswered.
     #[cfg(test)]
     held: Option<std::sync::mpsc::Sender<Folders>>,
+    /// Whose settings form is wanted, and the one that is open.
+    pub(crate) slot: FormSlot,
+    form: Option<Rc<RefCell<SettingsForm>>>,
     /// What the folders held when last read.
     pub(crate) shelf: Shelf,
     open: bool,
@@ -166,6 +172,10 @@ pub struct Shown {
     /// A fault of the screen, an answer it owes, a refused press or shapes
     /// left out.
     pub said: Option<String>,
+    /// A settings form, painted in place of the drawing.
+    pub form: Option<Rc<RefCell<SettingsForm>>>,
+    /// The drawer is to be opened on this panel.
+    pub raise: bool,
     seen: Rc<Seen>,
     painted: Rc<RefCell<Painted>>,
 }
@@ -286,9 +296,14 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
         state.ask();
     }
     if let Some(id) = choose {
+        if id != model::MANAGER {
+            state.slot.open = None;
+        }
         state.select(Some(id));
         state.round += 1;
     }
+    form::settle(host, open);
+    let state = host.plugin_panel();
     let round = state.round;
     // Each tab's desk is read on its own clock: two windows take turns.
     let seen = Lend::<Paper>::lend(host).active_desk_mut().map(|desk| {
@@ -553,7 +568,7 @@ impl PluginPanel {
     }
 
     /// What this frame paints of the chosen screen.
-    fn panel(&self, painted: Rc<RefCell<Painted>>, now: Instant) -> Option<Shown> {
+    fn panel(&mut self, painted: Rc<RefCell<Painted>>, now: Instant) -> Option<Shown> {
         let chosen = self.chosen.clone()?;
         // Chosen and no plugin's: the manager.
         let found = self.folders.iter().find(|plugin| plugin.id == chosen);
@@ -580,6 +595,8 @@ impl PluginPanel {
             .or_else(|| self.refused.clone())
             .or(unknown);
         let view = drawn.map_or(Value::Null, |drawn| drawn.view.clone());
+        let form = self.form.clone().filter(|_| chosen == model::MANAGER);
+        let raise = std::mem::take(&mut self.slot.raise);
         Some(Shown {
             buttons: model::strip(self.folders.clone()),
             said: said.map(|said| format!("{name}: {said}")),
@@ -590,6 +607,8 @@ impl PluginPanel {
             }),
             chosen,
             name,
+            form,
+            raise,
             drawing,
             painted,
         })

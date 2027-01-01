@@ -9,6 +9,7 @@ use quantick_appearance::scene::TextRun;
 use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke};
 use quantick_appearance::{FontFamily, FontRole, PremultipliedRgba, Token};
 use quantick_control_handlers::plugin_list::SWITCH_CAPABILITY_ID;
+use quantick_control_handlers::plugin_list::settings::FORM_CAPABILITY_ID;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::lock_script::{COUNT, INPUTS, STOP, WATCH};
 use quantick_control_wire::script_editor::SCRIPT_EDITOR_CAPABILITY_ID;
@@ -490,6 +491,8 @@ pub fn press_call(
         (MARK_SET_CAPABILITY_ID, true)
     } else if call == SWITCH_CAPABILITY_ID && plugin == MANAGER {
         (SWITCH_CAPABILITY_ID, true)
+    } else if call == FORM_CAPABILITY_ID && plugin == MANAGER {
+        (FORM_CAPABILITY_ID, true)
     } else {
         let refused = format!("a panel cannot call '{call}'");
         return Err(ModelError::invalid(refused));

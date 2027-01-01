@@ -153,6 +153,7 @@ mod panes_layout_tests;
 mod paper_host_tests;
 mod paper_trading_tests;
 mod pencil_bar_tests;
+mod plugin_settings_keys_tests;
 mod profile_grid_tests;
 mod profile_pointer_tests;
 mod question_keys_tests;

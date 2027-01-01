@@ -71,6 +71,9 @@ pub struct PluginView {
     pub doors: Vec<String>,
     /// The calls its card and its settings may send, by id.
     pub calls: Vec<String>,
+    /// It declares settings, which `plugin.settings.read` reads.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub settings: bool,
 }
 
 /// A screen's files by name and text, or why they did not read.
@@ -153,6 +156,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
             on: None,
             doors: texts(&plugin.doors()),
             calls: texts(plugin.calls),
+            settings: false,
         });
         // Read here only before the first look has answered.
         let now;
@@ -177,6 +181,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
                 on: Some(on),
                 doors: texts(doors),
                 calls: Vec::new(),
+                settings: false,
             }
         });
         let others = installed.installed().iter().map(|plugin| {
@@ -189,6 +194,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
                 on: Some(plugin.enabled),
                 doors: texts(&[if scripts { "scripts" } else { "program" }]),
                 calls: Vec::new(),
+                settings: !plugin.manifest.settings.is_empty(),
             }
         });
         let feeds = installed.offered().map(|(plugin, feed, on)| PluginView {
@@ -207,6 +213,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
             on: Some(on),
             doors: texts(&["feed"]),
             calls: Vec::new(),
+            settings: false,
         });
         Ok(PluginList {
             plugins: (built_in.chain(providers).chain(others).chain(feeds)).collect(),
