@@ -67,6 +67,8 @@ pub struct MappedBatch {
     /// trade already held, or a row could not be read. How many is unknown,
     /// since the venue numbers no sequence.
     pub losses: Vec<Gap>,
+    /// A connection's first batch: the venue's recent trades, made before it.
+    pub recovery: bool,
 }
 
 /// A trade record that cannot honestly become a print.
@@ -130,6 +132,8 @@ pub struct TradeMapper {
     last_timestamp_ms: Option<i64>,
     /// This connection has not yet shown whether it continues the last one.
     resuming: bool,
+    /// The next batch is the first one of its connection.
+    recovery_due: bool,
     /// Trades may be missing since this time; told with the next one published.
     loss_since_ms: Option<i64>,
     seen_capacity: usize,
@@ -153,6 +157,7 @@ impl TradeMapper {
             published: 0,
             last_timestamp_ms: None,
             resuming: false,
+            recovery_due: false,
             loss_since_ms: None,
             seen_capacity: seen_capacity.max(1),
             seen: BTreeMap::new(),
@@ -164,6 +169,7 @@ impl TradeMapper {
     /// so a trade already held among them proves nothing was lost between.
     pub fn resume(&mut self) {
         self.resuming = self.last_timestamp_ms.is_some();
+        self.recovery_due = true;
     }
 
     /// Map a REST page or WebSocket batch in deterministic chronological order.
@@ -179,6 +185,7 @@ impl TradeMapper {
         }
         let mut mapped = MappedBatch {
             trades: Vec::with_capacity(raw.len()),
+            recovery: std::mem::take(&mut self.recovery_due),
             ..MappedBatch::default()
         };
 
