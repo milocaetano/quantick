@@ -14,7 +14,7 @@ The built-in feed listens on port 9100 too: use another port while both are in u
 
 Settings: the listen address (loopback only), `SYMBOL=PORT` entries (one port
 carries one symbol), the aggressor side (`tick_rule` or `flags`), starting the
-tick bridge (`on` or `off`) and the Python interpreter.
+tick bridge (a switch) and the Python interpreter (not a batch file).
 
 ## What it serves
 
@@ -23,15 +23,16 @@ Live trades, the side of each print, the order book, the deal counter, candles,
 decoder (`crates/feed-mt5`), linked.
 
 Symbol search and candles are read from the terminal on demand, also with the
-tick bridge off; when the terminal cannot be read, candles are the ones the
+tick bridge off. A search is answered once a tab of the plugin is open. When the terminal cannot be read, candles are the ones the
 bridge pushed, marked incomplete.
 
 ## The bridge it starts
 
-As the built-in feed: a bridge that dials in within three seconds is left alone,
-one that ends is started again, and five runs in a row that never connect stop
-it with a notice. It ends with the subscription and with the plugin, killed or
-not. None is started on a port the plugin could not open.
+As the built-in feed: a bridge that dials in within three seconds is left alone
+and one that ends is started again. After five runs in a row that did not stay
+connected for a minute, a notice says so once and it is tried once a minute. It
+ends with the subscription and with the plugin, killed or not. None is started
+on a port the plugin could not open.
 
 ## What the built-in feed does and this does not
 

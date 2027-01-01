@@ -33,7 +33,7 @@ if args[:2] == ["query", "symbols"]:
     print(json.dumps({"symbols": [{"symbol": "WIN$N", "description": "Mini", "tick_size": "5"}]}))
 elif args[:2] == ["query", "candles"]:
     print(json.dumps({"interval_ms": 60000, "partial": False,
-                      "candles": [[60000, "1", "2", "1", "2", "9", 4]]}))
+                      "candles": [[60000, "1", "2", "1", "2", "9"]]}))
 else:
     tracker = socket.create_connection(("127.0.0.1", int(os.environ["TRACKER"])))
     tracker.sendall((" ".join(args) + "\n").encode())
@@ -220,7 +220,7 @@ async fn no_second_bridge_is_started_where_one_is_connected() {
 
 #[tokio::test]
 async fn no_bridge_is_started_when_turned_off_or_on_a_port_held_by_another() {
-    let mut off = Quantick::start("off", &[("MT5_BRIDGE_AUTOSTART", "off")]).await;
+    let mut off = Quantick::start("off", &[("MT5_BRIDGE_AUTOSTART", "false")]).await;
     off.subscribe().await;
     off.no_bridge().await;
 
@@ -233,7 +233,7 @@ async fn no_bridge_is_started_when_turned_off_or_on_a_port_held_by_another() {
 
 #[tokio::test]
 async fn symbol_search_and_candles_are_answered_by_the_terminal() {
-    let mut quantick = Quantick::start("query", &[("MT5_BRIDGE_AUTOSTART", "off")]).await;
+    let mut quantick = Quantick::start("query", &[("MT5_BRIDGE_AUTOSTART", "false")]).await;
     quantick
         .say(HostToPluginMsg::ListSymbols {
             request_id: 1,

@@ -13,6 +13,11 @@ const SCRIPT: &str = "quantick_plugin_bridge.py";
 
 /// The script every run starts, or why there is none.
 pub(crate) fn script(settings: &Settings) -> Result<PathBuf, String> {
+    let python = settings.python.to_ascii_lowercase();
+    if python.ends_with(".bat") || python.ends_with(".cmd") {
+        let named = &settings.python;
+        return Err(format!("{named} is a batch file: name python.exe instead"));
+    }
     let script = settings.bridge_dir.join(SCRIPT);
     if script.is_file() {
         Ok(script)

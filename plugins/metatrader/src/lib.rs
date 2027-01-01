@@ -250,6 +250,7 @@ impl Plugin for Bridge {
                 let (terminal, answers) = (self.terminal.clone(), self.answers.clone());
                 tokio::spawn(async move {
                     let found = terminal.symbols().await;
+                    let found = found.as_ref().map(|list| &**list);
                     let reply = list::answer(request_id, query.as_deref(), found);
                     // Nobody to tell once the session ended.
                     let _ = answers.send(reply).await;

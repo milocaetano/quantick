@@ -26,6 +26,10 @@ pub struct Settings {
     /// How long a bridge started by somebody else has to dial in first, and
     /// the wait before one that ended is started again.
     pub grace: Duration,
+    /// That wait once the bridge has failed too often.
+    pub retry: Duration,
+    /// How long a bridge stays connected to count as working.
+    pub stable: Duration,
     /// What was set and could not be read, said to the user.
     pub problems: Vec<String>,
 }
@@ -41,6 +45,8 @@ impl Default for Settings {
             bridge_dir: beside_this_program(),
             clock_cache: None,
             grace: Duration::from_secs(3),
+            retry: Duration::from_secs(60),
+            stable: Duration::from_secs(60),
             problems: Vec::new(),
         }
     }
@@ -77,11 +83,11 @@ impl Settings {
                 .push(format!("side source '{other}' is not tick_rule or flags")),
         }
         match set("MT5_BRIDGE_AUTOSTART").as_deref().map(str::trim) {
-            None | Some("on") => {}
-            Some("off") => settings.autostart = false,
+            None | Some("true") => {}
+            Some("false") => settings.autostart = false,
             Some(other) => settings
                 .problems
-                .push(format!("bridge autostart '{other}' is not on or off")),
+                .push(format!("bridge autostart '{other}' is not true or false")),
         }
         if let Some(python) = set("MT5_PYTHON") {
             settings.python = python.trim().to_owned();

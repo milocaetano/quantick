@@ -2,28 +2,35 @@
 //! one run of `quantick_plugin_query.py`, one at a time.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use quantick_feed_mt5::report_for_line;
 use quantick_plugin_kit::candles::CandleRequest;
 use quantick_plugin_protocol::{Decimal, PluginCandleWire, PluginSymbolInfoWire, PluginToHostMsg};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use tokio::sync::{OnceCell, Semaphore};
+use tokio::sync::{Mutex, Semaphore};
 use tracing::warn;
 
 use crate::{Settings, process};
 
 /// A read still unanswered by then is killed.
 const TIMEOUT: Duration = Duration::from_secs(60);
+/// The list is searched on every keystroke: how long a read one is kept, and
+/// how long a failure is answered without reading again.
+const LIST_KEPT: Duration = Duration::from_secs(3_600);
+const FAILURE_KEPT: Duration = Duration::from_secs(5);
+
+/// The symbol list, or why it could not be read.
+type Listed = Result<Arc<Vec<PluginSymbolInfoWire>>, String>;
 
 #[derive(Deserialize)]
 struct Symbols {
     symbols: Vec<PluginSymbolInfoWire>,
 }
 
-/// `(open ms, open, high, low, close, volume, trade count)`.
-type Row = (i64, Decimal, Decimal, Decimal, Decimal, Decimal, u64);
+/// `(open ms, open, high, low, close, volume)`.
+type Row = (i64, Decimal, Decimal, Decimal, Decimal, Decimal);
 
 #[derive(Deserialize)]
 struct Candles {
@@ -36,8 +43,8 @@ struct Candles {
 pub(crate) struct Terminal {
     settings: Arc<Settings>,
     one_at_a_time: Arc<Semaphore>,
-    /// The list, once read: it is searched on every keystroke.
-    symbols: Arc<OnceCell<Vec<PluginSymbolInfoWire>>>,
+    /// The last answer about the list, and until when it holds.
+    symbols: Arc<Mutex<Option<(Instant, Listed)>>>,
 }
 
 impl Terminal {
@@ -49,12 +56,25 @@ impl Terminal {
         }
     }
 
-    pub(crate) async fn symbols(&self) -> Result<&Vec<PluginSymbolInfoWire>, String> {
-        let read = || async {
-            let answer: Symbols = self.read(vec!["symbols".to_owned()]).await?;
-            Ok(answer.symbols)
+    /// Held while reading, so the searches that wait share the answer.
+    pub(crate) async fn symbols(&self) -> Listed {
+        let mut kept = self.symbols.lock().await;
+        if let Some((_, listed)) = kept.as_ref().filter(|(until, _)| Instant::now() < *until) {
+            return listed.clone();
+        }
+        let listed = match self.read::<Symbols>(vec!["symbols".to_owned()]).await {
+            Ok(answer) if answer.symbols.is_empty() => {
+                Err("the terminal listed no symbols".to_owned())
+            }
+            answer => answer.map(|answer| Arc::new(answer.symbols)),
         };
-        self.symbols.get_or_try_init(read).await
+        let holds = if listed.is_ok() {
+            LIST_KEPT
+        } else {
+            FAILURE_KEPT
+        };
+        *kept = Some((Instant::now() + holds, listed.clone()));
+        listed
     }
 
     /// The terminal's answer to `request`, else `pushed`, the frames of what
@@ -126,7 +146,7 @@ impl Terminal {
 }
 
 fn candle(row: Row, interval_ms: i64) -> PluginCandleWire {
-    let (open_time_ms, open, high, low, close, volume, trades) = row;
+    let (open_time_ms, open, high, low, close, volume) = row;
     PluginCandleWire {
         open_time_ms,
         close_time_ms: open_time_ms.saturating_add(interval_ms - 1),
@@ -137,6 +157,7 @@ fn candle(row: Row, interval_ms: i64) -> PluginCandleWire {
         volume,
         buy_volume: None,
         sell_volume: None,
-        trade_count: Some(trades),
+        // The terminal counts ticks, not trades.
+        trade_count: None,
     }
 }

@@ -13,16 +13,8 @@ import quantick_bridge
 from quantick_bridge_core import BridgeExit, connect_terminal, log, mt5
 from quantick_bridge_rates import RatesMixin
 
-#: The timeframes a candle is read at: milliseconds and the package's constant.
-TIMEFRAMES = (
-    (60_000, "TIMEFRAME_M1"),
-    (300_000, "TIMEFRAME_M5"),
-    (900_000, "TIMEFRAME_M15"),
-    (1_800_000, "TIMEFRAME_M30"),
-    (3_600_000, "TIMEFRAME_H1"),
-    (14_400_000, "TIMEFRAME_H4"),
-    (86_400_000, "TIMEFRAME_D1"),
-)
+#: The timeframes quantick asks for: milliseconds and the package's constant.
+TIMEFRAMES = ((60_000, "TIMEFRAME_M1"), (86_400_000, "TIMEFRAME_D1"))
 
 
 class Reader(RatesMixin):
@@ -94,7 +86,7 @@ def candles(args: argparse.Namespace) -> dict:
         # own candle block has it.
         volume = int(rate["real_volume"]) or int(rate["tick_volume"])
         prices = [f"{rate[key]:.{info.digits}f}" for key in ("open", "high", "low", "close")]
-        rows.append([open_ms, *prices, str(volume), int(rate["tick_volume"])])
+        rows.append([open_ms, *prices, str(volume)])
     return {"interval_ms": interval_ms, "candles": rows, "partial": partial}
 
 

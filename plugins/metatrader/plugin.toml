@@ -10,7 +10,7 @@ command = ["quantick-plugin-metatrader"]
 single_connection = true
 bridged = true
 default_symbols = ["WIN$N", "WDO$N"]
-recovery_hint = "Check that MetaTrader 5 is running and the QuantickBridge is attached to this plugin's port."
+recovery_hint = "Check that MetaTrader 5 is running and logged in. The plugin starts the tick bridge itself unless that setting is off."
 
 [starting_capabilities]
 book_capture = true
@@ -41,10 +41,9 @@ advanced = true
 [[settings]]
 key = "bridge_autostart"
 label = "Start the tick bridge"
-kind = "choice"
+kind = "switch"
 env = "MT5_BRIDGE_AUTOSTART"
-choices = ["on", "off"]
-default = "on"
+default = true
 
 [[settings]]
 key = "python"
