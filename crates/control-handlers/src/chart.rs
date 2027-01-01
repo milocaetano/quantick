@@ -264,6 +264,7 @@ pub fn snapshot<H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized>(
     ChartSnapshot { panes }
 }
 
+#[allow(deprecated)] // `uncounted_prints` is retired: published, always absent.
 fn pane_snapshot<W: ChartPort + ?Sized>(
     entry: &ChartPaneEntry<'_>,
     framing: PaneFraming,

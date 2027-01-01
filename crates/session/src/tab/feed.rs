@@ -99,7 +99,7 @@ impl<S: TabShell> DrainOwners for TabDrain<'_, S> {
         self.tab.paper.seed(trade);
     }
     fn reset_market_state(&mut self) {
-        self.tab.reset_market_state(true);
+        self.tab.reset_market_state();
     }
     fn history_rebuild_failed(&mut self) {
         self.tab

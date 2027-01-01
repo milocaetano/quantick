@@ -30,11 +30,8 @@ fn tab(saved: &mut SavedTab) -> bool {
         .chain(saved.time_bars.as_mut())
         .chain(saved.context_bars.iter_mut());
     let mut replaced = rules(own);
-    for held in saved
-        .workspace_copy
-        .iter_mut()
-        .chain(saved.workspace_parked.values_mut())
-    {
+    let held = [&mut saved.workspace_copy, &mut saved.workspace_settled];
+    for held in (held.into_iter().flatten()).chain(saved.workspace_parked.values_mut()) {
         replaced |= recipe(held);
     }
     replaced

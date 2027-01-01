@@ -679,7 +679,7 @@ fn a_market_reset_lets_go_of_the_tapes_hold() {
     };
     tab.tape_mut().observe_market(quiet);
     assert!(tab.tape().cached_config().live_lane.market_held());
-    tab.reset_market_state(false);
+    tab.reset_market_state();
     assert!(!tab.tape().cached_config().live_lane.market_held());
 }
 

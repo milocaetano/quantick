@@ -46,6 +46,7 @@ fn a_saved_pane_on_a_removed_bar_kind_opens_on_tick_and_says_so() {
         plot_styles: Vec::new(),
     });
     tab.workspace_copy = Some(recipe.clone());
+    tab.workspace_settled = Some(recipe.clone());
     let mut saved = Workspace::new(false, None, 0, vec![tab], None);
     saved.parked.push(saved.tabs[0].clone());
     let text = toml::to_string(&saved).unwrap();
@@ -61,6 +62,11 @@ fn a_saved_pane_on_a_removed_bar_kind_opens_on_tick_and_says_so() {
         let copy = tab.workspace_copy.as_ref().expect("the copy is kept");
         assert_eq!(copy.panes[0].bars.as_deref(), Some(tick.as_str()));
         assert_eq!(copy.panes[0].indicators, recipe.panes[0].indicators);
+        let settled = tab
+            .workspace_settled
+            .as_ref()
+            .expect("kept beside the copy");
+        assert_eq!(settled.panes[0].bars.as_deref(), Some(tick.as_str()));
     }
     assert_eq!(loaded.tabs.len(), 1);
     let said = files.adopt_saved_settings(&loaded).expect("a notice");

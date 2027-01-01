@@ -110,6 +110,7 @@ macro_rules! setting_switches {
         }
 
         /// What the Settings rows show after the call.
+        #[allow(deprecated)] // the derives read the retired field
         #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
         pub struct SettingsResult {
             pub timezone_offset_minutes: i32,
