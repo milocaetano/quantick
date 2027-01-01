@@ -394,3 +394,91 @@ async fn a_dropped_bridge_reconnects_and_its_history_is_recovered_not_replayed_a
         .until(|m| matches!(m, PluginToHostMsg::Pong { seq: 9 }))
         .await;
 }
+
+/// A day reference as `(price, first millisecond, first it no longer holds)`.
+type Reference = (Decimal, i64, i64);
+
+fn settlement(time_ms: i64, price: &str) -> String {
+    format!(r#"{{"type":"settlement","price":"{price}","time_ms":{time_ms}}}"#)
+}
+
+/// A bridge session of a broker `offset_s` from UTC that says `readings`.
+fn settling(offset_s: i64, readings: &[(i64, &str)]) -> Vec<String> {
+    let clock = format!(r#""server_utc_offset_s":{offset_s}"#);
+    let mut lines = vec![hello().replace(r#""server_utc_offset_s":0"#, &clock)];
+    lines.extend(readings.iter().map(|&(at, price)| settlement(at, price)));
+    lines.push(r#"{"type":"bye","reason":"end"}"#.to_owned());
+    lines
+}
+
+/// The references the built-in feed gives a tab for `lines`: it passes each
+/// settlement the decoder windows on unchanged.
+async fn built_in_references(lines: &[String]) -> Vec<Reference> {
+    let mut config = ServerConfig::new("WIN$N");
+    config.listen_addr = "127.0.0.1:0".to_owned();
+    let (tx, mut events) = mpsc::channel(64);
+    let server = tokio::spawn(run_bridge_server(config, tx));
+    let Some(Mt5Event::Status(Mt5Status::Waiting { addr })) = events.recv().await else {
+        panic!("the listener did not open");
+    };
+    let _stream = bridge(&addr, lines).await;
+    let mut references = Vec::new();
+    loop {
+        let event = timeout(WAIT, events.recv()).await.expect("in time");
+        match event.expect("listening") {
+            Mt5Event::Settlement(Some(day)) => {
+                references.push((day.price, day.from_ms, day.until_ms));
+            }
+            Mt5Event::Status(Mt5Status::Lost { .. }) => break,
+            _ => {}
+        }
+    }
+    server.abort();
+    references
+}
+
+fn references(frames: &[PluginToHostMsg]) -> Vec<Reference> {
+    (frames.iter())
+        .filter_map(|frame| match *frame {
+            PluginToHostMsg::QuoteReference {
+                prev_close: Some(price),
+                timestamp_ms,
+                valid_from_ms: Some(from),
+                valid_until_ms: Some(until),
+                ..
+            } => {
+                assert_eq!(timestamp_ms, from);
+                Some((price, from, until))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_settlement_holds_over_the_built_in_window() {
+    // 2026-07-23, server time.
+    const DAY: i64 = 1_784_764_800_000;
+    const HOUR: i64 = 3_600_000;
+    for offset_s in [0, -10_800, 10_800] {
+        let mut quantick = Quantick::start().await;
+        let addr = quantick.subscribe("WIN$N", false).await;
+        // A reading in the session, then the one published after its close;
+        // then a bridge that reconnects in the evening.
+        let sessions = [
+            settling(
+                offset_s,
+                &[(DAY + 10 * HOUR, "130000"), (DAY + 19 * HOUR, "131000")],
+            ),
+            settling(offset_s, &[(DAY + 20 * HOUR, "131000")]),
+        ];
+        for (session, lines) in sessions.iter().enumerate() {
+            let what = format!("offset {offset_s}, session {session}");
+            let expected = built_in_references(lines).await;
+            assert_eq!(expected.len(), 2 - session, "{what}");
+            let _stream = bridge(&addr, lines).await;
+            let seen = quantick.until(lost).await;
+            assert_eq!(references(&seen), expected, "{what}");
+        }
+    }
+}

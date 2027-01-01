@@ -111,6 +111,18 @@ impl PaperAccount {
         self.pnl_reader().word(&self.realized_total())
     }
 
+    /// The Trading panel's day result: [`Self::realized_pnl_text`], except
+    /// that an empty day led by money whose currency is known says so.
+    #[must_use]
+    pub fn realized_pnl_headline(&self) -> String {
+        let total = self.realized_total();
+        let empty = total == PnlTotal::default() && self.pnl_primary() == PnlPrimary::Money;
+        match self.symbol_money().filter(|_| empty) {
+            Some(money) => format!("0 {}", money.currency.code()),
+            None => self.pnl_reader().word(&total),
+        }
+    }
+
     /// The sign of [`Self::realized_pnl_text`]'s leading figure, for its tint.
     #[must_use]
     pub fn realized_pnl_tint(&self) -> Decimal {
