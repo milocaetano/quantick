@@ -245,7 +245,7 @@ impl PaperTrading {
                             .frame(egui::Frame::NONE)
                             .align(egui::Align2::CENTER_CENTER)
                             .min_size(egui::vec2(0.0, shape::FIELD_HEIGHT - 2.0))
-                            .desired_width((ui.available_width() - 40.0).max(40.0)),
+                            .desired_width((ui.available_width() - 34.0).max(40.0)),
                     );
                     ui.separator();
                     let more = ui.add(stepper("+"));

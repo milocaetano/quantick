@@ -117,11 +117,26 @@ impl PositionCard<'_> {
             "" => ("No position", palette.text_primary()),
             unknown => (unknown, palette.warn()),
         };
-        ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new(word).strong().color(ink));
-            let layout = egui::Layout::right_to_left(egui::Align::Center);
-            ui.with_layout(layout, |ui| self.realized_result(ui));
-        });
+        // Beside the word while it fits on one line, under it on a narrow dock.
+        let need = ui
+            .painter()
+            .layout_no_wrap(self.realized_text.clone(), palette.mono_font(14.0), ink)
+            .size()
+            .x;
+        let beside = ui
+            .horizontal(|ui| {
+                ui.label(egui::RichText::new(word).strong().color(ink));
+                let fits = need <= ui.available_width() - ui.spacing().item_spacing.x;
+                if fits {
+                    let layout = egui::Layout::right_to_left(egui::Align::Center);
+                    ui.with_layout(layout, |ui| self.realized_result(ui));
+                }
+                fits
+            })
+            .inner;
+        if !beside {
+            self.realized_result(ui);
+        }
         ui.horizontal_wrapped(|ui| {
             self.today(ui);
             let layout = egui::Layout::right_to_left(egui::Align::Center);

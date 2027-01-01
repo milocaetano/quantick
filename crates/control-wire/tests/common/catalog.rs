@@ -102,7 +102,7 @@ const ROUND_TRIPS: &[WireType] = entries! {
     tick_bubbles: TickBubblesSnapshot TickBubbleReferenceMode ViewportBubbleScaleSnapshot;
     time_axis: TimeAxisTarget TimeAxis;
     widget: WidgetInput WidgetState WidgetChip WidgetRead;
-    window_surface: PanelName ToolboxEdge;
+    window_surface: PanelName SectionName ToolboxEdge;
     workspace: TabTarget ApplyPresetInput MovePaneInput LayoutTabTarget SwitchLayoutTabInput
         LayoutTabSnapshot WorkspaceSnapshot WorkspaceColourDto WorkspaceColourRow WorkspaceTab
         WorkspacePane CanvasPaneKind CanvasPaneMode CanvasDimension CanvasPaneDto CanvasView
