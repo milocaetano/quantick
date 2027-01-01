@@ -178,7 +178,8 @@ fn apply(state: &mut State, io: &mut ReplayIo, intent: Intent) {
     }
 }
 
-/// `replay.day.fetch`; `held` is what the chart in view holds.
+/// `replay.day.fetch`; `held` is what the chart in view holds and `served`
+/// whether `ask.provider` downloads days.
 ///
 /// # Errors
 /// A turned-off plugin, a busy source, a Play over what the chart holds, and a
@@ -187,6 +188,7 @@ pub fn fetch(
     state: &mut State,
     io: &mut ReplayIo,
     held: Option<&'static str>,
+    served: bool,
     ask: &DayFetchInput,
 ) -> Result<DayFetchResult, ControlError> {
     let (provider, asked) = (ask.provider.as_str(), ask.symbol.trim());
@@ -197,6 +199,9 @@ pub fn fetch(
     }
     if let Err(off) = (io.get_data.lookup)(provider) {
         return Err(refused(format!("{off}. {}", off.advice())));
+    }
+    if !served {
+        return Err(refused("the provider downloads no days"));
     }
     if let Some(why) = held.filter(|_| ask.play) {
         return Err(refused(format!("not played: {why}")));
