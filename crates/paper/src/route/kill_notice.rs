@@ -25,6 +25,8 @@ pub enum KillState {
     Flat,
     /// Nothing of quantick's own is open at the broker.
     NothingOpen,
+    /// Something is, under a halt of an earlier run, which closes nothing.
+    LeftOpen,
     Closing,
     /// The broker's bridge has not said that it took the halt.
     NotConfirmed,
@@ -43,6 +45,7 @@ impl KillState {
             Self::Today => "today",
             Self::Flat => "flat",
             Self::NothingOpen => "on",
+            Self::LeftOpen => "open",
             Self::Closing => "closing",
             Self::NotConfirmed => "waiting",
             Self::OtherAccount => "elsewhere",
@@ -65,6 +68,7 @@ impl KillState {
         match self {
             Self::Today => "no entries until tomorrow",
             Self::NothingOpen => "quantick has nothing open",
+            Self::LeftOpen => "open, and nothing is closing it",
             Self::NotConfirmed => "not confirmed by the broker",
             Self::OtherAccount => "for another broker account",
             Self::NotKnown => "what is open is not known",
@@ -106,6 +110,7 @@ impl KillNotice {
         venue: Option<&dyn BrokerVenue>,
         view: &PaperAccount,
         charts: &[&PaperAccount],
+        restored: bool,
     ) -> Option<Self> {
         let latched = venue.is_some_and(|venue| venue.halted());
         if !tripped && !latched {
@@ -129,11 +134,18 @@ impl KillNotice {
             });
         }
         if offered || venue.is_some() {
-            parts.push(broker_part(venue, &name));
+            parts.push(broker_part(venue, &name, restored));
         }
         let state = parts.iter().map(|(state, _)| *state).max()?;
+        // A halt of an earlier run holds no other account than its own.
+        let spared = state == KillState::OtherAccount && venue.is_some() && !latched;
         // Released on the simulators, still held at the broker.
-        let (status, lead) = if tripped || on_broker {
+        let (status, lead) = if spared && on_broker {
+            (
+                "kill switch on for another account".to_owned(),
+                format!("Kill switch on for another broker account: orders on the {name} go."),
+            )
+        } else if tripped || on_broker {
             (
                 "kill switch on · orders blocked".to_owned(),
                 "Kill switch on: orders are blocked.".to_owned(),
@@ -144,8 +156,23 @@ impl KillNotice {
                 format!("Kill switch on for the {name}: orders there are blocked."),
             )
         };
-        let mut row = clear_hold::row(clear_hold::refusal(state, venue, sims_open));
         let kill = venue.map(BrokerVenue::kill_bridge).unwrap_or_default();
+        // A halt of an earlier run may be another plugin's account, which no
+        // login here reaches: the trader may still clear it.
+        let anothers = restored && state == KillState::OtherAccount;
+        let refused = clear_hold::refusal(state, venue, sims_open).filter(|_| !anothers);
+        let mut row = clear_hold::row(refused);
+        if anothers {
+            let logins: Vec<String> = kill
+                .accounts
+                .iter()
+                .map(|one| one.login.to_string())
+                .collect();
+            row.subs.push(format!(
+                "It is for account {}: check it at its broker first, clearing here ends its kill switch.",
+                logins.join(", ")
+            ));
+        }
         let for_nobody = kill.accounts.is_empty() && !kill.held_here;
         if row.subs == [clear_hold::NOT_KNOWN] && facts.is_some() && for_nobody {
             row.subs.push(NO_ACCOUNT.to_owned());
@@ -169,7 +196,7 @@ impl KillNotice {
 /// What is open at the broker, and whether the halt is for the account
 /// logged in. Only quantick's own is read on every symbol, so only that is
 /// called closed: another robot's or the trader's own hand may hold more.
-fn broker_part(venue: Option<&dyn BrokerVenue>, name: &str) -> (KillState, String) {
+fn broker_part(venue: Option<&dyn BrokerVenue>, name: &str, restored: bool) -> (KillState, String) {
     let not_known = |why: &str| (KillState::NotKnown, why.to_owned());
     let Some(venue) = venue.filter(|venue| venue.link_state() == LinkState::Up) else {
         return not_known(
@@ -212,6 +239,13 @@ fn broker_part(venue: Option<&dyn BrokerVenue>, name: &str) -> (KillState, Strin
         not_known(&format!(
             "What is open on the {name} is not known: check the terminal."
         ))
+    } else if open && restored {
+        (
+            KillState::LeftOpen,
+            format!(
+                "Something on the {name} is open and nothing is closing it: close it yourself."
+            ),
+        )
     } else if kill.late {
         (
             KillState::NotClosed,

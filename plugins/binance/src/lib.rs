@@ -11,7 +11,6 @@ pub mod backfill;
 pub mod book_feed;
 pub mod bridge;
 pub mod continuity;
-pub mod day;
 pub mod depth;
 pub mod history;
 pub mod klines;

@@ -21,8 +21,7 @@ pub(super) const NOT_KNOWN: &str =
 pub(super) const NO_LINK: &str = "Not yet: there is no link with the broker.";
 pub(super) const OTHER_ACCOUNT: &str = "Log in to that account first: it is not confirmed flat.";
 /// A halt for no account closes nothing, so it never ends by itself.
-pub(super) const NO_ACCOUNT: &str =
-    "Press the kill switch again on this account, which locks the day too, then clear it.";
+pub(super) const NO_ACCOUNT: &str = "Press the kill switch again on this account, which closes its open positions and locks the day, then clear it.";
 
 /// Why the switch may not be cleared while `state` is what stands, if it may
 /// not. Another account the halt is for too is left to the bridge: only it
@@ -33,7 +32,7 @@ pub(super) fn refusal(
     sims_open: bool,
 ) -> Option<&'static str> {
     match state {
-        KillState::Today | KillState::Flat | KillState::NothingOpen => None,
+        KillState::Today | KillState::Flat | KillState::NothingOpen | KillState::LeftOpen => None,
         KillState::Closing | KillState::NotClosed => {
             let open = sims_open || venue.is_some_and(open_there);
             Some(if open { CLOSING } else { MAY_FILL })
@@ -62,6 +61,14 @@ pub(super) fn open_there(venue: &dyn BrokerVenue) -> bool {
 pub(super) fn way_out(halt_file: &std::path::Path) -> String {
     format!(
         "An account that can no longer be logged in to: ask its broker that nothing is open there. When every other account here has nothing open too, close quantick and delete {}.",
+        halt_file.display()
+    )
+}
+
+/// What to do about a halt of an earlier run while no broker answers.
+pub(super) fn never_started(halt_file: &std::path::Path) -> String {
+    format!(
+        "If the plugin never starts: check the broker's own terminal, close quantick and delete {}.",
         halt_file.display()
     )
 }
