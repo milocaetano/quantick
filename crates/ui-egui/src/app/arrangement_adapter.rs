@@ -32,7 +32,7 @@ use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::settings_window::Model as SettingsModel;
 use quantick_ui_model::tool_rail::ToolboxDock;
 use quantick_workspace::canvas::CanvasRect;
-use quantick_workspace::dock::DockTab;
+use quantick_workspace::dock::{DockTab, TicketSection};
 use quantick_workspace::market_list::RecentMarkets;
 use std::time::Instant;
 
@@ -157,6 +157,9 @@ impl WindowChrome<EguiShell> for ArrangementLender<'_> {
     }
     fn open_dock_tab(&mut self, tab: DockTab) {
         self.dock.open_tab(tab);
+    }
+    fn open_ticket(&mut self, section: Option<TicketSection>) {
+        self.dock.show_ticket(section);
     }
     fn set_rail_dock(&mut self, dock: ToolboxDock) {
         self.toolrail.set_dock(dock);

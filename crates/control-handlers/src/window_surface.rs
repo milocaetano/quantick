@@ -24,14 +24,14 @@ use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::window_surface::{
     DOCK_TAB_OPEN, DOCK_TOGGLE, DockTabInput, INDICATOR_SETTINGS, IndicatorSettingsInput,
-    LEGEND_COLLAPSE, PanelName, REPLAY_BROWSER_OPEN, REPLAY_CLOSE, REPLAY_FORMAT_HELP,
+    LEGEND_COLLAPSE, PanelName, REPLAY_BROWSER_OPEN, REPLAY_CLOSE, REPLAY_FORMAT_HELP, SectionName,
     SurfaceInput, SurfaceResult, TOOLRAIL_DOCK_SET, TOOLRAIL_VISIBLE_TOGGLE, ToolboxDockInput,
     ToolboxEdge, WINDOW_ACTED_EVENT_KIND, WINDOW_OPEN, WindowOpenInput,
 };
 use quantick_control_wire::windows::{self, WINDOWS};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::window_act::WindowAct;
-use quantick_workspace::dock::DockTab;
+use quantick_workspace::dock::{DockTab, TicketSection};
 use serde_json::json;
 
 /// The act `window.open` runs for `id` among `windows`; an unknown id is
@@ -44,6 +44,15 @@ pub fn open_act(id: &str, windows: &[windows::Window]) -> Result<WindowAct, Cont
             let known = windows::known_ids(windows);
             ControlError::invalid_request(format!("no window has that id; the windows are {known}"))
         })
+}
+
+const fn ticket_section(name: SectionName) -> Option<TicketSection> {
+    match name {
+        SectionName::Risk => Some(TicketSection::Risk),
+        SectionName::ChartClicks => Some(TicketSection::ChartClicks),
+        SectionName::DisplayFiles => Some(TicketSection::DisplayFiles),
+        SectionName::None => None,
+    }
 }
 
 /// The call that runs `act` as the trader's hand.
@@ -63,7 +72,23 @@ pub fn by_hand(act: WindowAct) -> Invoke {
                 DockTab::Strategies => PanelName::Strategies,
                 DockTab::Plugins => PanelName::Plugins,
             };
-            Invoke::new(CommandId::new(DOCK_TAB_OPEN.id), &DockTabInput { panel })
+            let input = DockTabInput {
+                panel,
+                section: None,
+            };
+            Invoke::new(CommandId::new(DOCK_TAB_OPEN.id), &input)
+        }
+        WindowAct::OpenTicket(section) => {
+            let input = DockTabInput {
+                panel: PanelName::Trading,
+                section: Some(match section {
+                    Some(TicketSection::Risk) => SectionName::Risk,
+                    Some(TicketSection::ChartClicks) => SectionName::ChartClicks,
+                    Some(TicketSection::DisplayFiles) => SectionName::DisplayFiles,
+                    None => SectionName::None,
+                }),
+            };
+            Invoke::new(CommandId::new(DOCK_TAB_OPEN.id), &input)
         }
         WindowAct::SetToolboxDock(dock) => {
             let edge = match dock {
@@ -174,7 +199,18 @@ impl<H: Lend<Surfaces> + ?Sized> Call<H> for DockTabInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<SurfaceResult, ControlError> {
-        let act = WindowAct::OpenDockTab(dock_tab(input.panel));
+        let tab = dock_tab(input.panel);
+        let act = match input.section {
+            None => WindowAct::OpenDockTab(tab),
+            Some(section) if tab == DockTab::Trading => {
+                WindowAct::OpenTicket(ticket_section(section))
+            }
+            Some(_) => {
+                return Err(ControlError::invalid_request(
+                    "only the trading panel has sections".to_owned(),
+                ));
+            }
+        };
         surface(host, cx, DOCK_TAB_OPEN.id, act)
     }
 }

@@ -218,6 +218,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
         dock.visible().then(|| DockLend {
             open: dock.tab(),
             alerts_open: chrome.alerts_open,
+            ticket: dock.ticket(),
             route: chrome.route,
         })
     }
