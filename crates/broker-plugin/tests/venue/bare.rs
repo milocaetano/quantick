@@ -2,8 +2,8 @@
 
 use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
-    CLOSE_NO_STOP, CLOSE_PAIR, CLOSE_STOP_NOT_KNOWN, CLOSE_STOP_UNSENT, NO_STOP_NO_LINK,
-    NO_STOP_ORDER, STOP_COMING, STOP_NOT_KNOWN, STOP_SHORT as SHORT,
+    CLOSE_LAST_SEEN, CLOSE_NO_STOP, CLOSE_PAIR, CLOSE_STOP_NOT_KNOWN, CLOSE_UNSETTLED,
+    NO_STOP_NO_LINK, NO_STOP_ORDER, STOP_COMING, STOP_NOT_KNOWN, STOP_SHORT as SHORT,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -351,6 +351,28 @@ fn a_close_says_each_stop_the_broker_is_not_known_to_hold_and_nothing_else() {
     let (mut refused, placed) = entry_in_flight();
     refused.order(report(&placed, OrderStatus::Rejected, 0));
     let sell = |quantity| outside("7001", OrderSide::Sell, quantity);
+    let cancel = || {
+        let mut rig = protected(2, stop_only()).0;
+        set_levels(&mut rig, Bracket::none());
+        rig
+    };
+    let mut cancel_unanswered = cancel();
+    cancel_unanswered.wait_out();
+    let mut cancel_refused = cancel();
+    let request = cancel_refused.cancels()[0].0;
+    cancel_refused.result(request, Some("no"));
+    let mut partly = holding(0);
+    let entry = OrderIntent::market(Side::Buy, dec(5)).with_bracket(stop_only());
+    let (_, placed) = partly.submit(entry);
+    partly.order(report(&placed, OrderStatus::PartiallyFilled, 2));
+    let set = partly.sets()[0].clone();
+    for row in crate::protect::rows(&set, OrderStatus::Working) {
+        partly.order(row);
+    }
+    let mut plain = holding(0);
+    plain.submit(OrderIntent::market(Side::Buy, dec(2)));
+    let mut not_taken = holding(0);
+    not_taken.say(PluginToHostMsg::PositionReport(position(2)));
     for (case, rig, said) in [
         ("flat", holding(0), None),
         ("resting limit", limit_entry(0), None),
@@ -364,6 +386,12 @@ fn a_close_says_each_stop_the_broker_is_not_known_to_hold_and_nothing_else() {
         ("in doubt", stop_as(OrderStatus::Unknown, false), none),
         ("triggered", stop_as(OrderStatus::Working, true), none),
         ("cancel sent", cancel_sent, none),
+        ("cancel unanswered", cancel_unanswered, none),
+        ("cancel refused", cancel_refused, None),
+        ("market entry filled in part", partly, Some(CLOSE_UNSETTLED)),
+        ("plain market entry", plain, Some(CLOSE_UNSETTLED)),
+        ("position not taken in", not_taken, Some(CLOSE_LAST_SEEN)),
+        ("unlinked pair, stop short", apart_and_short(), none),
         (
             "dead, stop seen working",
             lost(protected(2, stop_only()).0),
@@ -379,7 +407,7 @@ fn a_close_says_each_stop_the_broker_is_not_known_to_hold_and_nothing_else() {
         (
             "entry in flight",
             entry_in_flight().0,
-            Some(CLOSE_STOP_UNSENT),
+            Some(CLOSE_UNSETTLED),
         ),
         ("entry refused", refused, None),
         (
@@ -389,13 +417,36 @@ fn a_close_says_each_stop_the_broker_is_not_known_to_hold_and_nothing_else() {
         ),
         ("unlinked pair", read_apart(), Some(CLOSE_PAIR)),
     ] {
-        assert_eq!(rig.core.close_warning().as_deref(), said, "{case}");
+        let words = rig.core.close_warning();
+        // Every sentence leads with its contract.
+        let tail = words.as_deref().map(|words| {
+            let (contract, tail) = words.split_once(": ").expect(case);
+            assert!(contract.starts_with(crate::rig::SYMBOL), "{case}: {words}");
+            tail
+        });
+        assert_eq!(tail, said, "{case}");
+    }
+    for (net, held) in [(2, "long"), (-2, "short")] {
+        let said = read(&[], net).core.close_warning().expect(held);
+        assert!(said.contains(&format!(" ({held}): ")), "{said}");
     }
     let away = away(holding(2));
-    let said = away.core.close_warning().expect("another contract");
-    let contract = format!("{} was last seen", crate::rig::SYMBOL);
-    assert!(said.starts_with(&contract), "{said}");
+    let said = format!("{}: {CLOSE_LAST_SEEN}", crate::rig::SYMBOL);
+    assert_eq!(away.core.close_warning(), Some(said));
     assert_eq!(sent(&away), [0; 5]);
+}
+
+/// The pair of `read_apart` on a position that grew past it.
+fn apart_and_short() -> Rig {
+    let mut rig = read_apart();
+    rig.say(PluginToHostMsg::PositionReport(position(3)));
+    let (_, set) = protected(2, both());
+    let mut rows = crate::protect::rows(&set, OrderStatus::Working);
+    for (row, id) in rows.iter_mut().zip(["old-7", "old-9"]) {
+        row.id = Some(id.to_owned());
+    }
+    rig.next_snapshot_of(&rows, 3);
+    rig
 }
 
 /// A stop and a target an earlier run sent, each on its own.

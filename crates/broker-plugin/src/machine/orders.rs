@@ -131,6 +131,8 @@ pub(super) struct Tracked {
     pub(super) cancelled: bool,
     /// That of a protective order was refused or never answered.
     pub(super) cancel_failed: bool,
+    /// The last cancel of it was never answered.
+    pub(super) cancel_unanswered: bool,
     /// The position was taken as the plugin said it since this was known, so it may
     /// include a fill that is reported later.
     pub(super) maybe_counted: bool,
@@ -193,6 +195,12 @@ impl Tracked {
     /// Whether it is the stop of a protective set.
     pub(super) fn is_stop(&self) -> bool {
         self.role == wire::OrderRole::Stop
+    }
+
+    /// Whether it is an entry that may still fill at the market, or one in doubt.
+    pub(super) fn is_unsettled_entry(&self) -> bool {
+        let at_market = self.order.kind == EntryKind::Market && !self.left().quantity.is_zero();
+        self.role == wire::OrderRole::Entry && (self.stage == Stage::InDoubt || at_market)
     }
 
     /// Whether it is an entry at the market, or a resting one that began to fill.
@@ -385,6 +393,7 @@ impl PluginCore {
             venue_ref: None,
             cancelled: false,
             cancel_failed: false,
+            cancel_unanswered: false,
             maybe_counted: false,
             armed: false,
             triggered: false,
@@ -677,6 +686,7 @@ impl PluginCore {
             return vec![VenueEvent::Rejected(RejectReason::UnknownOrder(id))];
         };
         (one.cancelled, one.cancel_failed) = (true, false);
+        one.cancel_unanswered = false;
         let (account, tag) = (one.account.clone(), one.tag.clone());
         let request = self.take_request(sent_ms);
         self.cancels.insert(request, (id, sent_ms));
@@ -729,6 +739,7 @@ impl PluginCore {
                 }));
                 if let Some(one) = orders.get_mut(id) {
                     one.cancel_failed = one.is_protective();
+                    one.cancel_unanswered = true;
                 }
             }
             !over
