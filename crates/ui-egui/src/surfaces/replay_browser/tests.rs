@@ -7,10 +7,11 @@ mod lifecycle {
     use crate::surfaces::View as _;
     use quantick_feed::FeedCommand;
     use quantick_feed::replay_download::{
-        DownloadError, DownloadEvent, DownloadJob, DownloadRequest, SessionSource,
+        DownloadError, DownloadJob, DownloadRequest, SessionSource,
     };
     use quantick_replay::clock::ReplayControl;
     use quantick_replay::{ParseOptions, Session};
+    use quantick_sources::plugin::ReplayAnswer;
     use quantick_ui_model::launch_scenario::Replay as _;
     use quantick_ui_model::{Slot, replay_browser::BrowserTab};
     use std::{
@@ -250,7 +251,7 @@ mod lifecycle {
     }
     fn land(browser: &mut ReplayBrowser, path: PathBuf) {
         let (sender, receiver) = std::sync::mpsc::channel();
-        sender.send(DownloadEvent::Done { tape: path }).unwrap();
+        sender.send(ReplayAnswer::Done { tape: path }).unwrap();
         drop(sender);
         browser.view.io.get_data.job = Some(DownloadJob::stopped_for_test(receiver));
     }

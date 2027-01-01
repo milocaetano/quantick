@@ -29,7 +29,7 @@ use quantick_paper::report::calendar::month_name;
 use quantick_replay::download_selection::{DaySelection, DayStatus, prints};
 
 use crate::theme;
-use quantick_feed::replay_desk::{BROKER_CLOCKS, CONTEXT_CHOICES, DayBeforeStage, Phase};
+use quantick_feed::replay_desk::{CONTEXT_CHOICES, DayBeforeStage, Phase};
 pub use quantick_feed::replay_desk::{GetDataAction, GetDataPanel};
 
 /// Draw the tab; [`GetDataPanel::pump`] moves the downloads on.
@@ -37,7 +37,7 @@ pub use quantick_feed::replay_desk::{GetDataAction, GetDataPanel};
 /// `offered` are the instruments worth one click — the chart's own first,
 /// then the catalogue, then whatever the replay folder already holds.
 pub fn draw(panel: &mut GetDataPanel, ui: &mut egui::Ui, out_dir: &str, offered: &[String]) {
-    draw_source_row(ui);
+    draw_source_row(ui, &panel.source.label());
     ui.add_space(8.0);
     draw_symbol_row(panel, ui, out_dir);
     draw_offered_row(panel, ui, out_dir, offered);
@@ -46,12 +46,12 @@ pub fn draw(panel: &mut GetDataPanel, ui: &mut egui::Ui, out_dir: &str, offered:
     ui.add_space(8.0);
     draw_context_row(panel, ui);
     draw_day_before_row(panel, ui);
-    draw_clock_row(panel, ui);
+    draw_question_row(panel, ui);
     ui.add_space(10.0);
     draw_estimate_and_button(panel, ui, out_dir);
 }
 
-fn draw_source_row(ui: &mut egui::Ui) {
+fn draw_source_row(ui: &mut egui::Ui, source: &str) {
     let palette = theme::get(ui.ctx());
     ui.horizontal_wrapped(|ui| {
         ui.label(
@@ -59,7 +59,7 @@ fn draw_source_row(ui: &mut egui::Ui) {
                 .color(palette.text_muted())
                 .small(),
         );
-        ui.label(egui::RichText::new("MetaTrader 5").color(palette.text_primary()));
+        ui.label(egui::RichText::new(source).color(palette.text_primary()));
         ui.label(
             egui::RichText::new("— the terminal you are logged in to")
                 .color(palette.text_muted())
@@ -329,42 +329,25 @@ fn draw_day_before_row(panel: &mut GetDataPanel, ui: &mut egui::Ui) {
     );
 }
 
-/// The broker-clock control, shown only once the provider has said it
-/// cannot measure one.
-///
-/// Measuring needs a fresh tick, which needs an open market — and a replay
-/// is downloaded after the close. Rather than send the trader to a command
-/// line for a flag, the question is asked here, in the one place they are
-/// already standing, and the answer is labelled as *stated* rather than
-/// measured: the timestamps in the file are only as right as this is.
-fn draw_clock_row(panel: &mut GetDataPanel, ui: &mut egui::Ui) {
+/// The source's question, shown only once it has failed for want of the
+/// answer: asked where the trader already stands, not as a command-line flag.
+fn draw_question_row(panel: &mut GetDataPanel, ui: &mut egui::Ui) {
     let palette = theme::get(ui.ctx());
-    if !panel.clock_needed {
+    let Some(ask) = &panel.ask else {
         return;
-    }
+    };
     ui.add_space(8.0);
-    ui.label(
-        egui::RichText::new("Broker clock")
-            .color(palette.text_muted())
-            .small(),
-    );
+    small_muted(ui, &ask.label);
     ui.horizontal(|ui| {
-        for (offset, label) in BROKER_CLOCKS {
-            if ui
-                .selectable_label(panel.declared_clock == Some(offset), label)
-                .clicked()
-            {
-                panel.declared_clock = Some(offset);
+        for choice in &ask.choices {
+            let picked = panel.answer.as_ref() == Some(&choice.value);
+            if ui.selectable_label(picked, &choice.label).clicked() {
+                panel.answer = Some(choice.value.clone());
             }
         }
     });
     ui.label(
-        egui::RichText::new(
-            "quantick could not measure it — the market is closed. This is what \
-             the times in the file will be written in, so it is stated, not measured. \
-             B3 brokers run at -03:00.",
-        )
-        .color(if palette.resolved.dark {
+        egui::RichText::new(&ask.note).color(if palette.resolved.dark {
             palette.text_muted()
         } else {
             palette.text_support()

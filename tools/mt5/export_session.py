@@ -72,6 +72,28 @@ LEGACY_BRIDGE_CACHE_PATH = (
 #: invisible from the interface.
 BRIDGE_CACHE_PATHS = [LEGACY_BRIDGE_CACHE_PATH]
 
+# What Quantick asks on screen when no clock can be measured, answered as
+# `--utc-offset-s`.
+BROKER_CLOCK_QUESTION = {
+    "key": "utc-offset-s",
+    "label": "Broker clock",
+    "note": "quantick could not measure it — the market is closed. This is what "
+    "the times in the file will be written in, so it is stated, not measured. "
+    "B3 brokers run at -03:00.",
+    "choices": [
+        {"value": str(hours * 3600), "label": label}
+        for hours, label in [
+            (-3, "-03:00"),
+            (-5, "-05:00"),
+            (0, "UTC"),
+            (1, "+01:00"),
+            (2, "+02:00"),
+            (3, "+03:00"),
+            (8, "+08:00"),
+        ]
+    ],
+}
+
 #: The durable home, once `--clock-cache` states one. Named rather than read
 #: back out of the list above by position: "index 0 is the durable one" is a
 #: contract nothing enforces.
@@ -177,18 +199,32 @@ def emit(event_code: str, **fields) -> None:
     )
 
 
+def refuse(
+    event_code: str, headline: str, every_day: bool = False, **fields
+) -> None:
+    """A failure Quantick shows: what happened, and the `fix` beside it."""
+    emit(event_code, replay="failed", headline=headline, every_day=every_day, **fields)
+
+
 def load_mt5():
     """Attach to the running terminal, or explain what to do about it."""
     try:
         import MetaTrader5 as mt5
     except ImportError:
-        emit("EXPORT_PKG_MISSING", fix="pip install MetaTrader5")
+        refuse(
+            "EXPORT_PKG_MISSING",
+            "the MetaTrader 5 Python package is not installed",
+            every_day=True,
+            fix="pip install MetaTrader5",
+        )
         raise SystemExit(2) from None
 
     if not mt5.initialize():
         code, message = mt5.last_error()
-        emit(
+        refuse(
             "EXPORT_ATTACH_FAILED",
+            "quantick could not reach the MetaTrader 5 terminal",
+            every_day=True,
             last_error_code=code,
             last_error_msg=message,
             fix="open and log in to the MetaTrader 5 terminal, then try again",
@@ -260,8 +296,11 @@ def server_utc_offset_s(mt5, symbol: str, override: int | None) -> int:
         )
         return offset
 
-    emit(
+    refuse(
         "EXPORT_UTC_OFFSET_UNMEASURED",
+        "quantick does not know this broker's clock offset yet",
+        every_day=True,
+        ask=BROKER_CLOCK_QUESTION,
         fix="connect this symbol live once so the clock offset is measured, "
         "or pass --utc-offset-s (B3 brokers use -10800)",
     )
@@ -306,8 +345,10 @@ def resolve_symbol(mt5, symbol: str) -> int:
     """Make sure the terminal will serve this symbol; return its price digits."""
     info = mt5.symbol_info(symbol)
     if info is None:
-        emit(
+        refuse(
             "EXPORT_SYMBOL_UNKNOWN",
+            f"the terminal does not serve {symbol}",
+            every_day=True,
             symbol=symbol,
             fix="check the spelling against the terminal's Market Watch; "
             "expired contracts are often hidden until 'Show all' is on",
@@ -315,8 +356,10 @@ def resolve_symbol(mt5, symbol: str) -> int:
         raise SystemExit(3)
     if not mt5.symbol_select(symbol, True):
         code, message = mt5.last_error()
-        emit(
+        refuse(
             "EXPORT_SYMBOL_UNAVAILABLE",
+            f"the terminal does not serve {symbol}",
+            every_day=True,
             symbol=symbol,
             last_error_code=code,
             last_error_msg=message,
@@ -341,9 +384,10 @@ def probe(mt5, symbol: str, offset_s: int) -> int:
         ]
     emit(
         "EXPORT_DAYS_AVAILABLE",
+        replay="days",
         symbol=symbol,
         window_days=PROBE_WINDOW_DAYS,
-        days=days,
+        days=[{"day": day, "detail": "trades"} for day in days],
         note="days the broker holds daily bars for; a day absent here has no tape either",
     )
     return 0
@@ -370,8 +414,9 @@ def export_tape(
     ticks = mt5.copy_ticks_range(symbol, start, end, mt5.COPY_TICKS_TRADE)
     if ticks is None:
         code, message = mt5.last_error()
-        emit(
+        refuse(
             "EXPORT_TAPE_FAILED",
+            "the terminal served no ticks for that day",
             symbol=symbol,
             day=day,
             last_error_code=code,
@@ -411,11 +456,18 @@ def export_tape(
         volume = tick["volume_real"] or tick["volume"]
         prints.append((stamp, price, bid, ask, volume, side))
         if len(prints) % PROGRESS_EVERY == 0:
-            emit("EXPORT_TAPE_PROGRESS", symbol=symbol, day=day, ticks=len(prints))
+            emit(
+                "EXPORT_TAPE_PROGRESS",
+                replay="progress",
+                symbol=symbol,
+                day=day,
+                trades=len(prints),
+            )
 
     if not prints:
-        emit(
+        refuse(
             "EXPORT_TAPE_EMPTY",
+            f"{symbol} has no trades on {day}",
             symbol=symbol,
             day=day,
             fix="this day has no executed trades — a holiday, a weekend, or "
@@ -519,6 +571,8 @@ def export_tape(
     size = write_atomically(path, "\n".join(rows) + "\n")
     emit(
         "EXPORT_TAPE_WRITTEN",
+        replay="progress",
+        trades=written,
         symbol=symbol,
         day=day,
         path=str(path),
@@ -592,6 +646,7 @@ def export_context(
     size = write_atomically(path, "\n".join(rows) + "\n")
     emit(
         "EXPORT_CONTEXT_WRITTEN",
+        replay="context",
         symbol=symbol,
         path=str(path),
         candles=candles,
@@ -635,6 +690,11 @@ def main() -> int:
     if not args.probe and not args.day:
         parser.error("--day is required unless --probe is given")
 
+    # Quantick names its data folder; the live bridge leaves the clock there.
+    data_dir = os.environ.get("QUANTICK_PLUGIN_DATA_DIR")
+    if not args.clock_cache and data_dir:
+        args.clock_cache = str(Path(data_dir) / "mt5-clock.json")
+
     # In front of the legacy path, not instead of it: a trader whose clock was
     # measured before the cache moved must not be asked to measure it again.
     if args.clock_cache:
@@ -663,6 +723,7 @@ def main() -> int:
         )
         emit(
             "EXPORT_DONE",
+            replay="done",
             symbol=args.symbol,
             day=args.day,
             tape=str(tape),

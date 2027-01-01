@@ -40,9 +40,9 @@ pub use quantick_sources::plugin::{
     PluginTradeSide, PluginTradeWire, validate_plugin_id,
 };
 pub use supervisor::{
-    HANDSHAKE_TIMEOUT, LaunchOptions, MAX_LINE_BYTES, PluginHello, SHUTDOWN_GRACE_TIMEOUT,
-    SessionReader, SessionTransport, SessionWriter, SupervisedProcess, connect_accepted_stream,
-    generate_secret_hex, plugin_data_path, set_data_home,
+    DATA_DIR_ENV, HANDSHAKE_TIMEOUT, LaunchOptions, MAX_LINE_BYTES, PluginHello,
+    SHUTDOWN_GRACE_TIMEOUT, SessionReader, SessionTransport, SessionWriter, SupervisedProcess,
+    connect_accepted_stream, generate_secret_hex, plugin_data_path, set_data_home,
 };
 
 /// Parse one NDJSON line received from a provider plugin.

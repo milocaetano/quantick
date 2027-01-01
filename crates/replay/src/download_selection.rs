@@ -180,8 +180,8 @@ pub struct DayTemplate {
     pub symbol: String,
     /// Sessions of run-up candles in front of each day.
     pub context_sessions: u32,
-    /// The broker clock the trader stated, if they had to.
-    pub utc_offset_s: Option<i32>,
+    /// What the user answered to the source's questions.
+    pub answers: Vec<(String, String)>,
     /// The folder every tape goes into.
     pub out_dir: PathBuf,
 }
