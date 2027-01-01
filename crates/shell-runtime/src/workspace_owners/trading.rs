@@ -175,6 +175,7 @@ where
     fn replay_fetch(&mut self, ask: &DayFetchInput) -> Result<DayFetchResult, ControlError> {
         let tabs = &self.runtime.tabs;
         let held = tabs.get(tabs.active_index()).and_then(replay_desk::held);
-        replay_desk::fetch(self.replay, self.replay_io, held, ask)
+        let served = quantick_feed::plugin::replay_provider(&ask.provider).0;
+        replay_desk::fetch(self.replay, self.replay_io, held, served, ask)
     }
 }

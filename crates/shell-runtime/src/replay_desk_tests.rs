@@ -25,7 +25,7 @@ fn a_fetch_that_plays_is_refused_over_a_position_and_starts_nothing() {
 
     for symbol in ["ABC", "../x"] {
         ask.symbol = symbol.into();
-        let refusal = fetch(&mut state, &mut io, held, &ask).expect_err(symbol);
+        let refusal = fetch(&mut state, &mut io, held, true, &ask).expect_err(symbol);
         let details = refusal.context.details.expect("details");
         assert_eq!(details["code"], "replay.refused", "{symbol}");
     }
@@ -54,8 +54,8 @@ fn a_failed_look_up_is_answered_once_before_it_is_asked_anew() {
         ..DayFetchInput::default()
     };
 
-    let answer = fetch(&mut state, &mut io, None, &ask).expect("answered");
+    let answer = fetch(&mut state, &mut io, None, true, &ask).expect("answered");
     assert_eq!((answer.busy, &*answer.status), (false, "no such market"));
-    let again = fetch(&mut state, &mut io, None, &ask).expect("asked anew");
+    let again = fetch(&mut state, &mut io, None, true, &ask).expect("asked anew");
     assert_ne!(again.status, "no such market");
 }
