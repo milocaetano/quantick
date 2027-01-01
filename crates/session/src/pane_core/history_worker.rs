@@ -30,6 +30,21 @@ impl<T: WorkerThreads> HistoryWorker<T> {
     pub fn poll(&mut self, state: &ChartState) -> bool {
         self.fail || (self.publication.poll(state) && !self.held)
     }
+    pub fn recut_failed(&self) -> bool {
+        self.publication.recut_failed() || (self.fail && self.publication.recut_pending().is_some())
+    }
+    pub fn cancel_recut(&mut self) {
+        if self.publication.recut_pending().is_some() {
+            self.fail = false;
+        }
+        self.publication.cancel_recut();
+    }
+    pub fn take_recut(&mut self, state: &ChartState) -> Option<ChartState> {
+        if self.held {
+            return None;
+        }
+        self.publication.take_recut(state)
+    }
     pub fn pending(&self) -> bool {
         !self.fail && self.publication.pending()
     }

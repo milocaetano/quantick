@@ -16,6 +16,12 @@ One program serves two feeds, `binance` and `binance-futures`; a symbol ending i
 - Symbol search over `exchangeInfo`, spot and perpetual, read once a session, with each market's
   price tick.
 - A host that answers 429 or 418 is left alone for as long as it asks.
+- Days to replay (`quantick-plugin-binance replay`, quantick's `[replay]` command): one UTC
+  day of trades from [data.binance.vision](https://data.binance.vision), checked against its
+  published checksum, and 1m candles of the days before from the API. Missing trade ids are
+  named in the file (`# gap=from,to`, epoch ms). The dataset
+  [terms](https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md)
+  allow personal, non-commercial use and your own trading: do not share or sell the files.
 
 Not settable yet: the 30 s of trade silence that reconnects.
 
