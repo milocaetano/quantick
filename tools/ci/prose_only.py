@@ -25,7 +25,7 @@ import affected_crates  # noqa: E402  (sibling script, not a package)
 
 # Never prose, whatever the extension: these roots hold code, fixtures, the
 # workflow itself and generated contracts.
-PROSE_NEVER = ("crates/", "tools/", "bridge/", "schemas/", "assets/", ".github/", ".cargo/")
+PROSE_NEVER = ("crates/", "tools/", "plugins/metatrader/bridge/", "schemas/", "assets/", ".github/", ".cargo/")
 
 # Crates the gate job tests on every event, so reaching them needs no build.
 GATE_CRATES = {"quantick-guards"}

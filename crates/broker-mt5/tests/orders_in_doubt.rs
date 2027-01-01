@@ -115,7 +115,7 @@ fn an_answer_is_a_listed_refusal_or_a_doubt() {
 #[test]
 fn a_refusal_before_the_terminal_was_asked_is_never_a_doubt() {
     let cases: Vec<Value> = serde_json::from_str(include_str!(
-        "../../../bridge/mt5/tests/unsent_refusals.json"
+        "../../../plugins/metatrader/bridge/tests/unsent_refusals.json"
     ))
     .unwrap();
     assert!(!cases.is_empty());

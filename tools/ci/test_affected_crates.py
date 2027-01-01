@@ -34,7 +34,7 @@ PACKAGES = {
 REFERENCES = {
     "engine/tests/fixtures/tick.csv": ["crates/ui-egui/src/parity_tests.rs"],
     "docs/quality/envelope.md": ["crates/ui-egui/src/envelope_tests.rs"],
-    "bridge/mt5/tests": ["crates/feed-mt5/tests/bridge_paging.rs"],
+    "plugins/metatrader/bridge/tests": ["crates/feed-mt5/tests/bridge_paging.rs"],
 }
 
 
@@ -72,7 +72,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(names(["docs/quality/envelope.md"]), ["quantick-guards", "quantick-ui-egui"])
 
     def test_a_directory_a_test_walks_selects_that_test(self):
-        self.assertEqual(names(["bridge/mt5/tests/test_paging.py"]), ["quantick-feed-mt5", "quantick-guards"])
+        self.assertEqual(names(["plugins/metatrader/bridge/tests/test_paging.py"]), ["quantick-feed-mt5", "quantick-guards"])
 
     def test_a_workspace_input_runs_everything(self):
         for path in ("Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".cargo/config.toml"):
@@ -142,21 +142,22 @@ class Hits(unittest.TestCase):
                 self.assertEqual(self.hits(changed, text), [])
 
     def test_an_ancestor_continued_toward_the_change_counts(self):
-        text = 'walk("bridge/mt5/tests/test_paging.py")'
-        self.assertEqual(self.hits(["bridge/mt5/tests/test_paging.py"], text),
-                         ["bridge/mt5", "bridge/mt5/tests", "bridge/mt5/tests/test_paging.py"])
+        text = 'walk("plugins/metatrader/bridge/tests/test_paging.py")'
+        self.assertEqual(self.hits(["plugins/metatrader/bridge/tests/test_paging.py"], text),
+                         ["plugins/metatrader", "plugins/metatrader/bridge", "plugins/metatrader/bridge/tests",
+                          "plugins/metatrader/bridge/tests/test_paging.py"])
 
     def test_a_pattern_that_stops_inside_the_changed_name_counts(self):
-        for text in ('glob("bridge/mt5/tests/test_*.py")', 'format!("bridge/mt5/tests/test_{name}.py")',
-                     'path.starts_with("bridge/mt5/tests/test_")'):
+        for text in ('glob("plugins/metatrader/bridge/tests/test_*.py")', 'format!("plugins/metatrader/bridge/tests/test_{name}.py")',
+                     'path.starts_with("plugins/metatrader/bridge/tests/test_")'):
             with self.subTest(text=text):
-                self.assertIn("bridge/mt5/tests", self.hits(["bridge/mt5/tests/test_paging.py"], text))
+                self.assertIn("plugins/metatrader/bridge/tests", self.hits(["plugins/metatrader/bridge/tests/test_paging.py"], text))
 
     def test_an_ancestor_a_test_walks_counts(self):
-        for text in ('walk("bridge/mt5/tests")', 'walk("bridge/mt5/tests/")',
-                     'format!("bridge/mt5/tests/{name}")', "see bridge/mt5/tests.", "bridge/mt5/tests"):
+        for text in ('walk("plugins/metatrader/bridge/tests")', 'walk("plugins/metatrader/bridge/tests/")',
+                     'format!("plugins/metatrader/bridge/tests/{name}")', "see plugins/metatrader/bridge/tests.", "plugins/metatrader/bridge/tests"):
             with self.subTest(text=text):
-                self.assertIn("bridge/mt5/tests", self.hits(["bridge/mt5/tests/test_paging.py"], text))
+                self.assertIn("plugins/metatrader/bridge/tests", self.hits(["plugins/metatrader/bridge/tests/test_paging.py"], text))
 
 
 @unittest.skipUnless(shutil.which("cargo"), "cargo is not installed")

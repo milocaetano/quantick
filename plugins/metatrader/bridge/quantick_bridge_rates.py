@@ -158,7 +158,7 @@ class RatesMixin:
         Batched, and bounded: quantick drops a session whose line exceeds 64
         KiB, so a whole block on one line would take the connection down with
         it. MAX_BARS_PER_RATE_LINE is sized against that cap — see
-        bridge/mt5/PROTOCOL.md for the arithmetic.
+        plugins/metatrader/bridge/PROTOCOL.md for the arithmetic.
 
         Volume follows what the venue actually prints, matching how live ticks
         are treated for the same instrument: an exchange tape reports traded

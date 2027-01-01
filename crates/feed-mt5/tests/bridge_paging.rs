@@ -8,7 +8,7 @@
 //! only on Windows beside an installed MetaTrader. The Python side stubs that
 //! away (`sys.modules`); this shells out to it.
 //!
-//! Every `test_*.py` under `bridge/mt5/tests/` is discovered and run, rather
+//! Every `test_*.py` under `plugins/metatrader/bridge/tests/` is discovered and run, rather
 //! than one script being named here. A suite added beside the others is then
 //! covered the moment it exists — which is the difference between a check and
 //! a check someone has to remember to wire up.
@@ -56,7 +56,7 @@ fn repo_root() -> PathBuf {
 /// suites share and has no tests of its own, so running it would pass
 /// vacuously and imply coverage that is not there.
 fn suites() -> Vec<PathBuf> {
-    let dir = repo_root().join("bridge/mt5/tests");
+    let dir = repo_root().join("plugins/metatrader/bridge/tests");
     let mut found: Vec<PathBuf> = std::fs::read_dir(&dir)
         .unwrap_or_else(|error| {
             panic!("the bridge's tests are missing: {}: {error}", dir.display())

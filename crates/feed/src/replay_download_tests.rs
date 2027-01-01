@@ -65,7 +65,7 @@ fn the_built_in_command_runs_its_script_with_the_user_s_data_folder() {
     let first = commands.first().expect("an interpreter to try");
     assert_eq!(first.get_program(), "python");
     let script = first.get_args().next().expect("the script");
-    assert!(Path::new(script).ends_with("tools/mt5/export_session.py"));
+    assert!(Path::new(script).ends_with("plugins/metatrader/tools/export_session.py"));
     let dir = (first.get_envs()).find(|(key, _)| *key == "QUANTICK_PLUGIN_DATA_DIR");
     assert_eq!(
         dir.and_then(|(_, value)| value),
@@ -83,7 +83,7 @@ fn a_missing_script_says_where_to_put_it() {
     assert_eq!(
         err,
         DownloadError::ScriptMissing {
-            looked_for: "tools/mt5/export_session.py".to_string()
+            looked_for: "plugins/metatrader/tools/export_session.py".to_string()
         }
     );
     assert!(err.advice().contains("repository"), "{}", err.advice());

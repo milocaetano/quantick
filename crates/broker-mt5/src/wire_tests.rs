@@ -42,7 +42,7 @@ fn a_submit_line_carries_decimals_as_strings_and_the_stamp() {
 /// encodes. A doc that drifts from the code fails here.
 #[test]
 fn protocol_md_examples_match_the_codec() {
-    let doc = include_str!("../../../bridge/mt5/PROTOCOL.md");
+    let doc = include_str!("../../../plugins/metatrader/bridge/PROTOCOL.md");
     let section = doc
         .split("## Execution channel")
         .nth(1)

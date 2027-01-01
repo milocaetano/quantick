@@ -112,20 +112,20 @@ jobs:
           $missing = $linked | Sort-Object -Unique | Where-Object { $_ -cnotin $notices }
           if ($missing) { throw "no licence text for: $($missing | Out-String)" }
       - name: Package the zip
-        # The app looks for bridge/mt5, tools/mt5 and the shipped plugins beside
+        # The app looks for MetaTrader's bridge and tools and the shipped plugins beside
         # its executable. build.py names those plugins.
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         shell: pwsh
         run: |
           $out = $env:PACKAGE
-          foreach ($folder in "dist", "$out/bridge/mt5", "$out/tools/mt5", "$out/examples", "$out/licenses/ubuntu-fonts", "$out/licenses/egui-fonts", "$out/licenses/egui-phosphor") {
+          foreach ($folder in "dist", "$out/plugins/metatrader/bridge", "$out/plugins/metatrader/tools", "$out/examples", "$out/licenses/ubuntu-fonts", "$out/licenses/egui-fonts", "$out/licenses/egui-phosphor") {
             New-Item -ItemType Directory -Path $folder | Out-Null
           }
           Copy-Item target/release/quantick-app.exe, target/release/quantick-mcp.exe, LICENSE, THIRD-PARTY-NOTICES, README.md "$out/"
           Copy-Item crates/ui-egui/config/feeds.toml "$out/quantick.example.toml"
-          Copy-Item bridge/mt5/*.py, bridge/mt5/*.mq5, bridge/mt5/*.md "$out/bridge/mt5/"
-          Copy-Item tools/mt5/export_session.py "$out/tools/mt5/"
+          Copy-Item plugins/metatrader/bridge/*.py, plugins/metatrader/bridge/*.mq5, plugins/metatrader/bridge/*.md "$out/plugins/metatrader/bridge/"
+          Copy-Item plugins/metatrader/tools/export_session.py "$out/plugins/metatrader/tools/"
           Copy-Item examples/replay "$out/examples/" -Recurse
           Copy-Item crates/ui-egui/assets/fonts/*.txt "$out/licenses/ubuntu-fonts/"
           # The other embedded fonts come from two crates, which carry their licences.
@@ -155,15 +155,15 @@ jobs:
           $root = "unzipped/$env:PACKAGE"
           $expected = @(
             "quantick-app.exe", "quantick-mcp.exe", "quantick.example.toml", "LICENSE", "THIRD-PARTY-NOTICES", "README.md"
-            "bridge\mt5\PROTOCOL.md", "bridge\mt5\QuantickBridge.mq5", "bridge\mt5\README.md"
-            "tools\mt5\export_session.py"
+            "plugins\metatrader\bridge\PROTOCOL.md", "plugins\metatrader\bridge\QuantickBridge.mq5", "plugins\metatrader\bridge\README.md"
+            "plugins\metatrader\tools\export_session.py"
             "examples\replay\README.md", "examples\replay\SYNTHETIC\20000101.csv"
             "licenses\ubuntu-fonts\COPYRIGHT.txt", "licenses\ubuntu-fonts\UFL.txt"
             "licenses\egui-fonts\egui-icons.txt", "licenses\egui-fonts\emoji-icon-font-mit-license.txt"
             "licenses\egui-fonts\Hack-Regular.txt", "licenses\egui-fonts\OFL.txt", "licenses\egui-fonts\UFL.txt"
             "licenses\egui-phosphor\LICENSE-APACHE", "licenses\egui-phosphor\LICENSE-MIT"
           )
-          $expected += Get-ChildItem bridge/mt5/*.py | ForEach-Object { "bridge\mt5\$($_.Name)" }
+          $expected += Get-ChildItem plugins/metatrader/bridge/*.py | ForEach-Object { "plugins\metatrader\bridge\$($_.Name)" }
           $plugins = @(python tools/release/build.py --list) -replace "/", "\"
           $expected += $plugins
           $different = Compare-Object $expected @(Get-ChildItem $root -Recurse -File -Name)

@@ -2,7 +2,7 @@
 flattens the bridge's own orders and positions on every symbol and nobody
 else's, blocks entries and loosened stops, and only a resume clears it.
 
-Run directly (`python bridge/mt5/tests/test_kill_switch.py`) or through
+Run directly (`python plugins/metatrader/bridge/tests/test_kill_switch.py`) or through
 `cargo test -p quantick-feed-mt5 --test bridge_paging`, which runs every suite
 in this folder.
 """

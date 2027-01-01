@@ -6,7 +6,7 @@ stand-in account of `desk.py`. Never the real terminal, a fixed port or the
 user's own folders. The cases run side by side; the whole suite is under a
 minute.
 
-Run directly (`python bridge/mt5/tests/test_outlives_app.py`) or through
+Run directly (`python plugins/metatrader/bridge/tests/test_outlives_app.py`) or through
 `cargo test -p quantick-feed-mt5 --test bridge_paging`.
 """
 

@@ -14,7 +14,7 @@ use crate::wire::{AccountName, Request, State};
 
 /// How long the bridge's sweep may take before the trader is sent to the
 /// terminal: its longest wait between two closes (`UNSEEN_REST_S` in
-/// `bridge/mt5/quantick_bridge_kill.py`).
+/// `plugins/metatrader/bridge/quantick_bridge_kill.py`).
 const SWEEP_LATE_MS: i64 = 12_000;
 
 pub(super) fn name_of(facts: &AccountFacts) -> AccountName {

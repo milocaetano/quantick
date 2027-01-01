@@ -111,7 +111,7 @@ pub(super) fn log_status(symbol: &str, status: &Mt5Status) {
             event_code = "MT5_WAITING_FOR_BRIDGE",
             symbol,
             addr = %addr,
-            "waiting for the QuantickBridge EA (see bridge/mt5/README.md)"
+            "waiting for the QuantickBridge EA (see plugins/metatrader/bridge/README.md)"
         ),
         Mt5Status::Connected {
             symbol: hello_symbol,
