@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use quantick_feed_plugin::{
+use quantick_plugin_host::{
     HostToPluginMsg, PluginCandleWire, PluginCapabilitiesWire, PluginNoticeLevel, PluginSessionHub,
     PluginToHostMsg, PluginTradeSide, PluginTradeWire, connect_accepted_stream,
     generate_secret_hex,
@@ -15,7 +15,7 @@ use tokio::time::timeout;
 
 use super::*;
 
-#[path = "../../feed-plugin/tests/support/hello.rs"]
+#[path = "../../plugin-host/tests/support/hello.rs"]
 mod hello;
 
 #[test]

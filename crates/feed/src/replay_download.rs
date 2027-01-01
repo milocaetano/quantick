@@ -6,7 +6,7 @@
 //! stderr speaks [`ReplayAnswer`].
 
 use quantick_engine::invariant::Invariant;
-use quantick_feed_plugin::{DATA_DIR_ENV, MAX_LINE_BYTES};
+use quantick_plugin_host::{DATA_DIR_ENV, MAX_LINE_BYTES};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read as _};
 use std::path::{Path, PathBuf};
@@ -237,7 +237,7 @@ impl SessionSource for ManifestSource {
         };
         if let (Some((folder, hash)), Some(replay)) = (&self.plugin, declared) {
             let (id, argv) = (&self.manifest.id, &replay.command);
-            let mut command = quantick_feed_plugin::tool_command(id, argv, folder, hash.as_deref())
+            let mut command = quantick_plugin_host::tool_command(id, argv, folder, hash.as_deref())
                 .map_err(|error| DownloadError::Refused(error.to_string()))?;
             // It runs in its own folder, where a relative path names another.
             let mut request = request.clone();
@@ -466,7 +466,7 @@ fn pump(
     let mut spawned = None;
     for command in &mut commands {
         command.stdout(Stdio::null()).stderr(Stdio::piped());
-        quantick_feed_plugin::hide_console(command);
+        quantick_plugin_host::hide_console(command);
         match command.spawn() {
             Ok(child) => {
                 spawned = Some(child);

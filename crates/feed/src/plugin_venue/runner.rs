@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use quantick_broker_plugin::ExecEvent;
-use quantick_feed_plugin::{
+use quantick_plugin_host::{
     ExecSession, HostToPluginMsg, LaunchOptions, PluginManifest, PluginToHostMsg, SILENCE_LIMIT_MS,
     SessionEvent, exec_session, may_still_run,
 };

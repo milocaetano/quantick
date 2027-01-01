@@ -117,7 +117,7 @@ impl Crate {
 /// depth. Rank 0 links no sibling at all: `guards` has to answer before anything is built, and
 /// `platform` keeps domain types and the UI toolkit out of the OS-window calls.
 ///
-/// The `feed-*` crates' consumers are [`FEED_HOSTS`], by prefix.
+/// A venue's ([`is_venue`]) consumers are [`FEED_HOSTS`], by name.
 pub const RANK: &[Crate] = &[
     Crate::new("ui-egui", 9, Window, Native).consumed_only_by(Named(&[])),
     Crate::new("shell-runtime", 8, ShellRuntime, Native).test_features(&["test-support"]),
@@ -145,7 +145,7 @@ pub const RANK: &[Crate] = &[
     Crate::new("broker-plugin", 2, Headless, Native)
         .consumed_only_by(Named(&["feed", "plugin-conformance"])),
     Crate::new("chart-interaction", 2, Headless, Wasm),
-    Crate::new("feed-plugin", 2, Unscanned, Native),
+    Crate::new("plugin-host", 2, Unscanned, Native),
     Crate::new("mcp", 2, Unscanned, Native).consumed_only_by(Named(&[])),
     Crate::new("orderflow", 2, Headless, Wasm),
     Crate::new("script-lint", 2, Headless, Native),
@@ -173,11 +173,16 @@ pub const RANK: &[Crate] = &[
     Crate::new("test-support", 0, DevOnly, Native),
 ];
 
+/// Whether `krate` is held to the feed rules: a `feed-*` venue, or the plugin host.
+fn is_venue(krate: &str) -> bool {
+    krate.starts_with("feed-") || krate == "plugin-host"
+}
+
 /// The crates that may link a `feed-*` venue.
 const FEED_HOSTS: &[&str] = &["feed"];
 
 /// The `feed-*` and `broker-*` crates of today. The list only shrinks.
-const PROVIDER_CRATES: &[&str] = &["broker-mt5", "broker-plugin", "feed-mt5", "feed-plugin"];
+const PROVIDER_CRATES: &[&str] = &["broker-mt5", "broker-plugin", "feed-mt5"];
 
 /// The crate whose shipped sibling dependencies are capped.
 const TOP_OF_THE_GRAPH: &str = "ui-egui";
@@ -230,10 +235,10 @@ pub fn shell_layer() -> Vec<&'static str> {
     names(|row| matches!(row.kind, Window | ShellRuntime))
 }
 
-/// The only crates that may link `krate`, in a table that ships or in a dev one, if it is restricted. A `feed-*` crate is by its name
+/// The only crates that may link `krate`, in a table that ships or in a dev one, if it is restricted. A venue ([`is_venue`]) is by its name
 /// alone, so a venue with no row yet is covered too.
 fn allowed_consumers(krate: &str, ships: bool) -> Option<Vec<&'static str>> {
-    if krate.starts_with("feed-") {
+    if is_venue(krate) {
         return Some(FEED_HOSTS.to_vec());
     }
     Some(match row(krate)?.consumed_only_by? {
@@ -460,7 +465,7 @@ fn links_outside_the_layer(manifests: &[Manifest], layer: &[&str]) -> BTreeSet<S
 fn feeds_reach_the_domain_only(manifests: &[Manifest]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for manifest in manifests {
-        if !manifest.name.starts_with("feed-") {
+        if !is_venue(&manifest.name) {
             continue;
         }
         for dependency in path_dependencies(manifest) {

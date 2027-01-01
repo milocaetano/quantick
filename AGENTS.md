@@ -50,7 +50,7 @@ Load only relevant `.agents/skills/` adapters.
 | `broker-mt5` | MT5 broker `TradingVenue`; owns one socket. |
 | `broker-plugin` | `TradingVenue` over an execution plugin: entries, cancels and exits, one exit at a time; told the time. |
 | `feed` | `FeedEvent`/`FeedCommand`, adapters. |
-| `feed-mt5`, `feed-plugin` | Produce trades. |
+| `feed-mt5`, `plugin-host` | Produce trades. |
 | `plugin-protocol` | The provider plugin wire: manifest, messages, execution types; links no sibling. |
 | `plugin-api` | What a plugin built into quantick links: its doors, the order gate, the top bar's lamp, a form's rows, the texts quantick keeps for it, and a lock's message and question, plain data; links no sibling. |
 | `plugin-conformance` | The execution contract as tests: a fake core, a fake broker and plugin, scenarios for its rules; dev-only. |

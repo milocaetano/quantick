@@ -1,6 +1,6 @@
 //! Feed-host adapter for out-of-process provider plugins.
 //!
-//! **Owner & contract:** Bridges [`quantick_feed_plugin::PluginSessionHub`] to
+//! **Owner & contract:** Bridges [`quantick_plugin_host::PluginSessionHub`] to
 //! the provider-agnostic [`FeedHandle`] port. Maintains a process-wide
 //! registry of active hubs keyed by `plugin_id` so multiple chart tabs for the
 //! same plugin multiplex onto **one** supervised
@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use quantick_engine::Bar;
-use quantick_feed_plugin::{
+use quantick_plugin_host::{
     PluginError, PluginManifest, PluginNotice, PluginSessionHub, PluginSubscription,
     SubscriberCommand,
 };
@@ -158,7 +158,7 @@ pub fn replay_provider(provider: &str) -> (bool, String) {
 #[must_use]
 pub fn spawn(symbol: &str, manifest: &PluginManifest, install_dir: &Path) -> FeedHandle {
     let (events_tx, events) = mpsc::channel(2048);
-    let (book_tx, book_events) = mpsc::channel(quantick_feed_plugin::BOOK_EVENT_CHANNEL_CAPACITY);
+    let (book_tx, book_events) = mpsc::channel(quantick_plugin_host::BOOK_EVENT_CHANNEL_CAPACITY);
     let (notices_tx, notices) = mpsc::channel(32);
     let (caps_tx, capabilities) =
         watch::channel(FeedCapabilities::from(manifest.starting_capabilities));
@@ -311,7 +311,7 @@ async fn ask_candles(
 #[must_use]
 pub fn spawn_with_hub(symbol: &str, hub: &PluginSessionHub) -> FeedHandle {
     let (events_tx, events) = mpsc::channel(2048);
-    let (book_tx, book_events) = mpsc::channel(quantick_feed_plugin::BOOK_EVENT_CHANNEL_CAPACITY);
+    let (book_tx, book_events) = mpsc::channel(quantick_plugin_host::BOOK_EVENT_CHANNEL_CAPACITY);
     let (notices_tx, notices) = mpsc::channel(32);
     let (caps_tx, capabilities) = watch::channel(starting_capabilities(PLUGIN_PROVIDER));
     let (commands, commands_rx) = mpsc::channel(64);
