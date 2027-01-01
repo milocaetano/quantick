@@ -28,7 +28,9 @@
 //! A writer that looked for missing trades says so: one `# gap=from,to` line
 //! (epoch ms: the last print before the hole and the first after it) per
 //! stretch missing, or one empty `# gap=` line when it found none. A file with
-//! no `gap=` line was never checked, which is not the same as complete.
+//! no `gap=` line was never checked, which is not the same as complete. A
+//! `gap=` line that cannot be read is ignored: the file still plays, its
+//! readable holes are kept, and without one it counts as never checked.
 //!
 //! # Aggressor side
 //!
@@ -182,8 +184,6 @@ pub enum FormatErrorKind {
     OutOfOrder,
     /// `# timezone=` does not name a fixed UTC offset.
     Timezone,
-    /// `# gap=` is neither empty nor `from,to`.
-    Gap,
     /// `# interval_ms=` is missing, or does not name a positive whole number
     /// of milliseconds. Context files only (see [`crate::context`]).
     Interval,
@@ -204,7 +204,6 @@ impl FormatErrorKind {
             FormatErrorKind::Side => "bad_side",
             FormatErrorKind::OutOfOrder => "out_of_order",
             FormatErrorKind::Timezone => "bad_timezone",
-            FormatErrorKind::Gap => "bad_gap",
             FormatErrorKind::Interval => "bad_interval",
         }
     }
@@ -236,9 +235,6 @@ impl FormatErrorKind {
             }
             FormatErrorKind::Timezone => {
                 "Declare the offset as `# timezone=-03:00`, or drop the line to mean UTC."
-            }
-            FormatErrorKind::Gap => {
-                "Write a hole as `# gap=from,to` in epoch ms, or `# gap=` alone for none."
             }
             FormatErrorKind::Interval => {
                 "Declare what one candle covers as `# interval_ms=60000`; it is never assumed."
@@ -461,6 +457,7 @@ pub fn parse_header(text: &str) -> Result<FileHeader, FormatError> {
     let mut timezone_declared = false;
     let mut side_source = None;
     let mut gaps: Option<Vec<(i64, i64)>> = None;
+    let mut unread_gap = false;
 
     for (index, raw) in text.lines().enumerate() {
         let line = raw.trim();
@@ -495,20 +492,18 @@ pub fn parse_header(text: &str) -> Result<FileHeader, FormatError> {
                     timezone_declared = true;
                 }
                 "side_source" | "aggressor_source" => side_source = Some(value.to_string()),
-                "gap" => {
-                    let found = gaps.get_or_insert_default();
-                    if !value.is_empty() {
-                        found.push(parse_gap(value).ok_or_else(|| {
-                            let detail = format!("`{value}` is not `from,to` in epoch ms");
-                            FormatError::at(line_no, FormatErrorKind::Gap, detail)
-                        })?);
-                    }
-                }
+                "gap" if value.is_empty() => _ = gaps.get_or_insert_default(),
+                "gap" => match parse_gap(value) {
+                    Some(gap) => gaps.get_or_insert_default().push(gap),
+                    None => unread_gap = true,
+                },
                 _ => {}
             }
             continue;
         }
         // First non-comment line is the column header.
+        // An unread line leaves "none missing" unknown.
+        gaps = gaps.filter(|found| !(unread_gap && found.is_empty()));
         if let Some(found) = gaps.as_mut() {
             found.sort_unstable_by_key(|&(_, to)| to);
         }

@@ -452,8 +452,10 @@ fn classify(path: &Path, size_bytes: u64, library: &mut Library) {
                 notes.push("no timezone, read as UTC".to_string());
             }
             let holed = header.gaps.as_ref().map_or(0, Vec::len);
-            if holed > 0 {
-                notes.push(session::holes(holed));
+            match &header.gaps {
+                None => notes.push("holes not checked".to_owned()),
+                Some(_) if holed > 0 => notes.push(session::holes(holed)),
+                Some(_) => {}
             }
             if !header.columns.ignored().is_empty() {
                 notes.push(format!(
