@@ -438,6 +438,26 @@ fn a_long_tape_keeps_its_bars_until_the_new_ones_land() {
     assert!(!tab.loading.is_active(LoadingTask::BarRebuild));
 }
 
+/// A tab left mid-cut is only drained, so the cut must leave nothing for a
+/// frame to settle.
+#[test]
+fn a_tab_left_mid_cut_clears_the_rebuild_when_the_bars_land() {
+    // Either frame of the selector's two can be the last one drawn.
+    for frames in 1..=2 {
+        let mut tab = tab_with_a_long_tape();
+        assert!(tab.set_pane_bar_spec(0, TICK.of(100)).unwrap());
+        for _ in 0..frames {
+            tab.apply_spec_changes();
+        }
+        tab.flow_pane.hold_history_publication(false);
+        frames_until_shown(&mut tab, TICK.of(100));
+        assert!(
+            !tab.loading.is_active(LoadingTask::BarRebuild),
+            "left after {frames} frames"
+        );
+    }
+}
+
 #[test]
 fn a_switch_taken_back_before_it_lands_changes_nothing() {
     let mut tab = tab_with_a_long_tape();
@@ -480,18 +500,24 @@ fn late_bars_wait_for_the_hand_and_then_keep_the_market_time() {
         );
         std::thread::yield_now();
     }
+    let mut moved = edge;
     for _ in 0..10 {
-        // An order just aimed, whichever pane it is on: one hand.
+        // An order just aimed, whichever pane it is on: one hand. The view
+        // still drags under it.
         tab.time_panes[0].keep_hand(true);
+        let slots = tab.flow_pane.slots();
+        (tab.flow_pane.model.viewport).pan_pixels(width * 20.0, slots);
+        moved = tab.flow_pane.right_edge_time();
         tab.drain_feed(0);
         assert_eq!(tab.flow_pane.series.state.spec(), &TICK.of(1));
-        assert_eq!(tab.flow_pane.right_edge_time(), edge);
+        assert_eq!(tab.flow_pane.right_edge_time(), moved);
         let held = tab.flow_pane.price_view_of(LaneSide::Trail).manual_range();
         assert_eq!(held, zoom, "nor the price, under his hand");
     }
     tab.drain_feed(0);
     assert_eq!(tab.flow_pane.series.state.spec(), &TICK.of(10));
-    let (was, now) = (edge.unwrap(), tab.flow_pane.right_edge_time().unwrap());
+    assert!(moved < edge, "the drag went further back");
+    let (was, now) = (moved.unwrap(), tab.flow_pane.right_edge_time().unwrap());
     let late = tab.flow_pane.series.state.bars().iter();
     let bar = late.rev().find(|bar| bar.open_time <= was).unwrap();
     assert_eq!(now, bar.open_time, "the new bar holding the old edge");

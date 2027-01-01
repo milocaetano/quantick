@@ -902,13 +902,14 @@ impl<S: TabShell> Tab<S> {
     /// The panes run this independently: each pane's own header governs that
     /// pane (§11), so a change to one must not rebuild the chart beside it.
     fn apply_spec_change_at(&mut self, index: PaneIndex) {
-        if let Some(desired) = self.stack_mut().settle_spec(index) {
-            self.recut_on_spec(index, desired);
-        }
+        // A selector back on the bars shown takes the switch back.
         if let Some(pane) = self.pane_at_mut(index)
             && pane.series.state.spec() == &pane.spec.spec()
         {
             pane.cancel_recut();
+        }
+        if let Some(desired) = self.stack_mut().settle_spec(index) {
+            self.recut_on_spec(index, desired);
         }
     }
 
