@@ -77,7 +77,7 @@ pub(super) struct Live {
     lost: BTreeSet<&'static str>,
     /// The flattens without a result, and [`Self::lived_ms`] when each was sent.
     flattens: Vec<(u64, i64)>,
-    /// The venue has an exit that needs this session.
+    /// The venue has an exit, or an owed stop, that needs this session.
     held: bool,
     /// [`Self::lived_ms`] when its end came due.
     due_ms: Option<i64>,
@@ -361,6 +361,11 @@ impl Runner {
     /// would be dropped, and be in doubt for nothing.
     pub(super) fn takes_exits(&self) -> bool {
         self.live.as_ref().is_some_and(|live| !live.told)
+    }
+
+    /// Whether no session follows.
+    pub(super) fn ends_for_good(&self) -> bool {
+        self.next == Next::Nobody
     }
 
     pub(super) fn hold_end(&mut self, hold: bool) {

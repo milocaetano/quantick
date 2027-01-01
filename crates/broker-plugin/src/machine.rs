@@ -7,10 +7,11 @@
 //!
 //! `orders` holds the rule for one order, `position` what is known of the net
 //! position, `exit` the rule for closing it, `hand` its presses by hand, `protect` its
-//! stop and target, `amend` their moves and those of a resting limit, `halt` the kill switch, `readout` what is known of any symbol. This file holds the session,
+//! stop and target, `bare` a position with none, `amend` their moves and those of a resting limit, `halt` the kill switch, `readout` what is known of any symbol. This file holds the session,
 //! the gates of an entry and the reads.
 
 mod amend;
+mod bare;
 mod exit;
 mod halt;
 mod hand;
@@ -20,6 +21,7 @@ mod protect;
 mod readout;
 
 pub use amend::{CHANGE_PENDING, NOT_CONFIRMED};
+pub use bare::{LEFT_NO_STOP, NO_STOP_NO_LINK, NO_STOP_ORDER, STOP_NOT_KNOWN};
 pub use exit::{
     CLOSE_COVERED, CLOSE_FLAT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT, CLOSE_SETTLING, CLOSE_TURNED,
     CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED, FLATTEN_RUNS, NO_ACCOUNT_TO_CLOSE,
@@ -35,7 +37,7 @@ pub use protect::{
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use quantick_engine::Trade;
+use quantick_engine::{Side, Trade};
 use quantick_plugin_protocol::{
     self as wire, AccountName, EntryGate, FlattenCancels, HostToPluginMsg, OrderReport,
     PluginExecution, PluginToHostMsg, PositionReport, RefusalReason,
@@ -166,6 +168,12 @@ pub struct PluginCore {
     named: Option<AccountName>,
     /// Working orders on the symbol that nobody sent from here.
     foreign: usize,
+    /// The sides of the stop orders among them.
+    foreign_stops: Vec<Side>,
+    /// The contracts whose bare position was toasted.
+    bare_told: BTreeSet<String>,
+    /// The app is closing.
+    leaving: bool,
 
     next_order: u64,
     /// Every order this side knows by id, kept after it ends.
@@ -249,6 +257,9 @@ impl PluginCore {
             account: None,
             named: None,
             foreign: 0,
+            foreign_stops: Vec::new(),
+            bare_told: BTreeSet::new(),
+            leaving: false,
             next_order: 1,
             orders: BTreeMap::new(),
             revision: 0,
@@ -437,6 +448,7 @@ impl PluginCore {
     fn leave_place(&mut self, events: &mut Vec<VenueEvent>) {
         self.forget_position(events);
         self.foreign = 0;
+        self.foreign_stops.clear();
         self.quote = None;
         self.protection.trouble = None;
         self.drop_reads();
@@ -576,6 +588,7 @@ impl PluginCore {
             }
             ExecEvent::Disconnected => {
                 self.say_owed(&mut events);
+                self.say_left_without_stop(&mut events);
                 self.lose_session(&mut events);
                 self.session = None;
                 self.note_unanswered_closes();
@@ -861,6 +874,9 @@ impl PluginCore {
         self.recount = false;
         let foreign = |row: &&OrderReport| tag_of(row).is_none() && !row.status.is_final();
         self.foreign = rows.iter().filter(foreign).count();
+        let stop = |row: &&OrderReport| row.kind == wire::OrderKind::Stop;
+        let stops = rows.iter().filter(foreign).filter(stop);
+        self.foreign_stops = stops.map(|row| engine_side(row.side)).collect();
         self.doubt_absent(request, rows, events);
         self.refresh_views();
         let settled = self.take_net(position, events);

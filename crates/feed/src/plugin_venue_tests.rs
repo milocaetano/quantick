@@ -947,3 +947,6 @@ fn a_chart_is_taken_only_live_mapped_unexpired_and_allowed_by_the_config() {
     }
     assert!(!bench.dir.path().join(STARTS).exists(), "nothing started");
 }
+
+#[path = "plugin_venue_stop_tests.rs"]
+mod stop;

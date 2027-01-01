@@ -30,6 +30,7 @@ use quantick_trading::{
 };
 use rust_decimal::{Decimal, RoundingStrategy};
 
+use super::bare::NO_STOP_ORDER;
 use super::orders::{Stage, Tracked, wire_side};
 use super::{
     LINK_DOWN, NO_BRACKET, NO_STATE, NOT_NETTING, NOT_VALID, POSITION_UNKNOWN, PluginCore, WAIT_MS,
@@ -66,6 +67,20 @@ pub const STOP_AWAY: &str = "the stop on the contract this chart left is not con
 /// How long the venue may correct a pair of which one order filled, and how long
 /// something is wrong with the stop before it is said.
 const CORRECTS_MS: i64 = 2_000;
+
+impl Want {
+    pub(super) fn wants_a_stop_for(&self, side: Side) -> bool {
+        self.stop.is_some() && self.side == side
+    }
+
+    pub(super) fn is_due(&self) -> bool {
+        self.due
+    }
+
+    pub(super) fn has_levels(&self) -> bool {
+        self.stop.is_some() || self.target.is_some()
+    }
+}
 
 /// The levels wanted on one contract of the account named.
 #[derive(Debug, Clone)]
@@ -151,7 +166,7 @@ impl PluginCore {
 
     // --- wanted -----------------------------------------------------------
 
-    fn want(&self) -> Option<&Want> {
+    pub(super) fn want(&self) -> Option<&Want> {
         self.protection.wants.get(self.symbol()?)
     }
 
@@ -799,9 +814,9 @@ impl PluginCore {
         // No set leaves beside an order that would not go.
         let stuck = self.set_here().any(|one| one.cancel_failed);
         if coming || (stops.is_empty() && want.due && !stuck) {
-            Some(STOP_COMING)
+            Some(self.unless_cut_off(STOP_COMING))
         } else if stops.is_empty() || any(|one| one.stage() == Stage::InDoubt) {
-            Some(NO_STOP)
+            Some(self.unless_cut_off(NO_STOP))
         } else if any(|one| one.triggered) {
             Some(STOP_TRIGGERED)
         } else {
@@ -809,10 +824,11 @@ impl PluginCore {
         }
     }
 
-    /// The same with the ids of the orders it is about.
+    /// The same with the ids of the orders it is about, or else that a position has
+    /// no stop order at all.
     #[must_use]
     pub fn stop_trouble_in_full(&self) -> Option<String> {
-        let sentence = self.stop_trouble()?;
+        let sentence = self.stop_trouble().or_else(|| self.bare())?;
         let ids: Vec<&str> = self.set_here().map(|one| one.tag().as_str()).collect();
         Some(if ids.is_empty() {
             sentence.to_owned()
@@ -844,12 +860,16 @@ impl PluginCore {
             return;
         };
         let known = self.protection.trouble;
-        self.protection.trouble = self.stop_trouble().map(|sentence| {
+        self.protection.trouble = self.to_say().map(|sentence| {
             let known = known.filter(|(known, ..)| *known == sentence);
             let (_, since, said) = known.unwrap_or((sentence, now_ms, false));
             let stays = is_past(since, CORRECTS_MS, now_ms);
             if stays && !said {
                 events.extend(Self::blocked(sentence));
+                if sentence == NO_STOP_ORDER {
+                    self.bare_told
+                        .extend(self.mapped.as_ref().map(|to| to.symbol.clone()));
+                }
             }
             (sentence, since, said || stays)
         });
@@ -908,7 +928,7 @@ impl PluginCore {
         }
     }
 
-    fn held(&self, stops: bool) -> Option<Decimal> {
+    pub(super) fn held(&self, stops: bool) -> Option<Decimal> {
         let open = self.book.position()?;
         let holds = |one: &&Tracked| {
             one.is_stop() == stops

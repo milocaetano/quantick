@@ -88,6 +88,7 @@ impl PluginVenue {
     fn write<T>(&mut self, act: impl FnOnce(&mut PluginCore) -> T) -> T {
         self.core.hold_entries(self.link.entry_block());
         self.core.hold_exits(!self.link.takes_exits());
+        self.core.hold_leaving(self.link.ends_for_good());
         let done = act(&mut self.core);
         for (session, message) in self.core.take_outbox() {
             self.link.send(session, message);
@@ -335,6 +336,10 @@ impl BrokerVenue for PluginVenue {
 
     fn stop_trouble_in_full(&self) -> Option<String> {
         self.core.stop_trouble_in_full()
+    }
+
+    fn has_stop_to_set_again(&self) -> bool {
+        self.core.has_stop_to_set_again()
     }
 
     fn protect_again(&mut self) -> Vec<VenueEvent> {
