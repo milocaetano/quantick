@@ -10,7 +10,7 @@ use quantick_paper::PaperAccount as Core;
 use quantick_paper::desk::{Ruler, ruler::step_field_px};
 
 use super::{CmdEntryKind, CmdModifier, CmdTradingSettings};
-use crate::paper_chrome::{caption, display_decimal, pill_toggle};
+use crate::paper_chrome::{display_decimal, pill_toggle};
 use crate::theme;
 
 /// The cmd-trading block of the ticket. Returns whether anything changed,
@@ -23,8 +23,6 @@ pub(super) fn draw_cmd_trading_settings(
 ) -> bool {
     let palette = theme::get(ui.ctx());
     let mut changed = false;
-    ui.add_space(4.0);
-    ui.label(caption(&palette, "CMD TRADING"));
     ui.horizontal_wrapped(|ui| {
         if pill_toggle(
             ui,

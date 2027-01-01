@@ -61,6 +61,8 @@ impl Book {
             tick_size: Some(tick),
             data_mode: PluginDataMode::default(),
             day_open: None,
+            valid_from_ms: None,
+            valid_until_ms: None,
         });
     }
 

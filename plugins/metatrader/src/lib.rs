@@ -2,11 +2,17 @@
 //! quantick's provider protocol on the other.
 //!
 //! One listener per subscribed symbol waits for a bridge
-//! (`bridge/quantick_bridge.py` or the Expert Advisor), and [`symbol::Symbol`]
-//! turns what it reads into frames. It serves market data only: no order goes
-//! anywhere from here. Only loopback is listened on.
+//! (`bridge/quantick_bridge.py` or the Expert Advisor), started by [`supervise`]
+//! when none dials in, and [`symbol::Symbol`] turns what it reads into frames.
+//! [`query`] reads the symbol list and candles on demand. It serves market data
+//! only: no order goes anywhere from here. Only loopback is listened on.
+//! [`replay()`] is the other way this program runs: it downloads a day.
 
+mod process;
+mod query;
+mod replay;
 mod settings;
+mod supervise;
 mod symbol;
 mod wire;
 
@@ -18,12 +24,15 @@ use quantick_plugin_kit::candles::CandleRequest;
 use quantick_plugin_kit::list;
 use quantick_plugin_kit::session::{Host, Identity, Plugin, Task, serve};
 use quantick_plugin_protocol::{HostToPluginMsg, PluginCapabilitiesWire, PluginToHostMsg};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tracing::warn;
 
+pub use replay::replay;
 pub use settings::Settings;
 use wire::PRINTS_PER_FRAME;
 
+use query::Terminal;
+use supervise::{Link, supervise};
 use symbol::Symbol;
 
 /// The manifest's id.
@@ -57,6 +66,8 @@ struct Subscribed {
     symbol: Symbol,
     epoch: u64,
     _listener: Task,
+    /// Keeps the symbol's tick bridge running; dropped with it.
+    _bridge: Option<Task>,
 }
 
 /// Listen for `config`'s bridge until the task is aborted. Events wait here
@@ -66,6 +77,7 @@ async fn listen(
     name: String,
     epoch: u64,
     out: mpsc::Sender<(String, u64, Heard)>,
+    link: watch::Sender<Link>,
 ) {
     let mut said = String::new();
     loop {
@@ -79,6 +91,9 @@ async fn listen(
                 biased;
                 Some(event) = events.recv(), if waiting.len() < DRAIN => {
                     said.clear();
+                    if let Mt5Event::Status(status) = &event {
+                        link.send_modify(|link| link.hear(status));
+                    }
                     waiting.push(event);
                 }
                 permit = out.reserve(), if !waiting.is_empty() => {
@@ -100,6 +115,7 @@ async fn listen(
             }
         }
         let Err(error) = ended else { return };
+        link.send_modify(|link| link.bound = None);
         let reason = error.to_string();
         if reason != said {
             said.clone_from(&reason);
@@ -132,6 +148,7 @@ struct Bridge {
     events: mpsc::Sender<(String, u64, Heard)>,
     answers: mpsc::Sender<PluginToHostMsg>,
     symbols: BTreeMap<String, Subscribed>,
+    terminal: Terminal,
     epochs: u64,
     book_generation: u64,
 }
@@ -146,11 +163,25 @@ impl Bridge {
             config.side_mode = self.settings.side_mode;
             config.book_capture = symbol.book_capture.clone();
             config.history_pager = symbol.pager.clone();
-            let task = listen(config, name.to_owned(), self.epochs, self.events.clone());
+            let (link, linked) = watch::channel(Link::default());
+            let task = listen(
+                config,
+                name.to_owned(),
+                self.epochs,
+                self.events.clone(),
+                link,
+            );
+            let bridge = self.settings.autostart.then(|| {
+                let settings = self.settings.clone();
+                let answers = self.answers.clone();
+                let task = supervise(name.to_owned(), settings, linked, answers);
+                Task(tokio::spawn(task))
+            });
             Subscribed {
                 symbol,
                 epoch: self.epochs,
                 _listener: Task(tokio::spawn(task)),
+                _bridge: bridge,
             }
         });
         &mut subscribed.symbol
@@ -218,11 +249,17 @@ impl Plugin for Bridge {
                 Some(subscribed) => subscribed.symbol.load_older(request_id, before_ms, count),
                 None => Symbol::new(symbol).load_older(request_id, before_ms, count),
             },
-            HostToPluginMsg::ListSymbols { request_id, query } => vec![list::answer(
-                request_id,
-                query.as_deref(),
-                Err("the MetaTrader tick bridge has no symbol list"),
-            )],
+            HostToPluginMsg::ListSymbols { request_id, query } => {
+                let (terminal, answers) = (self.terminal.clone(), self.answers.clone());
+                tokio::spawn(async move {
+                    let found = terminal.symbols().await;
+                    let found = found.as_ref().map(|list| &**list);
+                    let reply = list::answer(request_id, query.as_deref(), found);
+                    // Nobody to tell once the session ended.
+                    let _ = answers.send(reply).await;
+                });
+                Vec::new()
+            }
             _ => {
                 warn!("a message a market-data plugin does not take was ignored");
                 Vec::new()
@@ -235,11 +272,15 @@ impl Plugin for Bridge {
     }
 
     fn candles(&mut self, request: CandleRequest) -> Result<(), String> {
-        let frames = match self.symbols.get(&request.symbol) {
-            Some(subscribed) => subscribed.symbol.candles(request),
-            None => Symbol::new(request.symbol.clone()).candles(request),
+        let pushed = match self.symbols.get(&request.symbol) {
+            Some(subscribed) => subscribed.symbol.candles(request.clone()),
+            None => Symbol::new(request.symbol.clone()).candles(request.clone()),
         };
-        answer(&self.answers, frames);
+        let (terminal, answers) = (self.terminal.clone(), self.answers.clone());
+        tokio::spawn(async move {
+            let frames = terminal.candles(request, pushed).await;
+            answer(&answers, frames);
+        });
         Ok(())
     }
 
@@ -283,6 +324,7 @@ pub async fn run(options: Options) -> Result<(), String> {
         .collect();
     answer(&answers_tx, problems);
     let mut bridge = Bridge {
+        terminal: Terminal::new(options.settings.clone()),
         settings: options.settings,
         events,
         answers: answers_tx,
@@ -296,6 +338,7 @@ pub async fn run(options: Options) -> Result<(), String> {
         capabilities: PluginCapabilitiesWire {
             book_capture: true,
             traded_volume: true,
+            ohlcv_history: true,
             ..PluginCapabilitiesWire::default()
         },
     };

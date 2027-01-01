@@ -811,6 +811,13 @@ pub enum PluginToHostMsg {
         /// measures its day from it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         day_open: Option<Decimal>,
+        /// The first millisecond `prev_close` holds for, and the first it no
+        /// longer does, for a broker whose trading day is not the UTC day.
+        /// Each absent end is that of the UTC day holding `timestamp_ms`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        valid_from_ms: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        valid_until_ms: Option<i64>,
     },
     DealCounter {
         symbol: String,

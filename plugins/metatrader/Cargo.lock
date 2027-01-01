@@ -407,6 +407,7 @@ dependencies = [
  "quantick-orderbook",
  "quantick-plugin-kit",
  "quantick-plugin-protocol",
+ "serde",
  "serde_json",
  "tokio",
  "tracing",
