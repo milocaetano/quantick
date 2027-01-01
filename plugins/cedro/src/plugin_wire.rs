@@ -579,6 +579,7 @@ async fn handle_host_message(
                 &PluginToHostMsg::SymbolsList {
                     request_id,
                     symbols,
+                    error: None,
                 },
             )
             .await?;

@@ -3,9 +3,14 @@
 //! keeps a market in its venue's list.
 
 use super::copy::{
-    COMMAND_PREFIX, COMMANDS_GROUP, MARKETS_GROUP, RECENT_GROUP, START_HERE_GROUP, no_match_heading,
+    COMMAND_PREFIX, COMMANDS_GROUP, MARKETS_GROUP, RECENT_CLOSED_LIMIT, RECENT_GROUP,
+    START_HERE_GROUP, as_typed_heading, no_match_heading,
 };
-use super::rows::{MarketGroup, MarketListing, MarketRow, add_row, catalog_row, group, replay_row};
+
+use super::found::answer_groups;
+use super::rows::{
+    MarketGroup, MarketListing, MarketRow, MarketStatus, add_row, catalog_row, group, replay_row,
+};
 use super::world::{MarketWorld, OpenMarket, VenueKind, find_market};
 
 /// The bar a market remembers: its first open tab's, else the one its tab
@@ -51,6 +56,7 @@ fn list_groups(world: &MarketWorld<'_>, query: &str) -> Vec<MarketGroup> {
         .chain(replay_rows(world))
         .filter(|row| row_matches(world, row, &needle))
         .collect();
+    let answers = answer_groups(world);
     if found.is_empty() {
         let adds = world
             .venues
@@ -58,7 +64,15 @@ fn list_groups(world: &MarketWorld<'_>, query: &str) -> Vec<MarketGroup> {
             .filter(|venue| venue.kind == VenueKind::Live)
             .map(|venue| add_row(venue, query))
             .collect();
-        return vec![group(&no_match_heading(query), adds)];
+        // What the venues answered comes before adding the text blind.
+        let heading = if answers.iter().any(|answer| !answer.rows.is_empty()) {
+            as_typed_heading(query)
+        } else {
+            no_match_heading(query)
+        };
+        let mut groups = answers;
+        groups.push(group(&heading, adds));
+        return groups;
     }
     let mut assets: Vec<String> = Vec::new();
     for row in &found {
@@ -67,7 +81,25 @@ fn list_groups(world: &MarketWorld<'_>, query: &str) -> Vec<MarketGroup> {
         }
     }
     found.sort_by_key(|row| assets.iter().position(|asset| asset == &row.asset));
-    vec![group(MARKETS_GROUP, found)]
+    if !world.extras.this_feed.is_empty() {
+        found.sort_by_key(|row| nearness(world, row));
+    }
+    let mut groups = vec![group(MARKETS_GROUP, found)];
+    groups.extend(answers);
+    groups
+}
+
+/// A search lists open and recent markets first, then this feed's.
+fn nearness(world: &MarketWorld<'_>, row: &MarketRow) -> u8 {
+    let lately = !row.tabs.is_empty()
+        || matches!(row.status, MarketStatus::Closed(_))
+        || (world.extras.opened.iter())
+            .any(|(feed, symbol)| (feed, symbol) == (&row.feed_id, &row.symbol));
+    match (lately, row.feed_id == world.extras.this_feed) {
+        (true, _) => 0,
+        (false, true) => 1,
+        (false, false) => 2,
+    }
 }
 
 /// The tab Enter focuses for this market at this bar and workspace, if one
@@ -145,6 +177,17 @@ fn browse(world: &MarketWorld<'_>) -> Vec<MarketGroup> {
     for closed in world.recent.entries() {
         if let Some(row) = find_market(world, &closed.feed_id, &closed.symbol)
             .and_then(|market| catalog_row(world, market))
+        {
+            push(&mut recent, row);
+        }
+    }
+    // Markets opened in an earlier run, after this run's own.
+    for (feed, symbol) in &world.extras.opened {
+        if recent.len() >= RECENT_CLOSED_LIMIT {
+            break;
+        }
+        if let Some(row) =
+            find_market(world, feed, symbol).and_then(|market| catalog_row(world, market))
         {
             push(&mut recent, row);
         }

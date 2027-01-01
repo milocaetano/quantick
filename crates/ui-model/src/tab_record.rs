@@ -475,6 +475,7 @@ pub fn market_snapshot<T: TabRecordRead>(
         starter_feed: config.default_feed.clone(),
         workspaces: book.book().list().into_iter().map(|row| row.name).collect(),
         inherited_bar: Some(active.series().bar_config()),
+        extras: Default::default(),
     }
 }
 

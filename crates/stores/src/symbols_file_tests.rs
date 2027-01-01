@@ -38,3 +38,24 @@ fn a_recorded_symbol_is_in_the_catalog_on_the_next_load() {
     assert!(config.validate().is_ok(), "and the merged catalog is valid");
     let _ = std::fs::remove_file(&path);
 }
+
+/// The markets opened lately outlive the session, newest first and few, and a
+/// file from before they were kept still loads.
+#[test]
+fn the_opened_markets_are_kept_newest_first_and_few() {
+    let path = scratch("opened");
+    std::fs::write(&path, "version = 1\n[feeds]\nbinance = [\"SOLUSDT\"]\n")
+        .expect("the scratch file is writable");
+    let mut added = load(&path);
+    assert!(added.opened().is_empty() && added.contains("binance", "SOLUSDT"));
+
+    for symbol in ["A", "B", "C", "D", "E", "F", "G", "H", "I", "B"] {
+        added.remember_opened("binance", symbol);
+    }
+    assert!(!added.remember_opened("binance", "B"), "already first");
+    save(&path, &added).expect("the scratch file is writable");
+
+    let reloaded = load(&path);
+    let symbols: Vec<&str> = reloaded.opened().iter().map(|(_, s)| s.as_str()).collect();
+    assert_eq!(symbols, ["B", "I", "H", "G", "F", "E", "D", "C"]);
+}

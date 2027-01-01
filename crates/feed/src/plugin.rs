@@ -54,11 +54,29 @@ fn hub_slots() -> std::sync::MutexGuard<'static, BTreeMap<String, HubSlot>> {
     map.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn hub_slot_for(plugin_id: &str) -> HubSlot {
+pub(crate) fn hub_slot_for(plugin_id: &str) -> HubSlot {
     hub_slots()
         .entry(plugin_id.to_string())
         .or_insert_with(|| Arc::new(AsyncMutex::new(None)))
         .clone()
+}
+
+/// End every plugin process nothing ever subscribed to, which only a symbol
+/// search leaves, unless `wanted` says a search is under way. A start under
+/// way is waited for, and a subscription that waits on the slot meanwhile
+/// finds it empty and starts the process again.
+pub(crate) fn end_unused(wanted: fn() -> bool) {
+    let slots: Vec<HubSlot> = hub_slots().values().cloned().collect();
+    for slot in slots {
+        plugin_runtime().spawn(async move {
+            let mut guard = slot.lock().await;
+            if let Some(hub) = guard.as_ref().filter(|_| !wanted())
+                && hub.end_unless_subscribed().await
+            {
+                *guard = None;
+            }
+        });
+    }
 }
 
 /// Stop the plugin's process, so that its next start reads what is saved now.

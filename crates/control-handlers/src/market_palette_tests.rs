@@ -1245,7 +1245,13 @@ fn each_palette_command_invokes_its_call_and_a_hand_journals_the_agents_row() {
             |host| !host.added.contains("binance", "PEPEUSDT"),
         ),
         (
-            Invoke::new(LIST_COMMAND, &MarketListInput { query }),
+            Invoke::new(
+                LIST_COMMAND,
+                &MarketListInput {
+                    query,
+                    search: false,
+                },
+            ),
             "market.list",
             |host| host.opened.is_empty() && host.palette.is_none(),
         ),

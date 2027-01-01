@@ -126,6 +126,10 @@ pub struct MarketListInput {
     /// with `>` lists the palette's commands and is refused here.
     #[serde(default)]
     pub query: String,
+    /// Also ask the plugins that are on for markets matching `query`. Never
+    /// waits: call again while a group's heading says it is searching.
+    #[serde(default)]
+    pub search: bool,
 }
 
 /// Where a row's market comes from.
@@ -184,6 +188,10 @@ pub struct MarketListRow {
     pub bar: Option<String>,
     /// The context charts it reopens with.
     pub context_bars: Vec<String>,
+    /// What a plugin says of the market, on a row it answered; `catalog.add`
+    /// then `market.open` opens it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -268,7 +276,7 @@ pub const MARKET_LIST: Spec = Spec {
     id: LIST_COMMAND.id,
     module: MARKET_MODULE_ID,
     title: "List markets as the Open a market palette does",
-    description: "Answers the palette's list for query, groups in its order: empty browses (the open and recent markets, then each venue's), anything else filters by symbol, venue, asset or alias, and no match offers each live venue an add row (catalog.add). Each row gives feed, symbol, kind, user_added, its status (open_tab with its place, closed, add, ...), the bar market.open would open it on and its context charts. At most 200 rows are sent; row_count and truncated say how many there are. A query starting with > lists commands and is refused. Changes nothing.",
+    description: "Answers the palette's list for query, groups in its order: empty browses (the open and recent markets, then each venue's), anything else filters by symbol, venue, asset or alias, and no match offers each live venue an add row (catalog.add). Each row gives feed, symbol, kind, user_added, its status (open_tab with its place, closed, add, ...), the bar market.open would open it on and its context charts. At most 200 rows are sent; row_count and truncated say how many there are. A query starting with > lists commands and is refused. With search, the plugins that are on are asked too (a data plugin that asks for no login may be started for it and is stopped after); their rows have status add and a description. Changes nothing in quantick.",
     permissions: &[OBSERVE_PERMISSION_ID, "observe.market"],
     stale_input_safety: None,
     posture: READ,
