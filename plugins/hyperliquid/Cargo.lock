@@ -509,9 +509,12 @@ name = "quantick-plugin-kit"
 version = "0.1.0"
 dependencies = [
  "quantick-plugin-protocol",
+ "serde_json",
  "thiserror 2.0.19",
  "tokio",
  "tokio-tungstenite",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

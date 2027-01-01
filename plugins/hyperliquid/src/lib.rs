@@ -9,7 +9,6 @@
 pub mod book;
 pub mod bridge;
 pub mod candles;
-pub mod day;
 pub mod depth;
 pub mod history;
 pub mod stream;
