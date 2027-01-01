@@ -236,6 +236,8 @@ pub fn trade_scene(
     let mut drawn = 0usize;
     let mut withheld = 0usize;
     let mut off_tape = 0usize;
+    // Dots paint after every other mark, or a neighbour's mark hides one.
+    let mut dots = Vec::new();
     for (index, &ShownTrade { trade, journaled }) in trades.iter().enumerate().rev() {
         let Some((entry, exit, one_bar)) = endpoints(frame, trade, axes) else {
             off_tape += 1;
@@ -282,9 +284,9 @@ pub fn trade_scene(
                     width: SELECTION_HALO_EXTRA_PX,
                     ink: Token::TradeSelectionHalo.into(),
                 };
-                prims.push(ScenePrim::Ring(entry, DOT_RADIUS_PX + ring.width, halo));
+                dots.push(ScenePrim::Ring(entry, DOT_RADIUS_PX + ring.width, halo));
             }
-            prims.push(ScenePrim::OutlinedCircle(entry, DOT_RADIUS_PX, fill, ring));
+            dots.push(ScenePrim::OutlinedCircle(entry, DOT_RADIUS_PX, fill, ring));
             marks.push(Mark {
                 position: entry,
                 trade: index,
@@ -321,13 +323,15 @@ pub fn trade_scene(
             });
         }
     }
+    prims.append(&mut dots);
     notice(&mut prims, frame, (drawn, withheld, off_tape), measure);
     if let Some(pointer) = frame.pointer {
         let reached = |mark: &&Mark| distance(mark.position, pointer) <= HOVER_RADIUS_PX;
-        let nearest = marks
-            .iter()
-            .filter(reached)
-            .min_by(|a, b| distance(a.position, pointer).total_cmp(&distance(b.position, pointer)));
+        let nearest = marks.iter().filter(reached).min_by(|a, b| {
+            let [to_a, to_b] = [a, b].map(|mark| distance(mark.position, pointer));
+            // On a tie the dot wins: it is the one painted on top.
+            to_a.total_cmp(&to_b).then(b.dot.cmp(&a.dot))
+        });
         if let Some(nearest) = nearest {
             // Dots can stand on one another, so a dot speaks for every dot
             // the pointer reaches.
@@ -517,7 +521,8 @@ fn head_words(frame: &TradeFrame<'_>, trade: &ClosedTrade, result: &str) -> Stri
     )
 }
 
-/// The hover tooltip: each entry's head over its detail, then the count of
+/// The hover tooltip: each entry's head over its detail, in as many columns
+/// as the chart's height asks for and its width holds, then the count of
 /// those left out.
 fn tooltip(
     prims: &mut Vec<ScenePrim>,
@@ -526,39 +531,57 @@ fn tooltip(
     (entries, more): (Vec<[String; 2]>, usize),
     measure: &dyn TextMeasure,
 ) {
-    let mut lines: Vec<(f32, String, f32, Token)> = Vec::new();
-    let (mut width, mut top_of_next) = (0.0f32, 4.0f32);
+    let chart = frame.chart;
     let size = |text: &str, font_px| measure.measure(text, FontRole::ChartAxis, font_px);
-    for [head, detail] in entries {
-        let [head_width, head_height] = size(&head, 11.0);
-        let [detail_width, detail_height] = size(&detail, 10.0);
-        width = width.max(head_width).max(detail_width);
-        lines.push((top_of_next, head, 11.0, Token::TextPrimary));
-        let detail_top = top_of_next + head_height + 4.0;
-        lines.push((detail_top, detail, 10.0, Token::TextMuted));
-        top_of_next = detail_top + detail_height + 2.0;
+    let (mut column, mut head_height, mut detail_height) = (0.0f32, 0.0f32, 0.0f32);
+    for [head, detail] in &entries {
+        let [head_width, head_tall] = size(head, 11.0);
+        let [detail_width, detail_tall] = size(detail, 10.0);
+        column = column.max(head_width).max(detail_width);
+        head_height = head_height.max(head_tall);
+        detail_height = detail_height.max(detail_tall);
     }
+    let row = head_height + detail_height + 6.0;
+    let spare = chart.bottom - chart.top - 8.0 - detail_height - 2.0;
+    let per_column = ((spare / row) as usize).max(1);
+    let stride = column + 16.0;
+    let columns = (((chart.right - chart.left) / stride) as usize).max(1);
+    let shown = entries.len().min(per_column * columns);
+    let more = more + entries.len() - shown;
+    let mut lines: Vec<(Point, String, f32, Token)> = Vec::new();
+    for (index, [head, detail]) in entries.into_iter().take(shown).enumerate() {
+        let across = (index / per_column) as f32 * stride;
+        let down = 4.0 + (index % per_column) as f32 * row;
+        lines.push(([across, down], head, 11.0, Token::TextPrimary));
+        let under = [across, down + head_height + 4.0];
+        lines.push((under, detail, 10.0, Token::TextMuted));
+    }
+    let mut width = shown.div_ceil(per_column) as f32 * stride - 16.0;
+    let mut bottom = 4.0 + shown.min(per_column) as f32 * row;
     if more > 0 {
         let note = format!("+{more} more");
         let [note_width, note_height] = size(&note, 10.0);
         width = width.max(note_width);
-        lines.push((top_of_next, note, 10.0, Token::TextMuted));
-        top_of_next += note_height + 2.0;
+        lines.push(([0.0, bottom], note, 10.0, Token::TextMuted));
+        bottom += note_height + 2.0;
     }
-    let (width, height) = (width + 16.0, top_of_next + 4.0);
-    let chart = frame.chart;
+    let (width, height) = (width + 16.0, bottom + 4.0);
     let left = (pointer[0] + 12.0).min(chart.right - width).max(chart.left);
     let top = (pointer[1] + (-height - 8.0)).max(chart.top);
     let bounds = [left, top, left + width, top + height];
     prims.push(ScenePrim::Rect(bounds, 4.0, Token::TagBg.into()));
-    prims.extend(lines.into_iter().map(|(down, text, font_px, token)| {
-        ScenePrim::Text(TextRun {
-            at: [left + 8.0, top + down],
-            text,
-            ink: token.into(),
-            align: Align::TopLeft,
-            font: FontRole::ChartAxis,
-            size: font_px,
-        })
-    }));
+    prims.extend(
+        lines
+            .into_iter()
+            .map(|([across, down], text, font_px, token)| {
+                ScenePrim::Text(TextRun {
+                    at: [left + 8.0 + across, top + down],
+                    text,
+                    ink: token.into(),
+                    align: Align::TopLeft,
+                    font: FontRole::ChartAxis,
+                    size: font_px,
+                })
+            }),
+    );
 }
