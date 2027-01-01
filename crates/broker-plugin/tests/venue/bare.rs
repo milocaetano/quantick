@@ -2,7 +2,8 @@
 
 use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
-    NO_STOP_NO_LINK, NO_STOP_ORDER, STOP_COMING, STOP_NOT_KNOWN, STOP_SHORT as SHORT,
+    CLOSE_NO_STOP, CLOSE_PAIR, CLOSE_STOP_NOT_KNOWN, CLOSE_STOP_UNSENT, NO_STOP_NO_LINK,
+    NO_STOP_ORDER, STOP_COMING, STOP_NOT_KNOWN, STOP_SHORT as SHORT,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -10,7 +11,7 @@ use quantick_plugin_protocol::{
 };
 use quantick_trading::{Bracket, CloseAmount, OrderIntent, RejectReason, VenueEvent};
 
-use crate::protect::{STOP, holding, leg};
+use crate::protect::{STOP, both, entered, holding, leg, protected, set_levels};
 use crate::rig::{
     CHART, LOGIN, OTHER_CHART, Rig, account, broker_link, dec, foreign, no_net, position, report,
 };
@@ -293,4 +294,122 @@ fn a_position_that_turns_round_is_toasted_again() {
         assert_eq!(rig.net(), dec(net));
         assert_eq!(toasts(&mut rig, NO_STOP_ORDER), 1, "turned to {net}");
     }
+}
+
+/// The stop of `filled_with_a_stop`, reported as `status`.
+fn stop_as(status: OrderStatus, triggered: bool) -> Rig {
+    let mut rig = filled_with_a_stop();
+    let set = rig.sets()[0].clone();
+    let role = quantick_plugin_protocol::OrderRole::Stop;
+    let mut row = leg(&set, role, status, 0);
+    row.triggered = triggered.then_some(true);
+    rig.order(row);
+    rig
+}
+
+/// An entry of two at the market with its stop, not filled.
+fn entry_in_flight() -> (Rig, quantick_plugin_protocol::OrderPlace) {
+    let mut rig = holding(0);
+    let entry = OrderIntent::market(Side::Buy, dec(2)).with_bracket(stop_only());
+    let (_, placed) = rig.submit(entry);
+    (rig, placed)
+}
+
+fn limit_entry(filled: i64) -> Rig {
+    let mut rig = holding(0);
+    let limit = OrderIntent::limit(Side::Buy, dec(2), dec(crate::rig::PRICE - 50));
+    let (_, placed) = rig.submit(limit);
+    let status = match filled {
+        0 => OrderStatus::Working,
+        _ => OrderStatus::PartiallyFilled,
+    };
+    rig.order(report(&placed, status, filled));
+    if filled > 0 {
+        rig.say(PluginToHostMsg::PositionReport(position(filled)));
+    }
+    rig
+}
+
+fn lost(mut rig: Rig) -> Rig {
+    rig.hear(ExecEvent::Disconnected);
+    rig
+}
+
+fn away(mut rig: Rig) -> Rig {
+    rig.press(|core| core.set_symbol(OTHER_CHART));
+    rig
+}
+
+#[test]
+fn a_close_says_each_stop_the_broker_is_not_known_to_hold_and_nothing_else() {
+    let none = Some(CLOSE_NO_STOP);
+    let mut cancel_sent = protected(2, stop_only()).0;
+    set_levels(&mut cancel_sent, Bracket::none());
+    assert_eq!(cancel_sent.cancels().len(), 1);
+    let mut unknown = holding(2);
+    unknown.say(PluginToHostMsg::PositionReport(no_net()));
+    let (mut refused, placed) = entry_in_flight();
+    refused.order(report(&placed, OrderStatus::Rejected, 0));
+    let sell = |quantity| outside("7001", OrderSide::Sell, quantity);
+    for (case, rig, said) in [
+        ("flat", holding(0), None),
+        ("resting limit", limit_entry(0), None),
+        ("limit filled in part", limit_entry(1), none),
+        ("full own stop", protected(2, stop_only()).0, None),
+        ("foreign stop", read(&[sell(2)], 2), None),
+        ("short", read(&[sell(1)], 2), none),
+        ("no stop", holding(2), none),
+        ("on its way", entered(2, stop_only()).0, none),
+        ("queued", stop_as(OrderStatus::Queued, false), none),
+        ("in doubt", stop_as(OrderStatus::Unknown, false), none),
+        ("triggered", stop_as(OrderStatus::Working, true), none),
+        ("cancel sent", cancel_sent, none),
+        (
+            "dead, stop seen working",
+            lost(protected(2, stop_only()).0),
+            None,
+        ),
+        (
+            "dead, stop unanswered",
+            lost(entered(2, stop_only()).0),
+            none,
+        ),
+        ("dead, no stop", lost(holding(2)), none),
+        ("unknown position", unknown, Some(CLOSE_STOP_NOT_KNOWN)),
+        (
+            "entry in flight",
+            entry_in_flight().0,
+            Some(CLOSE_STOP_UNSENT),
+        ),
+        ("entry refused", refused, None),
+        (
+            "other contract, stop",
+            away(protected(2, stop_only()).0),
+            None,
+        ),
+        ("unlinked pair", read_apart(), Some(CLOSE_PAIR)),
+    ] {
+        assert_eq!(rig.core.close_warning().as_deref(), said, "{case}");
+    }
+    let away = away(holding(2));
+    let said = away.core.close_warning().expect("another contract");
+    let contract = format!("{} was last seen", crate::rig::SYMBOL);
+    assert!(said.starts_with(&contract), "{said}");
+    assert_eq!(sent(&away), [0; 5]);
+}
+
+/// A stop and a target an earlier run sent, each on its own.
+fn read_apart() -> Rig {
+    let (_, set) = protected(2, both());
+    let mut rows = crate::protect::rows(&set, OrderStatus::Working);
+    for (row, id) in rows.iter_mut().zip(["old-7", "old-9"]) {
+        row.id = Some(id.to_owned());
+    }
+    let mut rig = Rig::unconnected(crate::rig::config());
+    rig.connect(LOGIN);
+    rig.say(crate::protect::step());
+    rig.answer(&rows, position(2), true);
+    rig.after(0);
+    assert!(rig.core.pair_is_apart());
+    rig
 }

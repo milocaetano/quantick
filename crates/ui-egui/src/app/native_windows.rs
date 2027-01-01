@@ -124,9 +124,11 @@ pub(super) fn tick(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
             super::title_bar::send_state(ctx, viewport(*window), state);
         }
     }
+    // A close met with the exit already settled is the one this app sent.
+    let own = app.presentation.native.final_exit;
     let asked = answer_close(app, ctx, WindowId::ROOT, egui::ViewportId::ROOT);
     if asked && app.presentation.native.final_exit {
-        hold_exit(app, ctx);
+        hold_exit(app, ctx, own);
     }
     // While nothing paints, no status line watches the connections and no
     // child answers for itself.
@@ -144,8 +146,12 @@ pub(super) fn tick(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
 }
 
 /// Hold the close, hidden, while the execution plugin has something left to do.
-fn hold_exit(app: &mut QuantickApp, ctx: &egui::Context) {
-    let step = app.runtime.exit_step(&app.config);
+fn hold_exit(app: &mut QuantickApp, ctx: &egui::Context, own: bool) {
+    // What is said lands on the main window, the one brought back.
+    if app.runtime.tabs.windows().window(WindowId::ROOT).is_some() {
+        present(app, WindowId::ROOT);
+    }
+    let step = app.runtime.exit_step(&app.config, own);
     if step == ExitStep::Leave {
         return;
     }
@@ -157,6 +163,7 @@ fn hold_exit(app: &mut QuantickApp, ctx: &egui::Context) {
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
     } else {
         tell(egui::ViewportCommand::Minimized(false));
+        tell(egui::ViewportCommand::Focus);
         app.presentation.native.final_exit = false;
     }
 }
