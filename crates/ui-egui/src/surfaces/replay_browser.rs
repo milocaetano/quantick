@@ -11,8 +11,8 @@ use quantick_feed::replay_desk::GetDataAction;
 use quantick_feed::{ReplayOptions, ReplayRequest};
 use quantick_replay::{clock::ReplayControl, clock::SPEEDS};
 use quantick_session::feed_state::ReplayView;
-use quantick_shell_runtime::replay_desk;
 pub(crate) use quantick_shell_runtime::replay_desk::ReplayIo;
+use quantick_shell_runtime::replay_desk::{self, NextDay};
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::{
     UpdateSession,
@@ -369,15 +369,18 @@ impl View {
                     if let Some(run) = run.filter(|_| trades.clicked()) {
                         action = Some(ReplayAction::Call(session_reports::run_by_hand(run)));
                     }
-                    let button = ui.add_enabled(next.is_ok(), egui::Button::new("Next day"));
-                    if let Ok(ask) = &next
+                    let button = ui.add_enabled(
+                        matches!(next, NextDay::Play(_)),
+                        egui::Button::new("Next day"),
+                    );
+                    if let NextDay::Play(ask) = &next
                         && let Some(day) = &ask.day
                         && button.on_hover_text(format!("Play {day}")).clicked()
                     {
                         action = Some(fetch(ask));
                     }
                     ui.label(line);
-                    if let Err(why) = &next {
+                    if let NextDay::Off(why) = &next {
                         ui.weak(format!("Next day off: {why}"));
                     }
                 });

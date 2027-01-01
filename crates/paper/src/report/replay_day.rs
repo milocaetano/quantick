@@ -11,12 +11,7 @@ use quantick_trading::ClosedTrade;
 
 use super::sessions::{JournaledTrade, SessionKey};
 use super::{HistoryRow, PerformanceReport, SessionSource, load_folders};
-use crate::account::{PaperAccount, utc_compact};
 use crate::format::fmt_signed_points;
-
-/// How long before the day a run's first close may be: the joined previous
-/// day, over the longest holiday.
-const RUN_REACH_MS: i64 = 14 * 24 * 60 * 60 * 1_000;
 
 /// One replayed day, read at its end.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,30 +90,21 @@ impl DayResult {
     }
 }
 
-impl PaperAccount {
-    /// How the replayed day spanning `day` went for this chart's run. Reads
-    /// the market's session files, so a caller keeps the answer.
-    #[must_use]
-    pub fn day_result(&self, day: RangeInclusive<i64>) -> DayResult {
-        let run = (self.journal_path()).and_then(|path| SessionKey::of(self.trades_dir(), path));
-        // A file is named for its first close, and a run's later closes only
-        // follow it: a year of journals is not read on the frame.
-        let named = utc_compact(day.start() - RUN_REACH_MS)..=utc_compact(*day.end());
-        let started_in = |path: &Path| {
-            let name = path.file_name().and_then(|name| name.to_str());
-            let stamp = name.and_then(|name| name.get(..named.start().len()));
-            stamp.is_some_and(|stamp| (named.start().as_str()..=named.end()).contains(&stamp))
-        };
-        let folder = self.trades_dir().join(sanitize_symbol(self.symbol()));
-        let saved = load_folders(self.trades_dir(), vec![folder], 0, &[], &started_in);
-        DayResult::count(
-            run,
-            self.simulator_trades(),
-            self.session_trade_at(),
-            &saved.rows,
-            day,
-        )
-    }
+/// The market's saved trades from the session files whose name falls in
+/// `named`: a file is named for its first close, so a year of journals is not
+/// read on the frame.
+pub(crate) fn saved_rows(
+    dir: &Path,
+    symbol: &str,
+    named: RangeInclusive<String>,
+) -> Vec<HistoryRow> {
+    let started_in = |path: &Path| {
+        let name = path.file_name().and_then(|name| name.to_str());
+        let stamp = name.and_then(|name| name.get(..named.start().len()));
+        stamp.is_some_and(|stamp| (named.start().as_str()..=named.end()).contains(&stamp))
+    };
+    let folder = dir.join(sanitize_symbol(symbol));
+    load_folders(dir, vec![folder], 0, &[], &started_in).rows
 }
 
 #[cfg(test)]

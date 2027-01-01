@@ -4,6 +4,7 @@ use quantick_trading::ExitReason;
 use rust_decimal::Decimal;
 
 use super::*;
+use crate::account::PaperAccount;
 
 /// 2026-03-16 22:00 UTC: a day that crosses the local midnight of UTC-3.
 const DAY: i64 = 1_773_698_400_000;

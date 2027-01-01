@@ -98,6 +98,12 @@ where
     armed.then_some("a strategy is armed")
 }
 
+/// The Next day button: the call a press makes, or why it is off.
+pub enum NextDay {
+    Play(DayFetchInput),
+    Off(String),
+}
+
 /// What a finished replay of `over` asks of `replay.day.fetch`: the look-up
 /// of its market's days, once, and the Play of the next day with a session,
 /// or why there is none to press.
@@ -106,14 +112,14 @@ pub fn day_end(
     io: &mut ReplayIo,
     over: &Session,
     focused: bool,
-) -> (Option<DayFetchInput>, Result<DayFetchInput, String>) {
+) -> (Option<DayFetchInput>, NextDay) {
     let (panel, symbol) = (&io.get_data, over.symbol.as_str());
     let shown = panel.symbol.trim().eq_ignore_ascii_case(symbol);
     let page = shown && !panel.provider.is_empty();
     let root = Path::new(state.folder.trim());
     let folder = library::provider_folder(root, &over.path);
     let Some(provider) = folder.or_else(|| page.then(|| panel.provider.clone())) else {
-        return (None, Err("the file names no provider".to_owned()));
+        return (None, NextDay::Off("the file names no provider".to_owned()));
     };
     let ask = |day: Option<String>| DayFetchInput {
         provider: provider.clone(),
@@ -128,16 +134,20 @@ pub fn day_end(
     let saved = saved
         .filter(|held| held.symbol == symbol && held.is_of(&provider))
         .filter_map(|held| held.date.map(|date| date.label()));
-    let listed = ours.then(|| panel.shown_days()).unwrap_or_default();
+    let listed = if ours {
+        panel.shown_days()
+    } else {
+        BTreeSet::new()
+    };
     let later = saved.chain(listed).filter(|day| *day > after).min();
     let next = match (state.held(), later.filter(|_| over.date.is_some())) {
-        (Some(why), _) => Err(why.to_owned()),
-        _ if busy => Err(status(state, panel)),
-        (_, Some(day)) => Ok(ask(Some(day))),
+        (Some(why), _) => NextDay::Off(why.to_owned()),
+        _ if busy => NextDay::Off(status(state, panel)),
+        (_, Some(day)) => NextDay::Play(ask(Some(day))),
         _ if ours && matches!(panel.phase, Phase::Failed { .. }) => {
-            Err(format!("no later day known: {}", status(state, panel)))
+            NextDay::Off(format!("no later day known: {}", status(state, panel)))
         }
-        _ => Err("no later day known".to_owned()),
+        _ => NextDay::Off("no later day known".to_owned()),
     };
     // One window asks, or two finished replays would ask in turns each frame;
     // noted only when asked, so a busy source is asked once it is free.

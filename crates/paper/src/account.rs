@@ -6,6 +6,7 @@
 //! session files are named from venue time, never from a clock.
 
 use crate::error::PaperError;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use quantick_engine::{Side, Trade};
@@ -19,7 +20,8 @@ use crate::format::{PositionSummary, fmt_decimal, position_word};
 use crate::order_strategies::OrderStrategy;
 use crate::plugin_api::Reason;
 use crate::plugin_api::notices::{Message, YesNo};
-use crate::report::sessions::JournaledTrade;
+use crate::report::replay_day::{self, DayResult};
+use crate::report::sessions::{JournaledTrade, SessionKey};
 use crate::risk_sizing::{Capital, HookRejected, InstrumentBook, RiskHook, RiskSettings};
 use quantick_engine::civil::civil_utc;
 
@@ -57,6 +59,10 @@ pub use quantick_trading::broker::UNCLEAR_CLOSE;
 pub use risk::RiskRefusal;
 pub use ticket_edit::{MoneyEdit, RiskEdit, RiskEditText};
 pub use venues::{BROKER_TRADES_FOLDER, PARKED_ENTRY_BLOCK, RECONNECTING_BLOCK};
+
+/// How long before a replayed day a run's first close may be: the joined
+/// previous day, over the longest holiday.
+const RUN_REACH_MS: i64 = 14 * 24 * 60 * 60 * 1_000;
 
 /// What the account is handed that only the ticket can know.
 #[derive(Clone, Default)]
@@ -584,6 +590,22 @@ impl PaperAccount {
     #[must_use]
     pub fn journal_path(&self) -> Option<&Path> {
         self.journal_path.as_deref()
+    }
+
+    /// How the replayed day spanning `day` went for this chart's run. Reads
+    /// session files, so a caller keeps the answer.
+    #[must_use]
+    pub fn day_result(&self, day: RangeInclusive<i64>) -> DayResult {
+        let run = (self.journal_path()).and_then(|path| SessionKey::of(self.trades_dir(), path));
+        let named = utc_compact(day.start() - RUN_REACH_MS)..=utc_compact(*day.end());
+        let saved = replay_day::saved_rows(self.trades_dir(), self.symbol(), named);
+        DayResult::count(
+            run,
+            self.simulator_trades(),
+            self.session_trade_at(),
+            &saved,
+            day,
+        )
     }
 
     /// Every file this session has journaled to — what a reader of the
