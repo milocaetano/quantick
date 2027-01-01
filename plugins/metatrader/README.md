@@ -7,7 +7,7 @@ MetaTrader feed is unchanged.
 ## Use
 
 1. `cargo build --release --manifest-path plugins/metatrader/Cargo.toml`
-2. Put `plugin.toml`, `quantick-plugin-metatrader` and the `bridge` folder in a folder of quantick's plugins, and turn it on.
+2. Put `plugin.toml`, `quantick-plugin-metatrader` and the `bridge` and `tools` folders in a folder of quantick's plugins, and turn it on.
 3. Install Python and the `MetaTrader5` package. The plugin starts a bridge for each subscribed symbol; the Expert Advisor with `InpPort` on that port works instead.
 
 The built-in feed listens on port 9100 too: use another port while both are in use.
@@ -34,13 +34,18 @@ connected for a minute, a notice says so once and it is tried once a minute. It
 ends with the subscription and with the plugin, killed or not. None is started
 on a port the plugin could not open.
 
+*Days to replay* are the built-in download itself, `tools/export_session.py`:
+the same files, and the same question for the broker's clock when it cannot be
+measured. It reads the clock the plugin's bridge measured, runs `python` (the
+interpreter setting does not reach a download) and needs no bridge.
+
 ## What the built-in feed does and this does not
 
 - A reconnect refills what was missed as recovered prints (no order, strategy
   or alarm reacts to them); what the bridge's history no longer reaches is
   marked as a gap.
 - The session's opening slices are not drawn on their own: *load older* shows them.
-- No settlement reference (day change), no latency split, no day download for replay.
+- No settlement reference (day change), no latency split.
 - Prices show the decimals of the book's tick size, none stated without a book.
 
 ## The bridges
