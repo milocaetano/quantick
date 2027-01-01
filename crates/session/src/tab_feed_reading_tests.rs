@@ -243,26 +243,35 @@ fn the_native_split_tape_runs_on_the_market_clock() {
     assert!(tab.tape().lane_now_ms() > first);
 }
 
-/// The replay's lock counts the recording's own day: its file's date, from its
-/// own first print, not from the day joined in front of it.
+/// Attaching a recording tells the account its day: the replay's lock counts
+/// the file's date from its own first print, not from the day joined in front.
 #[test]
-fn a_recording_tells_the_day_it_is_of_from_its_own_first_print() {
-    use quantick_engine::civil::CivilDate;
+fn an_attached_recording_dates_the_lock_day_by_its_file_from_its_own_first_print() {
+    use quantick_paper::route::Route;
+    use quantick_paper::trading_lock::{LockHandle, LockRules, TradingLock};
     let mut session = clock_session(
         "# quantick-replay 1\n# timezone=+00:00\n\
          Date,Time,Price,Volume,Side\n\
-         2026-09-21,21:00:00.000,100,1,B\n\
-         2026-09-22,00:30:00.000,100,1,B\n",
+         2026-09-20,21:00:00.000,100,1,B\n\
+         2026-09-21,21:00:00.000,100,1,B\n",
     );
     session.day_before = Some(quantick_replay::JoinedDay {
         path: "WINV26/2026-09-21.csv".into(),
         date: None,
         prints: 1,
     });
-    let own_first = session.trades[1].timestamp_ms;
+    let prints = session.trades.clone();
     let mut tab = tab();
-    play_detached(&mut tab, session);
-    let replay = tab.link.replay.as_ref().expect("attached");
-    let named = Some(CivilDate::from_ymd(2026, 9, 22));
-    assert_eq!(replay.recorded_day(), (own_first, named));
+    let lock = LockHandle::new(TradingLock::new(LockRules::default(), None));
+    tab.paper.account_mut().set_trading_lock(lock);
+    tab.attach_for_test(FakePort {
+        recording: Some(std::sync::Arc::new(session)),
+        ..FakePort::default()
+    });
+    // The file is named 2026-09-22; neither print is dated so.
+    for (print, date) in prints.iter().zip(["2026-09-20", "2026-09-22"]) {
+        tab.paper.seed(print);
+        let lock = tab.paper.account_mut().lock_on(Route::Sim).expect("set");
+        assert_eq!(lock.report().session_date.as_deref(), Some(date));
+    }
 }

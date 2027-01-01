@@ -13,6 +13,9 @@
 //! again at the first print told after it; a jump ahead goes on with the same
 //! day, a pause running included. Closes the jump itself forces belong to the
 //! day left.
+//! A hand lock or kill switch pressed while the chart still stands on the day
+//! joined in front belongs to that day: it ends when the recorded day's first
+//! print plays.
 
 use quantick_engine::civil::{CivilDate, TzOffset};
 use quantick_sim::history::SessionSource;

@@ -53,7 +53,7 @@ use crate::tab_shell::{OpenedFeed, TabDesk, TabShell};
 /// A feed the test speaks through: queued events and notices, whether the
 /// event or depth channel is closed behind them, and what the feed reads out. A
 /// reading left unset is a Binance feed with no latency split and no
-/// recording.
+/// recording; one set is what opening the port plays.
 #[derive(Default)]
 pub struct FakePort {
     pub events: VecDeque<FeedEvent>,
@@ -64,6 +64,7 @@ pub struct FakePort {
     pub capabilities: Option<FeedCapabilities>,
     pub latency: Option<FeedLatency>,
     pub playback: Option<Playback>,
+    pub recording: Option<std::sync::Arc<Session>>,
     /// Every request the tab sent, oldest first.
     pub requests: Vec<LinkRequest>,
 }
@@ -274,7 +275,7 @@ impl TabDesk for TestDesk {
 }
 
 /// The test shell: every feed it opens is a [`FakePort`] on a Binance-capable
-/// feed, and it plays no recording.
+/// feed, and it plays the recording the port holds.
 pub enum TestShell {}
 
 impl TabShell for TestShell {
@@ -290,8 +291,8 @@ impl TabShell for TestShell {
     fn open(handle: FakePort) -> OpenedFeed<FakePort> {
         let reading = Self::reading(&handle);
         OpenedFeed {
+            recording: handle.recording.clone(),
             port: handle,
-            recording: None,
             reading,
         }
     }
