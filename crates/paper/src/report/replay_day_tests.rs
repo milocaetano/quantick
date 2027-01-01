@@ -1,5 +1,6 @@
+use quantick_engine::Side;
 use quantick_sim::history::TradeRefs;
-use quantick_trading::{ExitReason, Side};
+use quantick_trading::ExitReason;
 use rust_decimal::Decimal;
 
 use super::*;
@@ -16,9 +17,11 @@ fn trade(opened_ms: i64, points: i64) -> ClosedTrade {
         exit_price: Decimal::from(1_000 + points),
         opened_ms,
         closed_ms: opened_ms + 1_000,
-        points: Decimal::from(points),
+        pnl_points: Decimal::from(points),
         fees_points: Decimal::ZERO,
-        reason: ExitReason::Manual,
+        exit_reason: ExitReason::Manual,
+        entry_agg_id: None,
+        exit_agg_id: None,
         mae_points: None,
         mfe_points: None,
     }
