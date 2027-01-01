@@ -118,85 +118,22 @@ fn a_probe_reply_moves_the_calendar_to_where_the_data_is() {
     assert_eq!(panel.month, CivilDate::from_ymd(2026, 8, 1));
 }
 
-/// Opening the tab *is* the question "what can I download?". The chart's
-/// own instrument answers "which one", so the trader types nothing.
+/// Choosing a market runs nothing: a day on disk must play with no command.
+/// A look-up's refusal belongs to the market it was about.
 #[test]
-fn arriving_adopts_the_chart_s_instrument_and_asks() {
+fn choosing_a_market_runs_nothing_and_clears_the_last_refusal() {
     let mut panel = GetDataPanel::new(None);
-    assert!(panel.on_arrival(Some("WINV26")));
-    assert_eq!(panel.symbol, "WINV26");
-}
-
-/// A symbol already typed is the trader's, not the chart's.
-#[test]
-fn arriving_never_overwrites_a_typed_symbol() {
-    let mut panel = GetDataPanel::new(None);
-    panel.set_symbol("WINQ26");
-    assert!(panel.on_arrival(Some("WINV26")));
-    assert_eq!(panel.symbol, "WINQ26");
-}
-
-/// Switching between the two halves of the browser must not re-run the
-/// look-up that already answered.
-#[test]
-fn arriving_on_an_answered_calendar_asks_nothing() {
-    let mut panel = GetDataPanel::new(None);
-    panel.absorb(days("WINV26", &["2026-08-13"]));
-    assert!(!panel.on_arrival(Some("WINV26")));
-}
-
-/// A calendar measured for another contract is stale, and stale is the one
-/// case worth asking again — showing another instrument's days under this
-/// name is the fastest way to download the wrong contract.
-#[test]
-fn arriving_after_the_chart_changed_contract_asks_again() {
-    let mut panel = GetDataPanel::new(None);
-    panel.absorb(days("WINQ26", &["2026-07-21"]));
-    panel.set_symbol("WINV26");
-    assert!(panel.on_arrival(Some("WINV26")));
-}
-
-/// The trader is reading why it failed; re-asking on arrival would replace
-/// that explanation with itself.
-#[test]
-fn arriving_does_not_retry_a_refusal() {
-    let mut panel = GetDataPanel::new(None);
-    panel.set_symbol("WINV26");
-    panel.absorb(refusal("the terminal does not serve WINV26", None, false));
-    assert!(!panel.on_arrival(Some("WINV26")));
-}
-
-/// Nothing on the chart and nothing typed: there is no question to ask.
-#[test]
-fn arriving_with_no_instrument_anywhere_asks_nothing() {
-    let mut panel = GetDataPanel::new(None);
-    assert!(!panel.on_arrival(None));
-    assert!(panel.symbol.is_empty());
-}
-
-/// Clicking an offered contract is the one explicit ask that clears a
-/// refusal — the trader has answered "which instrument" themselves, so
-/// leaving the old failure on screen would refuse a question nobody asked.
-#[test]
-fn picking_a_contract_clears_the_refusal_it_replaces() {
-    let mut panel = GetDataPanel::new(None);
-    panel.set_symbol("WINQ26");
     let offered = BTreeSet::from(["2026-07-21".to_owned()]);
+    panel.choose("WINQ26", None);
     panel.days.selection.click("2026-07-21", &offered, false);
     panel.absorb(refusal("the terminal does not serve WINQ26", None, false));
-    assert!(matches!(panel.phase, Phase::Failed { .. }));
 
-    panel.adopt_pick("WINV26");
+    panel.choose("WINV26", None);
 
     assert_eq!(panel.symbol, "WINV26");
-    assert!(
-        panel.days.selection.is_empty(),
-        "another contract's day means nothing here"
-    );
-    assert!(
-        !matches!(panel.phase, Phase::Failed { .. }),
-        "an explicit pick is not blocked by the last refusal"
-    );
+    assert!(panel.job.is_none(), "nothing was asked");
+    assert!(panel.days.selection.is_empty());
+    assert!(matches!(panel.phase, Phase::Idle));
 }
 
 /// The panel has to know whose instruments it can fetch *before* it offers
@@ -823,7 +760,7 @@ fn a_cancelled_queue_stays_busy_until_its_worker_has_ended() {
     );
 }
 
-/// The view hides Download and Look up days while the terminal works; the
+/// The page hides Download and the look-up while the terminal works; the
 /// panel refuses them too, so no other caller can start a probe mid-chain
 /// and strand the tape held for the day before.
 #[test]
@@ -833,7 +770,7 @@ fn download_probe_and_pick_are_refused_while_busy() {
     assert!(panel.is_busy());
 
     panel.probe("replay");
-    panel.pick_symbol("WINQ26", "replay");
+    panel.choose("WINQ26", None);
     panel.download("replay");
 
     assert_eq!(

@@ -12,8 +12,8 @@ mod lifecycle {
     use quantick_replay::clock::ReplayControl;
     use quantick_replay::{ParseOptions, Session};
     use quantick_sources::plugin::ReplayAnswer;
+    use quantick_ui_model::Slot;
     use quantick_ui_model::launch_scenario::Replay as _;
-    use quantick_ui_model::{Slot, replay_browser::BrowserTab};
     use std::{
         path::Path,
         sync::Mutex,
@@ -45,6 +45,7 @@ mod lifecycle {
             &MarketMenu {
                 current: Some("WINJ26"),
                 catalogue: vec!["WINJ26"],
+                unserved: vec![],
             },
         );
     }
@@ -148,22 +149,18 @@ mod lifecycle {
         browser.dispatch(Intent::Select(0));
         assert!(browser.dispatch(Intent::LoadSelected).load_started);
         assert!(browser.is_loading());
-        // Hold an unfinished receiver while a real double-click chooses another
-        // CSV. This exercises the list even though loading hides Play session.
+        // Hold an unfinished receiver while Play chooses another recording.
         let (abandoned_sender, receiver) = std::sync::mpsc::channel();
         browser.view.io.loader.wait_on(receiver);
-        frame(&mut browser, &ctx, vec![], false);
         let (_, output, _) = frame(&mut browser, &ctx, vec![], false);
-        assert!(text_position(&output, "Play session").is_none());
-        let entry = &browser.model_state.library.as_ref().unwrap().sessions[1];
-        let row = format!("{}      {}", entry.label(), entry.size_label());
-        let position =
-            text_position(&output, &row).expect("second recording remains clickable while loading");
-        for _ in 0..2 {
-            for pressed in [true, false] {
-                frame(&mut browser, &ctx, pointer(position, pressed), false);
-            }
-        }
+        assert!(
+            text_position(&output, "Download").is_none(),
+            "loading hides the buttons"
+        );
+        let second = browser.model_state.library.as_ref().unwrap().sessions[1]
+            .path
+            .clone();
+        browser.dispatch(Intent::Play(second));
         assert_eq!(browser.model_state.selected, Some(1));
         assert!(
             abandoned_sender
@@ -173,7 +170,7 @@ mod lifecycle {
                 )
                 .unwrap()))
                 .is_err(),
-            "the double-click replaces and drops the abandoned receiver"
+            "the second Play replaces and drops the abandoned receiver"
         );
         assert!(
             browser.is_loading(),
@@ -258,7 +255,7 @@ mod lifecycle {
     }
 
     #[test]
-    fn replay_download_pump_survives_hidden_browser_and_tab_switch() {
+    fn replay_download_pump_survives_a_closed_page() {
         let root = crate::scratch::ScratchDir::new("registered-replay-download");
         let original = csv(&root, "WINJ26", "2026-03-12");
         let mut browser = browser(&root);
@@ -270,7 +267,7 @@ mod lifecycle {
             .into_iter()
             .collect();
         let panel = &mut browser.view.io.get_data;
-        panel.set_symbol("WINJ26");
+        panel.symbol = "WINJ26".into();
         panel.available = Some(available);
         panel.available_for = "WINJ26".into();
         for day in ["2026-03-13", "2026-03-16"] {
@@ -310,11 +307,6 @@ mod lifecycle {
             "feed's queue launches the next job"
         );
         browser.open_browser();
-        browser.dispatch(Intent::EnterDownload {
-            symbol: None,
-            explicit: false,
-        });
-        browser.dispatch(Intent::SelectSessions);
         land(&mut browser, csv(&root, "WINJ26", "2026-03-16"));
         let (response, _, _) = frame(&mut browser, &ctx, vec![], false);
         assert!(take_action(&mut browser, response).0.is_none());
@@ -337,7 +329,6 @@ mod lifecycle {
         let (response, _, _) = frame(&mut browser, &ctx, vec![], false);
         assert!(take_action(&mut browser, response).0.is_none());
         assert_eq!(browser.model_state.selected_entry().unwrap().path, chosen);
-        assert_eq!(browser.model_state.tab, BrowserTab::Sessions);
     }
 
     #[test]
@@ -373,7 +364,10 @@ mod lifecycle {
             });
             page_window(&mut registry.replay_browser, ctx);
         });
-        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text.contains("WINJ26") && text.galley.job.text.contains("2026-03-13"))), "completed scan is visible to the same frame's list");
+        assert!(
+            text_position(&output, "WINJ26").is_some(),
+            "the completed scan offers its market on the same frame"
+        );
         assert!(
         response.model_effects.iter().all(
             |effect| !matches!(effect, HostEffect::ReplayBrowser(effect) if effect.local.is_some())
@@ -407,6 +401,10 @@ mod lifecycle {
         );
         // Focus the actual folder TextEdit, then press Enter. Its lost-focus
         // handler must finish the scan before the later list paints this frame.
+        // The folder row sits under More, which asking for the format opens.
+        browser.dispatch(Intent::OpenFormatHelp);
+        frame(browser, &ctx, vec![], false);
+        frame(browser, &ctx, vec![], false);
         let (_, output, _) = frame(browser, &ctx, vec![], false);
         let position =
             text_position(&output, &root.display().to_string()).expect("folder draft is painted");
@@ -417,7 +415,7 @@ mod lifecycle {
             ctx.memory(|memory| memory.focused().is_some()),
             "the folder field received actual pointer focus"
         );
-        let (response, output, _) = frame(
+        let (response, _, _) = frame(
             browser,
             &ctx,
             vec![crate::event_test_support::key_press(egui::Key::Enter)],
@@ -434,12 +432,6 @@ mod lifecycle {
             2,
             "folder Enter settles the actual disk scan synchronously"
         );
-        let entry = &browser.model_state.library.as_ref().unwrap().sessions[1];
-        let row = format!("{}      {}", entry.label(), entry.size_label());
-        assert!(
-            text_position(&output, &row).is_some(),
-            "the newly scanned row paints in the Enter frame"
-        );
         let again = browser.dispatch(Intent::ChooseFolder);
         assert_eq!(
             browser.model_state.library.as_ref().unwrap().sessions.len(),
@@ -451,7 +443,6 @@ mod lifecycle {
             "the same folder chosen again is saved again"
         );
         LaunchReplay(browser).open_get_data("WINJ26");
-        assert_eq!(browser.model_state.tab, BrowserTab::GetData);
         assert_eq!(browser.view.io.get_data.symbol, "WINJ26");
         assert!(
             LaunchReplay(browser).autostart(2.0, Some("2026-03-16"), false),
@@ -488,33 +479,27 @@ mod lifecycle {
         }
     }
 
-    /// The day-before tick on either tab reaches the host on its own frame.
+    /// The day-before tick reaches the host on its own frame.
     #[test]
-    fn a_day_before_tick_on_either_tab_is_handed_to_the_host_once() {
+    fn a_day_before_tick_is_handed_to_the_host_once() {
         let root = crate::scratch::ScratchDir::new("registered-replay-tick");
-        for (tab, label) in [
-            (BrowserTab::Sessions, "with the day before"),
-            (BrowserTab::GetData, "The day before, as a full tape"),
-        ] {
-            let mut browser = browser(&root);
-            source(&mut browser);
-            browser.model_state.tab = tab;
-            browser.dispatch(Intent::SetOpen(true));
-            let ctx = egui::Context::default();
-            for _ in 0..2 {
-                frame(&mut browser, &ctx, vec![], false);
-            }
-            let (_, output, _) = frame(&mut browser, &ctx, vec![], false);
-            let at = text_position(&output, label).expect("the tick is painted");
-            let mut written = Vec::new();
-            for pressed in [true, false] {
-                let (response, _, _) = frame(&mut browser, &ctx, pointer(at, pressed), false);
-                written.extend(take_action(&mut browser, response).1.day_before_change);
-            }
-            let (response, _, _) = frame(&mut browser, &ctx, vec![], false);
-            written.extend(take_action(&mut browser, response).1.day_before_change);
-            assert_eq!(written, [true], "{tab:?}");
+        let mut browser = browser(&root);
+        source(&mut browser);
+        browser.dispatch(Intent::OpenFormatHelp);
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            frame(&mut browser, &ctx, vec![], false);
         }
+        let (_, output, _) = frame(&mut browser, &ctx, vec![], false);
+        let at = text_position(&output, "The day before").expect("the tick is painted");
+        let mut written = Vec::new();
+        for pressed in [true, false] {
+            let (response, _, _) = frame(&mut browser, &ctx, pointer(at, pressed), false);
+            written.extend(take_action(&mut browser, response).1.day_before_change);
+        }
+        let (response, _, _) = frame(&mut browser, &ctx, vec![], false);
+        written.extend(take_action(&mut browser, response).1.day_before_change);
+        assert_eq!(written, [true]);
     }
 
     #[test]
@@ -661,6 +646,7 @@ mod lifecycle {
             &MarketMenu {
                 current: Some("SECOND"),
                 catalogue: vec!["SECOND", "FIRST"],
+                unserved: vec![],
             },
         );
         let (_, output, _) = frame(&mut browser, &ctx, vec![key(false)], false);

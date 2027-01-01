@@ -13,6 +13,8 @@ const TRACK_HEIGHT: f32 = 6.0;
 pub struct MarketMenu<'a> {
     pub current: Option<&'a str>,
     pub catalogue: Vec<&'a str>,
+    /// Configured instruments no source downloads.
+    pub unserved: Vec<&'a str>,
 }
 pub enum ReplayAction {
     Open(Box<ReplayRequest>),

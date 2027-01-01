@@ -8,13 +8,6 @@ use quantick_control_wire::windows::{REPLAY_BROWSER, REPLAY_FORMAT_HELP};
 
 use quantick_replay::{Library, SessionEntry};
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum BrowserTab {
-    #[default]
-    Sessions,
-    GetData,
-}
-
 #[derive(Debug, Default)]
 enum ScanSelection {
     #[default]
@@ -36,11 +29,11 @@ pub struct State {
     pub autoplay: bool,
     pub day_before: bool,
     pub day_before_stored: Option<bool>,
-    pub tab: BrowserTab,
     pub stored: Option<String>,
     pub offered_symbols: Vec<String>,
     market_current: Option<String>,
     market_catalogue: Vec<String>,
+    market_unserved: Vec<String>,
     scan_selection: ScanSelection,
 }
 
@@ -59,11 +52,11 @@ impl Default for State {
             autoplay: false,
             day_before: true,
             day_before_stored: None,
-            tab: BrowserTab::Sessions,
             stored: None,
             offered_symbols: Vec::new(),
             market_current: None,
             market_catalogue: Vec::new(),
+            market_unserved: Vec::new(),
             scan_selection: ScanSelection::First,
         }
     }
@@ -75,7 +68,27 @@ impl State {
     }
 
     /// Compare the borrowed inputs before allocating or rebuilding offerings.
-    pub fn observe_market(&mut self, current: Option<&str>, catalogue: &[&str]) -> bool {
+    /// The active chart's instrument.
+    #[must_use]
+    pub fn chart_symbol(&self) -> Option<&str> {
+        self.market_current.as_deref()
+    }
+
+    /// Whether `symbol` belongs only to feeds that no source downloads.
+    #[must_use]
+    pub fn unserved(&self, symbol: &str) -> bool {
+        self.market_unserved.iter().any(|one| one == symbol)
+    }
+
+    pub fn observe_market(
+        &mut self,
+        current: Option<&str>,
+        catalogue: &[&str],
+        unserved: &[&str],
+    ) -> bool {
+        if !(self.market_unserved.iter().map(String::as_str)).eq(unserved.iter().copied()) {
+            self.market_unserved = unserved.iter().map(|one| (*one).to_owned()).collect();
+        }
         if self.market_current.as_deref() == current
             && self
                 .market_catalogue
@@ -206,11 +219,10 @@ pub enum Intent {
         play: bool,
     },
     LoadSelected,
-    EnterDownload {
-        symbol: Option<String>,
-        explicit: bool,
-    },
-    SelectSessions,
+    /// Ask the download source which days `symbol` has.
+    LookUp(String),
+    /// Play this recording now.
+    Play(PathBuf),
     SetSpeed(f32),
     SetAutoplay(bool),
     SetShowFormat(bool),
@@ -218,7 +230,7 @@ pub enum Intent {
     PickerCompleted(Option<String>),
     PickerStarted,
     LoadStarted,
-    DownloadEntered,
+    LookedUp,
     LoadCompleted(Result<(), ModelError>),
     ScanCompleted(Library),
     Downloaded(PathBuf),
@@ -227,21 +239,10 @@ pub enum Intent {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum LocalEffect {
-    Scan {
-        folder: String,
-    },
-    PickFolder {
-        folder: String,
-    },
-    Load {
-        path: PathBuf,
-        day_before: bool,
-    },
-    EnterDownload {
-        folder: String,
-        symbol: Option<String>,
-        explicit: bool,
-    },
+    Scan { folder: String },
+    PickFolder { folder: String },
+    Load { path: PathBuf, day_before: bool },
+    LookUp { folder: String, symbol: String },
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -340,20 +341,18 @@ impl crate::Model for Model {
                 }
             }
             Intent::LoadSelected => return state.load_selected(),
-            Intent::EnterDownload { symbol, explicit } => {
-                let entered = state.tab != BrowserTab::GetData;
-                state.tab = BrowserTab::GetData;
-                if entered || explicit {
-                    let symbol = symbol
-                        .or_else(|| (!explicit).then(|| state.market_current.clone()).flatten());
-                    return Effects::local(LocalEffect::EnterDownload {
-                        folder: state.folder.clone(),
-                        symbol,
-                        explicit,
-                    });
-                }
+            Intent::LookUp(symbol) => {
+                state.browser_open = true;
+                return Effects::local(LocalEffect::LookUp {
+                    folder: state.folder.clone(),
+                    symbol,
+                });
             }
-            Intent::SelectSessions => state.tab = BrowserTab::Sessions,
+            Intent::Play(path) => {
+                state.select_path(&path);
+                state.autoplay = true;
+                return state.load_selected();
+            }
             Intent::SetSpeed(speed) => state.speed = speed,
             Intent::SetAutoplay(autoplay) => state.autoplay = autoplay,
             Intent::SetShowFormat(show) => state.show_format = show,
@@ -372,7 +371,7 @@ impl crate::Model for Model {
                 }
             }
             Intent::PickerStarted => state.picker_pending = true,
-            Intent::LoadStarted | Intent::DownloadEntered => {}
+            Intent::LoadStarted | Intent::LookedUp => {}
             Intent::LoadCompleted(result) => {
                 state.loading = None;
                 match result {
@@ -397,7 +396,6 @@ impl crate::Model for Model {
                 state.rebuild_offerings();
             }
             Intent::Downloaded(path) => {
-                state.tab = BrowserTab::Sessions;
                 return state.scan(ScanSelection::Path(path));
             }
             Intent::DownloadRefreshed => {

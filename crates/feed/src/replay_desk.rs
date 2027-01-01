@@ -17,7 +17,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use quantick_engine::civil::CivilDate;
 use quantick_replay::download_selection::{
-    DayBeforeTarget, DownloadDays, parse_day, size_label, tape_bytes,
+    DayBeforeTarget, DownloadDays, held_days, parse_day, size_label, tape_bytes,
 };
 use quantick_replay::{Library, ParseOptions, Session, SessionError};
 use quantick_sources::config::{METATRADER, provider_manifest};
@@ -177,6 +177,7 @@ pub struct GetDataPanel {
     /// instruments it is able to fetch — the interface has to know that before
     /// it offers a contract to click, not after the download refuses.
     pub source: Box<dyn SessionSource>,
+    play: bool,
 }
 
 impl GetDataPanel {
@@ -205,6 +206,7 @@ impl GetDataPanel {
             pending_tape: None,
             chain_day: None,
             source: Box::new(ManifestSource::new(provider_manifest(METATRADER), shelf)),
+            play: false,
         }
     }
 
@@ -214,76 +216,46 @@ impl GetDataPanel {
         self.source.provider()
     }
 
-    /// Type a symbol into the field, as the keyboard would.
-    pub fn set_symbol(&mut self, symbol: &str) {
-        self.symbol = symbol.to_string();
-    }
-
-    /// The trader just arrived on this tab: put the chart's own instrument in
-    /// the field and ask the terminal what it holds, unless something is
-    /// already showing or running.
-    ///
-    /// "Which days can I get?" is the only reason to open this tab, so asking
-    /// it is the tab's job, not a button the trader must find first. Repeat
-    /// arrivals are free: a calendar already answered for this symbol is left
-    /// alone, so switching between the two halves never re-runs the look-up.
-    pub fn arrive(&mut self, out_dir: &str, chart_symbol: Option<&str>) {
-        if self.on_arrival(chart_symbol) {
-            self.probe(out_dir);
-        }
-    }
-
-    /// What arriving means, decided without touching a process: adopt the
-    /// chart's instrument when the field is empty, and answer whether the
-    /// terminal is worth asking.
-    ///
-    /// Split from [`Self::arrive`] so every one of these refusals is reachable
-    /// from a test with no MetaTrader, no Python and no network — the same
-    /// reason [`Self::absorb`] is split from the channel drain.
-    pub fn on_arrival(&mut self, chart_symbol: Option<&str>) -> bool {
-        if self.symbol.trim().is_empty()
-            && let Some(symbol) = chart_symbol.map(str::trim).filter(|s| !s.is_empty())
-        {
-            self.symbol = symbol.to_string();
-        }
-        if self.is_busy() || self.symbol.trim().is_empty() {
-            return false;
-        }
-        // A calendar already measured for this symbol is the answer; switching
-        // between the two halves of the browser must not re-run the look-up.
-        // A stale one — measured for another symbol — is exactly the case
-        // worth re-asking, and the only one.
-        if self.available.is_some() && self.symbol.trim() == self.available_for {
-            return false;
-        }
-        // A refusal is not retried on arrival: the trader is reading the
-        // reason, and hammering the terminal would only replace it with itself.
-        !matches!(self.phase, Phase::Failed { .. })
-    }
-
-    /// Put `symbol` in the field and ask for its days at once — what clicking
-    /// one of the offered contracts means.
-    ///
-    /// Refused while the terminal is busy, as the view's chips are.
-    pub fn pick_symbol(&mut self, symbol: &str, out_dir: &str) {
+    /// `symbol` becomes the market: nothing runs, and the calendar opens on
+    /// the latest day `library` holds of it.
+    pub fn choose(&mut self, symbol: &str, library: Option<&Library>) {
         if self.is_busy() {
             return;
         }
-        self.adopt_pick(symbol);
-        self.probe(out_dir);
+        self.symbol = symbol.to_string();
+        self.days.selection.clear();
+        self.phase = Phase::Idle;
+        let saved = library.map(|library| held_days(library, symbol));
+        if let Some((year, month, _)) = saved.and_then(|days| parse_day(days.last()?)) {
+            self.month = CivilDate::from_ymd(year, i64::from(month), 1);
+        }
     }
 
-    /// What a pick changes, decided without touching a process — split out for
-    /// the same reason [`Self::on_arrival`] is: the state a click produces has
-    /// to be reachable from a test with no MetaTrader behind it.
-    pub fn adopt_pick(&mut self, symbol: &str) {
-        self.symbol = symbol.to_string();
-        // Another contract's days are not this one's; the calendar answers
-        // again before anything can be downloaded.
-        self.days.selection.clear();
-        // A pick is an explicit ask, so it clears a previous refusal rather
-        // than being blocked by it.
-        self.phase = Phase::Idle;
+    /// Whether the source has answered for the market shown.
+    #[must_use]
+    pub fn looked_up(&self) -> bool {
+        self.available.is_some() && self.symbol.trim() == self.available_for
+    }
+
+    /// The days the calendar offers: the source's and the ones on disk.
+    #[must_use]
+    pub fn shown_days(&self) -> BTreeSet<String> {
+        let mut days = self.days.held.tapes().clone();
+        if self.looked_up() {
+            days.extend(self.available.iter().flatten().cloned());
+        }
+        days
+    }
+
+    /// Download the picked day and play it once it lands.
+    pub fn download_and_play(&mut self, out_dir: &str) {
+        self.play = true;
+        self.download(out_dir);
+    }
+
+    /// Whether the download that just landed was asked for by Play.
+    pub fn take_play(&mut self) -> bool {
+        std::mem::take(&mut self.play)
     }
 
     /// Whether a download or probe is running.
@@ -652,6 +624,7 @@ impl GetDataPanel {
     /// [`Self::download_block`] names a reason.
     pub fn download(&mut self, out_dir: &str) {
         if self.download_block().is_some() {
+            self.play = false;
             return;
         }
         if self.days.selection.len() > 1 {
@@ -803,6 +776,7 @@ impl GetDataPanel {
     /// several-day download, every day still waiting. Days already
     /// downloaded stay.
     pub fn cancel(&mut self) {
+        self.play = false;
         self.days.cancel();
         if let Some(job) = self.job.as_ref() {
             job.cancel();

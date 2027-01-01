@@ -142,6 +142,12 @@ pub struct HeldDays {
 }
 
 impl HeldDays {
+    /// The days whose tape is on disk.
+    #[must_use]
+    pub fn tapes(&self) -> &BTreeSet<String> {
+        &self.tapes
+    }
+
     /// The folder was scanned again: read it afresh on the next refresh.
     pub fn rescanned(&mut self) {
         self.symbol = None;

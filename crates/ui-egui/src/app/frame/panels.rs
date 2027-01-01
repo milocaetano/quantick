@@ -51,15 +51,21 @@ pub(super) fn draw_replay_browser(
     // exporter would be a click that can only end in a refusal, and
     // the chart behind this window is often on another venue entirely.
     let serves = surfaces.replay_browser.download_provider();
-    let market = crate::replay_view::MarketMenu {
-        current: (config.provider_of(&tab.core.feed_id) == Some(serves))
-            .then_some(tab.core.symbol.as_str()),
-        catalogue: config
+    let symbols = |served: bool| {
+        config
             .feeds
             .iter()
-            .filter(|feed| feed.provider == serves)
+            .filter(|feed| (feed.provider == serves) == served)
             .flat_map(|feed| feed.symbols.iter().map(String::as_str))
-            .collect(),
+            .collect::<Vec<_>>()
+    };
+    let catalogue = symbols(true);
+    let mut unserved = symbols(false);
+    unserved.retain(|symbol| !catalogue.contains(symbol));
+    let market = crate::replay_view::MarketMenu {
+        current: Some(tab.core.symbol.as_str()),
+        catalogue,
+        unserved,
     };
     surfaces
         .replay_browser
