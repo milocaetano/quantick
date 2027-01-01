@@ -39,6 +39,20 @@ impl Facts {
         }
     }
 
+    /// Whether the scope checkboxes take an edit, and the note beside them.
+    pub fn scope_edit(self) -> (bool, Option<&'static str>) {
+        match self.phase {
+            Phase::Disabled => (true, None),
+            Phase::Enabled => (
+                true,
+                Some("A scope change restarts access; clients reconnect."),
+            ),
+            Phase::Enabling | Phase::Disabling => {
+                (false, Some("Scopes change once access settles."))
+            }
+        }
+    }
+
     pub fn status(self) -> &'static str {
         match self.phase {
             Phase::Disabled => "Off",

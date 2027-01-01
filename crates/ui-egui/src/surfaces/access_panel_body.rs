@@ -15,7 +15,7 @@ use quantick_control::id::PermissionId;
 use quantick_control::registry::PermissionDescriptor;
 use quantick_shell_runtime::control_hosting::gateway::{ControlAccess, PermissionTier};
 use quantick_ui_model::UpdateSession;
-use quantick_ui_model::access_panel::{Effects, Facts, Intent, LocalOperation, Model, Phase};
+use quantick_ui_model::access_panel::{Effects, Facts, Intent, LocalOperation, Model};
 
 use super::access_panel::MARK_SHORTCUT;
 
@@ -131,7 +131,7 @@ impl<H: ?Sized + 'static> AccessPanel for ControlAccess<H> {
             ui,
             self.selectable_permissions(tier),
             self.seat().scopes(),
-            session.state().facts.phase == Phase::Disabled,
+            session.state().facts.scope_edit().0,
         );
         for request in requests {
             self.panel_request(ui.ctx(), session, request);
@@ -197,12 +197,8 @@ impl<H: ?Sized + 'static> AccessPanel for ControlAccess<H> {
 
         ui.separator();
         ui.strong("Read scopes for the next connection");
-        let can_edit = session.state().facts.phase == Phase::Disabled;
-        if !can_edit {
-            crate::theme::supporting_label(
-                ui,
-                "Current grants are read-only. Disable access before changing scopes.",
-            );
+        if let (_, Some(note)) = session.state().facts.scope_edit() {
+            crate::theme::supporting_label(ui, note);
         }
         self.scope_section(ui, session, PermissionTier::Read);
         // The analyst tier: still reading, and a different decision. Every
@@ -239,12 +235,6 @@ impl<H: ?Sized + 'static> AccessPanel for ControlAccess<H> {
             "Changes which charts are on screen, where they sit and how wide they are — the same things the layout picker does. Nothing here places or removes an object, and nothing here touches a position. A chart put away keeps its drawings, its indicators and its bars, and comes back with them.",
         );
         self.scope_section(ui, session, PermissionTier::Cockpit);
-        if !can_edit {
-            crate::theme::supporting_label(
-                ui,
-                "Disable access before changing scopes; re-enabling rotates the token and requires a new handshake.",
-            );
-        }
 
         ui.separator();
         if let Some(action) = session.state().facts.primary_action() {
