@@ -31,9 +31,10 @@ use quantick_replay::library::{self, Library, MAX_DEPTH, MAX_FOLDER_NAMES, MAX_S
 use serde_json::json;
 
 use self::wire::{
-    LIBRARY_LIST_CAPABILITY_ID, LibraryListInput, LibraryListResult, LibraryProblem,
-    LibrarySession, MAX_LISTED_PROBLEMS, MAX_LISTED_SESSIONS, TRANSPORT_SET_CAPABILITY_ID,
-    TransportAction, TransportSetInput, TransportSetResult,
+    DAY_FETCH_CAPABILITY_ID, DayFetchInput, DayFetchResult, LIBRARY_LIST_CAPABILITY_ID,
+    LibraryListInput, LibraryListResult, LibraryProblem, LibrarySession, MAX_LISTED_PROBLEMS,
+    MAX_LISTED_SESSIONS, TRANSPORT_SET_CAPABILITY_ID, TransportAction, TransportSetInput,
+    TransportSetResult,
 };
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
@@ -58,6 +59,12 @@ pub trait ReplayTransportPort {
     fn replay_transport(&mut self, index: usize) -> Option<&mut dyn ReplayTransport>;
     /// The folder the replay browser reads, as the trader or the launch set it.
     fn replay_folder(&self) -> PathBuf;
+    /// The page's look-up, Download or Play, answering what it knows now.
+    ///
+    /// # Errors
+    /// A turned-off plugin, a busy source, a Play over what the chart holds,
+    /// and a day neither saved nor listed.
+    fn replay_fetch(&mut self, ask: &DayFetchInput) -> Result<DayFetchResult, ControlError>;
 }
 
 /// The replay family: every call borrows the window's
@@ -146,7 +153,23 @@ pub const LIBRARY_LIST: Spec = Spec {
     pagination: None,
 };
 
-/// Dock both calls.
+/// `replay.day.fetch`: the page's look-up, Download and Play.
+pub const DAY_FETCH: Spec = Spec {
+    id: DAY_FETCH_CAPABILITY_ID,
+    module: REPLAY_MODULE_ID,
+    title: "Look up, download or play a replay day",
+    description: spec_text!(Text(
+        "Without `day`, shows `provider`'s `symbol` on the replay page and looks its days up: call again while `busy`; after a failure it asks anew. With `day`, runs the page's Download, or its Play with `play`: a saved day plays at once, another downloads first. `status` says what the page says, a source's question included, which is answered on the page. Refused with details code `replay.source_busy` (retryable) while the source or a load runs, and `replay.refused` otherwise: a turned-off plugin, a day neither saved nor listed, or a Play over a position, order or armed strategy."
+    )),
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
+        "A repeat while the day is coming is refused as busy, never downloaded twice; a later one downloads or plays the named day again.",
+    ),
+    posture: TRANSIENT,
+    pagination: None,
+};
+
+/// Dock the replay calls.
 ///
 /// # Errors
 /// A capability already docked.
@@ -156,7 +179,26 @@ where
     A: JournalAccess,
 {
     dock_call::<SetTransport, H, A>(registry)?;
-    dock_call::<ListLibrary, H, A>(registry)
+    dock_call::<ListLibrary, H, A>(registry)?;
+    dock_call::<FetchDay, H, A>(registry)
+}
+
+/// Look up, download or play, over [`DayFetchInput`].
+pub struct FetchDay;
+
+impl<H: Lend<Replay> + ?Sized> Call<H> for FetchDay {
+    type Input = DayFetchInput;
+    type Answer = DayFetchResult;
+
+    const SPEC: CallSpec = CallSpec::untraced(DAY_FETCH);
+
+    fn run<A: JournalAccess>(
+        input: DayFetchInput,
+        host: &mut H,
+        _cx: &mut CallCx<'_, A>,
+    ) -> Result<DayFetchResult, ControlError> {
+        host.lend().replay_fetch(&input)
+    }
 }
 
 /// Set the replay transport, over [`TransportSetInput`]: a local marker, since the wire
