@@ -37,3 +37,19 @@ env = "MT5_SIDE_SOURCE"
 choices = ["tick_rule", "flags"]
 default = "tick_rule"
 advanced = true
+
+[[settings]]
+key = "bridge_autostart"
+label = "Start the tick bridge"
+kind = "choice"
+env = "MT5_BRIDGE_AUTOSTART"
+choices = ["on", "off"]
+default = "on"
+
+[[settings]]
+key = "python"
+label = "Python interpreter"
+kind = "text"
+env = "MT5_PYTHON"
+default = "python"
+advanced = true
