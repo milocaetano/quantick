@@ -544,8 +544,9 @@ pub fn parse_file(text: &str, options: ParseOptions) -> Result<ParsedFile, Forma
     let tz_ms = header.timezone.millis();
     let want_quotes = options.keep_quotes && columns.has_quotes();
 
-    // ~60 bytes per row is the shape of a real B3 session.
-    let estimate = text.len() / 60;
+    // Counted, not guessed: a vector that doubles while the file text is in
+    // memory costs hundreds of megabytes on a heavy day.
+    let estimate = text.lines().count();
     let mut trades = Vec::with_capacity(estimate);
     let mut quotes = if want_quotes {
         Vec::with_capacity(estimate)

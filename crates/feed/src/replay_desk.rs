@@ -236,6 +236,12 @@ impl GetDataPanel {
         }
     }
 
+    /// Whether the source has said how many bytes are coming down.
+    #[must_use]
+    pub fn bytes_known(&self) -> bool {
+        self.coming.is_some()
+    }
+
     /// `provider`'s `symbol` becomes the market: nothing runs, and the calendar
     /// opens on the latest day `library` holds of it.
     ///
@@ -461,6 +467,10 @@ impl GetDataPanel {
                 if let Some((year, month, _)) = days.last().and_then(|d| parse_day(&d.day)) {
                     self.month = CivilDate::from_ymd(year, i64::from(month), 1);
                 }
+                // A source may answer `solusdt` as `SOLUSDT`: its spelling.
+                if symbol.eq_ignore_ascii_case(self.symbol.trim()) {
+                    self.symbol.clone_from(&symbol);
+                }
                 self.available_for = symbol;
                 self.sizes = (days.iter())
                     .filter_map(|one| Some((one.day.clone(), one.bytes?)))
@@ -647,6 +657,7 @@ impl GetDataPanel {
             context_sessions: 0,
             ..asked
         };
+        self.coming = None;
         match self.run(&request) {
             Ok(job) => {
                 tracing::info!(
@@ -737,7 +748,6 @@ impl GetDataPanel {
         self.day_before_stage = None;
         self.pending_tape = None;
         self.chain_day = None;
-        self.coming = None;
         self.days.forget_batch();
         self.in_flight = Some(request.clone());
         self.asked_of.clone_from(&self.provider);
@@ -762,6 +772,7 @@ impl GetDataPanel {
 
     /// Launch `request` and keep its job, logging every download the same way.
     pub fn launch(&mut self, request: &DownloadRequest) -> Result<(), DownloadError> {
+        self.coming = None;
         let job = self.run(request)?;
         tracing::info!(
             target: "quantick::app",

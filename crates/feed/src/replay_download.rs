@@ -10,11 +10,11 @@ use quantick_feed_plugin::{DATA_DIR_ENV, MAX_LINE_BYTES};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read as _};
 use std::path::{Path, PathBuf};
-use std::process::{ChildStderr, Command, Stdio};
+use std::process::{Child, ChildStderr, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use quantick_replay::download_selection::DayTemplate;
 use quantick_sources::plugin::{PluginManifest, ReplayAnswer};
@@ -270,7 +270,7 @@ impl SessionSource for ManifestSource {
     }
 }
 
-/// A download in flight.
+/// A download in flight. Dropping it stops its command, after [`EXIT_GRACE`].
 pub struct DownloadJob {
     /// Answers as they arrive; the sender is dropped when the job ends.
     pub events: Receiver<ReplayAnswer>,
@@ -395,6 +395,37 @@ fn trusted(answer: ReplayAnswer, label: &str, out_dir: &Path) -> ReplayAnswer {
 /// How long a cancel may wait on a command that says nothing.
 const CANCEL_POLL: Duration = Duration::from_millis(50);
 
+/// How long a command may take to leave once it has answered or its job is
+/// dropped: time to delete what it no longer needs.
+const EXIT_GRACE: Duration = Duration::from_secs(5);
+
+/// Whether the command is to be killed now: at once on a cancel, else when
+/// `due` passes. A dropped job, which held the flag's other half, sets it.
+fn must_stop(cancelled: &Arc<AtomicBool>, due: &mut Option<Instant>) -> bool {
+    if Arc::strong_count(cancelled) == 1 {
+        due.get_or_insert_with(|| Instant::now() + EXIT_GRACE);
+    }
+    cancelled.load(Ordering::Relaxed) || due.is_some_and(|due| Instant::now() >= due)
+}
+
+/// Wait for the command to exit, still ready to kill it.
+fn leave(
+    child: &mut Child,
+    cancelled: &Arc<AtomicBool>,
+    mut due: Option<Instant>,
+) -> std::io::Result<ExitStatus> {
+    loop {
+        if must_stop(cancelled, &mut due) {
+            let _ = child.kill();
+            return child.wait();
+        }
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        std::thread::sleep(CANCEL_POLL);
+    }
+}
+
 /// The lines of `stderr`, read on their own thread: a read that blocks must not
 /// keep a cancel waiting.
 fn lines_of(stderr: ChildStderr) -> Receiver<String> {
@@ -427,7 +458,7 @@ fn pump(
     label: &str,
     out_dir: &Path,
     tx: &Sender<ReplayAnswer>,
-    cancelled: &AtomicBool,
+    cancelled: &Arc<AtomicBool>,
 ) {
     // Try each candidate interpreter in turn: on Windows `python` is often a
     // Store stub, and the working one answers to `py`.
@@ -469,13 +500,14 @@ fn pump(
     // the interface used to show none of it — "MetaTrader 5 stopped with code
     // 1" is what a whole afternoon of that bug looked like from the outside.
     let mut tail: VecDeque<String> = VecDeque::with_capacity(FAILURE_TAIL_LINES);
-    // Whether a refusal already reached the interface in the exporter's own
-    // words. Those are plain sentences with a fix attached; the exit code that
-    // follows them explains nothing and must not overwrite them.
+    // Whether the exporter's answer already reached the interface. A refusal is
+    // a plain sentence with a fix attached; the exit code that follows an
+    // answer explains nothing and must not overwrite it.
     let mut explained = false;
+    let mut due = None;
     let lines = lines_of(stderr);
     loop {
-        if cancelled.load(Ordering::Relaxed) {
+        if must_stop(cancelled, &mut due) {
             let _ = child.kill();
             break;
         }
@@ -497,12 +529,17 @@ fn pump(
         let answer = serde_json::from_str::<ReplayAnswer>(line.trim()).ok();
         match answer.map(|answer| trusted(answer.checked(), label, out_dir)) {
             Some(event) => {
-                explained |= matches!(event, ReplayAnswer::Failed { .. });
-                if tx.send(event).is_err() {
-                    // The interface is gone; so is the reason to keep going.
-                    let _ = child.kill();
-                    break;
+                if matches!(
+                    event,
+                    ReplayAnswer::Days { .. }
+                        | ReplayAnswer::Done { .. }
+                        | ReplayAnswer::Failed { .. }
+                ) {
+                    explained = true;
+                    due.get_or_insert_with(|| Instant::now() + EXIT_GRACE);
                 }
+                // A job that is gone is seen by `must_stop`.
+                let _ = tx.send(event);
             }
             // Only what the app could *not* read is worth quoting back: a
             // recognised line already reached the panel as plain words, and
@@ -518,10 +555,11 @@ fn pump(
         }
     }
 
-    match child.wait() {
+    // Closing stderr is not leaving.
+    match leave(&mut child, cancelled, due) {
         Ok(status) if status.success() => {}
-        // A refusal the exporter already explained, in its own words, with its
-        // own fix. The exit code adds nothing a person can act on.
+        // Already answered, in the exporter's own words. The exit code adds
+        // nothing a person can act on.
         Ok(_) if explained => {}
         Ok(status) if cancelled.load(Ordering::Relaxed) => {
             tracing::info!(
