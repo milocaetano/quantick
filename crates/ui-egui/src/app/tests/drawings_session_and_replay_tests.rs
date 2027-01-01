@@ -90,7 +90,8 @@ fn a_rebuilt_timeline_does_not_stack_old_marks_on_its_edge() {
         "one closed round trip to paint"
     );
 
-    // Convex polygons only — the entry triangles and the exit diamonds.
+    // Paths and circles only — both fills share a bar, so the round trip is
+    // one dot; on narrower bars it is a triangle and a diamond.
     // Counting the whole frame would ride on the price range still
     // easing after the rebuild, and a gridline more or less between two
     // measurements is not what this test is about.
@@ -111,7 +112,10 @@ fn a_rebuilt_timeline_does_not_stack_old_marks_on_its_edge() {
             output
                 .shapes
                 .iter()
-                .filter(|shape| matches!(shape.shape, egui::epaint::Shape::Path(_)))
+                .filter(|shape| {
+                    use egui::epaint::Shape::{Circle, Path};
+                    matches!(shape.shape, Path(_) | Circle(_))
+                })
                 .count()
         })
     };
@@ -157,7 +161,7 @@ fn a_rebuilt_timeline_does_not_stack_old_marks_on_its_edge() {
     let covered_off = settled(&mut app);
     assert_eq!(
         covered - covered_off,
-        2,
+        1,
         "the marks did not come back once the tape covered them: {covered} vs {covered_off}"
     );
     let _ = std::fs::remove_dir_all(&dir);
