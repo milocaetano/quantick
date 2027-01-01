@@ -272,6 +272,7 @@ fn size_labels_scale_with_the_file() {
         has_quotes: false,
         notes: Vec::new(),
         has_context: false,
+        holed: false,
     };
     assert_eq!(entry(512).size_label(), "512 B");
     assert_eq!(entry(2048).size_label(), "2 kB");

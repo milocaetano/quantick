@@ -23,6 +23,13 @@
 //! `# timezone=` (e.g. `-03:00` for B3); downstream everything is epoch ms UTC.
 //! A file with no `timezone=` line is read as UTC.
 //!
+//! # Holes
+//!
+//! A writer that looked for missing trades says so: one `# gap=from,to` line
+//! (epoch ms: the last print before the hole and the first after it) per
+//! stretch missing, or one empty `# gap=` line when it found none. A file with
+//! no `gap=` line was never checked, which is not the same as complete.
+//!
 //! # Aggressor side
 //!
 //! `Side` is the **aggressor**: `B` when the buyer crossed the spread, `S` when
@@ -175,6 +182,8 @@ pub enum FormatErrorKind {
     OutOfOrder,
     /// `# timezone=` does not name a fixed UTC offset.
     Timezone,
+    /// `# gap=` is neither empty nor `from,to`.
+    Gap,
     /// `# interval_ms=` is missing, or does not name a positive whole number
     /// of milliseconds. Context files only (see [`crate::context`]).
     Interval,
@@ -195,6 +204,7 @@ impl FormatErrorKind {
             FormatErrorKind::Side => "bad_side",
             FormatErrorKind::OutOfOrder => "out_of_order",
             FormatErrorKind::Timezone => "bad_timezone",
+            FormatErrorKind::Gap => "bad_gap",
             FormatErrorKind::Interval => "bad_interval",
         }
     }
@@ -226,6 +236,9 @@ impl FormatErrorKind {
             }
             FormatErrorKind::Timezone => {
                 "Declare the offset as `# timezone=-03:00`, or drop the line to mean UTC."
+            }
+            FormatErrorKind::Gap => {
+                "Write a hole as `# gap=from,to` in epoch ms, or `# gap=` alone for none."
             }
             FormatErrorKind::Interval => {
                 "Declare what one candle covers as `# interval_ms=60000`; it is never assumed."
@@ -425,6 +438,8 @@ pub struct FileHeader {
     pub timezone_declared: bool,
     /// How the recorder decided the aggressor side, from `# side_source=`.
     pub side_source: Option<String>,
+    /// The `# gap=` stretches in time order; `None` when never checked.
+    pub gaps: Option<Vec<(i64, i64)>>,
     pub columns: ColumnMap,
     /// 1-based line number of the column header.
     pub header_line: usize,
@@ -445,6 +460,7 @@ pub fn parse_header(text: &str) -> Result<FileHeader, FormatError> {
     let mut timezone = UtcOffset::UTC;
     let mut timezone_declared = false;
     let mut side_source = None;
+    let mut gaps: Option<Vec<(i64, i64)>> = None;
 
     for (index, raw) in text.lines().enumerate() {
         let line = raw.trim();
@@ -479,17 +495,30 @@ pub fn parse_header(text: &str) -> Result<FileHeader, FormatError> {
                     timezone_declared = true;
                 }
                 "side_source" | "aggressor_source" => side_source = Some(value.to_string()),
+                "gap" => {
+                    let found = gaps.get_or_insert_default();
+                    if !value.is_empty() {
+                        found.push(parse_gap(value).ok_or_else(|| {
+                            let detail = format!("`{value}` is not `from,to` in epoch ms");
+                            FormatError::at(line_no, FormatErrorKind::Gap, detail)
+                        })?);
+                    }
+                }
                 _ => {}
             }
             continue;
         }
         // First non-comment line is the column header.
+        if let Some(found) = gaps.as_mut() {
+            found.sort_unstable_by_key(|&(_, to)| to);
+        }
         return Ok(FileHeader {
             version,
             symbol,
             timezone,
             timezone_declared,
             side_source,
+            gaps,
             columns: ColumnMap::parse(line, line_no)?,
             header_line: line_no,
         });
@@ -500,6 +529,13 @@ pub fn parse_header(text: &str) -> Result<FileHeader, FormatError> {
         FormatErrorKind::MissingHeader,
         "no column header line found".to_string(),
     ))
+}
+
+/// One `from,to` of a `# gap=` line.
+fn parse_gap(value: &str) -> Option<(i64, i64)> {
+    let (from, to) = value.split_once(',')?;
+    let (from, to) = (from.trim().parse().ok()?, to.trim().parse().ok()?);
+    (from <= to).then_some((from, to))
 }
 
 /// The bid/ask quote recorded alongside a print, when the file carries one.

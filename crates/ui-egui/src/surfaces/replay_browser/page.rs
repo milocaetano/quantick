@@ -117,9 +117,15 @@ impl BrowserPaint<'_, '_> {
         let panel = &mut self.view.io.get_data;
         let source = panel.source.label();
         let days = panel.has_days();
+        let library = self.session.state().library.iter();
+        let holed: Vec<String> = library
+            .flat_map(|library| &library.sessions)
+            .filter(|entry| entry.holed && entry.symbol == panel.symbol.trim())
+            .filter_map(|entry| Some(entry.date?.label()))
+            .collect();
         // Nothing to pick from is no calendar, rather than an empty month.
         if days {
-            month_grid(ui, panel, &source);
+            month_grid(ui, panel, &source, &holed);
         }
         let symbol = panel.symbol.trim();
         // One line of one height, whatever it says: Play stays put.
@@ -449,7 +455,7 @@ impl BrowserPaint<'_, '_> {
 }
 
 /// One month of the offered days, the saved ones marked; a click picks.
-fn month_grid(ui: &mut egui::Ui, panel: &mut GetDataPanel, source: &str) {
+fn month_grid(ui: &mut egui::Ui, panel: &mut GetDataPanel, source: &str, holed: &[String]) {
     let palette = theme::get(ui.ctx());
     let shown = panel.month;
     ui.horizontal(|ui| {
@@ -488,9 +494,17 @@ fn month_grid(ui: &mut egui::Ui, panel: &mut GetDataPanel, source: &str) {
                     if saved {
                         text = text.color(palette.amber()).underline();
                     }
+                    let holed = saved && holed.contains(&iso);
+                    if holed {
+                        text = text.color(palette.warn());
+                    }
                     let picked = panel.days.selection.contains(&iso);
                     let cell = ui.selectable_label(picked, text);
-                    let hover = if saved { "saved" } else { source };
+                    let hover = match (holed, saved) {
+                        (true, _) => "saved, with holes",
+                        (_, true) => "saved",
+                        _ => source,
+                    };
                     if cell.on_hover_text(format!("{iso} · {hover}")).clicked() {
                         let keys = ui.input(|i| i.modifiers);
                         let days = panel.shown_days();

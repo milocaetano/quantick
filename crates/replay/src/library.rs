@@ -162,6 +162,8 @@ pub struct SessionEntry {
     pub has_quotes: bool,
     /// Non-fatal remarks: the file loads, but something is worth knowing.
     pub notes: Vec<String>,
+    /// Whether the file names a stretch of the day as missing.
+    pub holed: bool,
     /// Whether the run-up candles written with the tape sit beside it, as
     /// [`context::context_path`] names them. A tape without them is a
     /// download that did not finish, or one asked for with no run-up.
@@ -449,6 +451,10 @@ fn classify(path: &Path, size_bytes: u64, library: &mut Library) {
             if !header.timezone_declared {
                 notes.push("no timezone, read as UTC".to_string());
             }
+            let holed = header.gaps.as_ref().map_or(0, Vec::len);
+            if holed > 0 {
+                notes.push(session::holes(holed));
+            }
             if !header.columns.ignored().is_empty() {
                 notes.push(format!(
                     "ignored column(s): {}",
@@ -474,6 +480,7 @@ fn classify(path: &Path, size_bytes: u64, library: &mut Library) {
                 side_source: header.side_source,
                 has_quotes: header.columns.has_quotes(),
                 notes,
+                holed: holed > 0,
                 has_context: context::context_path(path).is_file(),
             });
         }

@@ -347,6 +347,10 @@ fn tape_header(request: &Request, gaps: &[(i64, i64)]) -> String {
         request.symbol,
         source(request.market, "data, aggTrades")
     );
+    // The ids of every day are checked, and an empty line says none was missing.
+    if gaps.is_empty() {
+        header.push_str("# gap=\n");
+    }
     for (from, to) in gaps {
         header.push_str(&format!("# gap={from},{to}\n"));
     }

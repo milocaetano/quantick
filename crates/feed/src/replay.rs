@@ -31,7 +31,7 @@ use quantick_replay::{PlaybackConfig, Playhead, Session};
 
 use super::{FeedCommand, FeedHandle};
 use quantick_sources::config::FeedCapabilities;
-use quantick_sources::feed_event::FeedEvent;
+use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedGap};
 
 /// How often the worker wakes while playing. Finer than a 60 fps frame, so the
 /// chart never waits on the clock for a print that is already due.
@@ -461,6 +461,9 @@ fn play(
     let mut context_seen: Option<std::time::SystemTime> = None;
     let mut last = Instant::now();
     let mut reported_finished = false;
+    let gaps = session.gaps();
+    // Holes already marked, on the chart built by this many rewinds.
+    let (mut marked, mut built) = (0, 0);
 
     let mut drained = Vec::new();
     loop {
@@ -587,6 +590,13 @@ fn play(
             }
         }
         status.publish(&playhead);
+        let rewinds = status.rewinds.load(Ordering::Relaxed);
+        if rewinds != built {
+            (built, marked) = (rewinds, 0);
+        }
+        if !mark_holes(&tx, &gaps, &trades[..playhead.cursor()], &mut marked) {
+            return;
+        }
 
         if playhead.is_finished() && !reported_finished {
             reported_finished = true;
@@ -662,6 +672,29 @@ fn apply(
             playhead.seek_to_fraction(trades, fraction);
             return rebuild_from_cursor(playhead, trades, tx, session, "seek");
         }
+    }
+    true
+}
+
+/// Mark every hole of the file that `released`, the prints on the chart, has
+/// passed and `marked` does not count yet: never one still ahead.
+fn mark_holes(
+    tx: &mpsc::Sender<FeedEvent>,
+    gaps: &[(i64, i64)],
+    released: &[quantick_engine::Trade],
+    marked: &mut usize,
+) -> bool {
+    let Some(last) = released.last() else {
+        return true;
+    };
+    while let Some(&(from_ms, to_ms)) = gaps.get(*marked)
+        && to_ms <= last.timestamp_ms
+    {
+        let gap = FeedContinuity::unrecorded(FeedGap { from_ms, to_ms });
+        if tx.blocking_send(FeedEvent::Continuity(gap)).is_err() {
+            return false;
+        }
+        *marked += 1;
     }
     true
 }

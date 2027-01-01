@@ -67,6 +67,8 @@ pub struct JoinedDay {
     pub date: Option<SessionDate>,
     /// How many prints at the head of [`Session::trades`] are its.
     pub prints: usize,
+    /// The holes that day's file names.
+    pub gaps: Vec<(i64, i64)>,
 }
 
 /// Why the day before was not joined, when there was a file to join. Carried
@@ -115,6 +117,11 @@ impl SessionError {
             SessionError::Format { error, .. } => error.advice(),
         }
     }
+}
+
+/// `1 hole`, `2 holes`.
+pub(crate) fn holes(count: usize) -> String {
+    format!("{count} hole{}", if count == 1 { "" } else { "s" })
 }
 
 fn file_label(path: &Path) -> String {
@@ -241,6 +248,7 @@ impl Session {
             return;
         }
         let joined = before.trades.len();
+        let gaps = before.header.gaps.unwrap_or_default();
         // Quotes are parallel to trades or nothing: kept only when both days
         // carry one for every print they hold.
         let quotes_align = before.quotes.len() == joined && self.quotes.len() == self.trades.len();
@@ -266,6 +274,7 @@ impl Session {
             path: path.to_path_buf(),
             date,
             prints: joined,
+            gaps,
         });
     }
 
@@ -313,6 +322,15 @@ impl Session {
     }
 
     /// Instrument and day, e.g. `WINJ26 · 2026-03-16`.
+    /// Every hole named by the day played and the one joined in front of it,
+    /// oldest first.
+    #[must_use]
+    pub fn gaps(&self) -> Vec<(i64, i64)> {
+        let before = self.day_before.iter().flat_map(|day| &day.gaps);
+        let own = self.header.gaps.iter().flatten();
+        before.chain(own).copied().collect()
+    }
+
     #[must_use]
     pub fn label(&self) -> String {
         match self.date {

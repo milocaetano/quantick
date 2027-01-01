@@ -141,6 +141,7 @@ fn library_of(tapes: &[(&str, &str)]) -> Library {
         has_quotes: false,
         notes: Vec::new(),
         has_context: true,
+        holed: false,
     };
     Library {
         root: PathBuf::from("replay"),

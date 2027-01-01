@@ -425,6 +425,7 @@ fn asking_for_older_context_reaches_past_the_span_already_answered() {
 fn session_with_day_before(count: usize, joined: usize) -> Arc<Session> {
     let mut session = Session::clone(&session(count));
     session.day_before = Some(quantick_replay::JoinedDay {
+        gaps: Vec::new(),
         path: PathBuf::from("replay/TEST/20260313.csv"),
         date: quantick_replay::SessionDate::parse("20260313"),
         prints: joined,
