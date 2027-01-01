@@ -64,7 +64,9 @@ impl Unread {
         let lost = match value.get("type").and_then(Value::as_str) {
             None => Lost::Anything,
             Some(named) if !is_known(named) => Lost::Unknown,
-            Some("trade" | "trades_batch" | "tape_backfill" | "tape_gap") => Lost::Tape,
+            Some("trade" | "trades_batch" | "recovered_trades" | "tape_backfill" | "tape_gap") => {
+                Lost::Tape
+            }
             Some("book_snapshot" | "book_delta" | "book_down") => Lost::Book,
             Some("ohlcv_history") => Lost::Candles,
             Some("history_prepended") => Lost::OlderPage,

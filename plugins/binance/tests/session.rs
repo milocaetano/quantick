@@ -546,7 +546,8 @@ async fn reconnects_never_repeat_a_print_and_label_every_disorder() {
 fn prints(frames: &[PluginToHostMsg]) -> Vec<String> {
     (frames.iter())
         .flat_map(|frame| match frame {
-            PluginToHostMsg::TapeBackfill { trades, .. } => trades.clone(),
+            PluginToHostMsg::TapeBackfill { trades, .. }
+            | PluginToHostMsg::RecoveredTrades { trades, .. } => trades.clone(),
             PluginToHostMsg::Trade { trade, .. } => vec![trade.clone()],
             _ => Vec::new(),
         })
@@ -554,8 +555,9 @@ fn prints(frames: &[PluginToHostMsg]) -> Vec<String> {
         .collect()
 }
 
-/// Prints recovered after the opening follow it as prints: the host's kept
-/// tape drops what a second backfill repeats of its newest millisecond.
+/// Prints recovered after the opening follow it as recovered ones, history to the
+/// chart: the host's kept tape drops what a second backfill repeats of its newest
+/// millisecond.
 #[tokio::test]
 async fn the_opening_hole_follows_the_backfill_as_prints() {
     let mut host = Host::start(script("hole")).await;

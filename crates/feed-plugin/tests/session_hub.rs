@@ -1691,3 +1691,5 @@ async fn a_plugin_that_answers_no_ping_is_ended_and_one_that_does_is_not() {
 mod parity;
 #[path = "session_hub/search.rs"]
 mod search;
+#[path = "session_hub/recovered.rs"]
+mod recovered;

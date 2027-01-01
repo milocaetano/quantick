@@ -331,9 +331,9 @@ async fn a_silent_venue_never_holds_back_quantick() {
 }
 
 /// The first batch opens the chart only inside the wait: past it the chart has
-/// opened empty, and the batch is live.
+/// opened empty, and the batch is still the venue's recovery window.
 #[tokio::test]
-async fn a_batch_after_the_recovery_wait_is_live() {
+async fn a_batch_after_the_recovery_wait_is_recovered() {
     let (script, _) = golden("start");
     let (url, _closed) = venue(Script {
         trades: connections(&script["trades"]),
@@ -344,15 +344,15 @@ async fn a_batch_after_the_recovery_wait_is_live() {
     let mut host = Host::start(url, Duration::from_millis(200)).await;
     host.tape().await;
     let mut opening = None;
-    let live = loop {
+    let recovered = loop {
         match host.next().await {
             PluginToHostMsg::TapeBackfill { trades, .. } => opening = Some(trades.len()),
-            PluginToHostMsg::TradesBatch { trades, .. } => break trades.len(),
+            PluginToHostMsg::RecoveredTrades { trades, .. } => break trades.len(),
             _ => {}
         }
     };
     assert_eq!(opening, Some(0), "the chart opened empty");
-    assert!(live > 0);
+    assert!(recovered > 0);
 }
 
 #[tokio::test]

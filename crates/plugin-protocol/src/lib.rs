@@ -732,6 +732,13 @@ pub enum PluginToHostMsg {
         symbol: String,
         trades: Vec<PluginTradeWire>,
     },
+    /// Prints made while the plugin was not hearing the venue, recovered after: oldest
+    /// first, newer than every print sent, older than every print still to come. History:
+    /// they build bars and never fill an order, fire a strategy or ring an alarm.
+    RecoveredTrades {
+        symbol: String,
+        trades: Vec<PluginTradeWire>,
+    },
     BookSnapshot {
         symbol: String,
         timestamp_ms: i64,

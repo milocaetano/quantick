@@ -252,6 +252,7 @@ On a market-data session the host drops a line it cannot read (also one over the
 | `tape_gap` | `symbol: String`, `from_ms: i64`, `to_ms: i64`, `missing_messages?: u64`, `non_monotonic?: bool` | Market time no recording covers, sent after the `tape_backfill` it qualifies or, after a reconnect, before the first print past the hole. The host marks it on the chart as a gap, of unknown loss without `missing_messages`. With `non_monotonic` it counts a repeated or backwards source id instead, and `from_ms`/`to_ms` are not read. |
 | `trade` | `symbol: String`, `trade: PluginTradeWire` | Single live trade print. |
 | `trades_batch` | `symbol: String`, `trades: PluginTradeWire[]` | Ordered batch of live trade prints. |
+| `recovered_trades` | `symbol: String`, `trades: PluginTradeWire[]` | Prints made while the plugin was not hearing the venue, recovered after: oldest first, newer than every print sent, older than every print still to come. History: they build bars and move the paper mark; they fill no order, fire no strategy, ring no alarm. |
 | `book_snapshot` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]`, `coverage?` | Complete L2 order-book image. `timestamp_ms` is on the clock of the symbol's trade prints, never a different one: a print and the book it traded against must share an axis. A venue whose book carries no time stamps it from its newest print carried forward (the Cedro plugin's `book_clock`). `coverage` says how much of the book this is: `{"limited": n}` at most `n` levels a side, `{"window": n}` a ladder of `n` that slides with the price; absent, the whole book. |
 | `book_delta` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Incremental L2 book update (`quantity == 0` removes a level). |
 | `book_down` | `symbol: String`, `resyncing?: bool` | The venue's book is lost: the chart stops treating it as live until the next `book_snapshot`. `resyncing` when the venue still answers. |
@@ -293,9 +294,11 @@ The plugin holds the venue's connection, so these are its job:
   `tape_backfill` is the opening history only: every frame of it goes before the
   symbol's first print, none follows, and `connected` is said after the last one
   (again, if it was said before). Prints recovered later, even before the first
-  live one, go in `trades_batch`, oldest first and ahead of the prints after
-  them; they count as live for fills and alarms. The host's kept tape drops what
-  a second backfill repeats of its newest millisecond.
+  live one, go in `recovered_trades`, oldest first and ahead of the prints after
+  them; prints made while the recovery runs and heard live stay `trade` or
+  `trades_batch`. A recovered print sent in `trades_batch` counts as live: it
+  fills orders and rings alarms. A Quantick that predates `recovered_trades`
+  drops the line and says to update, without marking a gap.
 - **Trade ids.** The host numbers prints itself. Drop repeats and find missing
   ids in the plugin, and report them with `tape_gap`.
 - **Older pages.** To keep trades that share a millisecond, remember the venue id
