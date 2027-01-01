@@ -18,6 +18,7 @@ use std::process::ExitCode;
 use flate2::CrcReader;
 use flate2::bufread::DeflateDecoder;
 use quantick_plugin_protocol::{ReplayAnswer, ReplayDay};
+use tracing::warn;
 
 use crate::klines::{BinanceKlineHttp, DAY_MS, KLINE_INTERVAL_1M, ONE_MINUTE_MS, fetch_history};
 use crate::market::BinanceMarket;
@@ -464,10 +465,18 @@ async fn download(
     if sessions > 0 {
         let path = folder.join(format!("{}.context.csv", day.text()));
         let candles = Scratch::beside(&path, ".part");
-        let (context, served) = write_context(request, day, sessions, &candles).await?;
-        if served > 0 {
-            candles.place(context, &path)?;
-        }
+        let written = match write_context(request, day, sessions, &candles).await {
+            Ok((context, served)) if served > 0 => candles
+                .place(context, &path)
+                .map(|()| served)
+                .map_err(Failure::from),
+            other => other.map(|(_, served)| served),
+        };
+        // The day is kept without its run-up: its download is not paid twice.
+        let served = written.unwrap_or_else(|failure| {
+            warn!(?failure, "no candles before the day");
+            0
+        });
         say(&ReplayAnswer::Context {
             sessions: served,
             complete: served == sessions,
