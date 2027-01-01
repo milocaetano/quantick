@@ -174,8 +174,9 @@ impl Symbol {
         }
     }
 
-    /// The protocol's `fetch_ohlcv`, answered from what the bridge pushed: the
-    /// block at the asked interval, else the finest one held.
+    /// The protocol's `fetch_ohlcv` from what the bridge pushed, for when the
+    /// terminal cannot be read: the block at the asked interval, else the
+    /// finest one held.
     #[must_use]
     pub fn candles(&self, mut request: CandleRequest) -> Vec<PluginToHostMsg> {
         let held = (self.candles.get_key_value(&request.interval_ms))
@@ -215,7 +216,7 @@ impl Symbol {
                     history_paging,
                     traded_volume: tape == TapeKind::Trades,
                     deal_counter,
-                    ohlcv_history: !self.candles.is_empty(),
+                    ohlcv_history: true,
                     ..PluginCapabilitiesWire::default()
                 };
                 vec![self.symbol_capabilities()]
