@@ -377,7 +377,8 @@ impl BrokerDesk {
         let stops = venue.is_none_or(BrokerVenue::stops_rest_at_broker);
         let trouble = self.connector.trouble().filter(|_| source.broker_enabled);
         let stop_trouble = venue.and_then(BrokerVenue::stop_trouble_in_full);
-        let protect_again = stop_trouble.is_some();
+        let protect_again =
+            stop_trouble.is_some() && venue.is_none_or(BrokerVenue::has_stop_to_set_again);
         let standing: Vec<String> = trouble.into_iter().chain(stop_trouble).collect();
         let status = match reconnecting {
             Some(since) => Some(reconnecting_status(since, facts.link_up, now_ms, stops)),

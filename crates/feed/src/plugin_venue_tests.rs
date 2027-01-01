@@ -950,3 +950,5 @@ fn a_chart_is_taken_only_live_mapped_unexpired_and_allowed_by_the_config() {
 
 #[path = "plugin_venue_halt_tests.rs"]
 mod halt;
+#[path = "plugin_venue_stop_tests.rs"]
+mod stop;

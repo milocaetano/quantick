@@ -337,6 +337,10 @@ impl BrokerVenue for PluginVenue {
         self.core.stop_trouble_in_full()
     }
 
+    fn has_stop_to_set_again(&self) -> bool {
+        self.core.has_stop_to_set_again()
+    }
+
     fn protect_again(&mut self) -> Vec<VenueEvent> {
         PluginVenue::protect_again(self)
     }
