@@ -10,6 +10,7 @@ fn days(symbol: &str, held: &[&str]) -> ReplayAnswer {
         symbol: symbol.to_string(),
         days: (held.iter())
             .map(|day| ReplayDay {
+                bytes: None,
                 day: day.to_string(),
                 detail: "trades".to_string(),
             })
@@ -134,14 +135,6 @@ fn choosing_a_market_runs_nothing_and_clears_the_last_refusal() {
     assert!(panel.job.is_none(), "nothing was asked");
     assert!(panel.days.selection.is_empty());
     assert!(matches!(panel.phase, Phase::Idle));
-}
-
-/// The panel has to know whose instruments it can fetch *before* it offers
-/// one to click: a contract the source cannot serve is a click that can
-/// only end in a refusal.
-#[test]
-fn the_panel_answers_for_the_provider_its_source_serves() {
-    assert_eq!(GetDataPanel::new(None).provider(), "metatrader");
 }
 
 /// A panel that has been told which days the broker holds, and which one
@@ -339,7 +332,11 @@ fn day_before_progress_keeps_its_job_connected() {
     });
     let (sender, events) = std::sync::mpsc::channel();
     sender
-        .send(ReplayAnswer::Progress { trades: 250_000 })
+        .send(ReplayAnswer::Progress {
+            trades: 250_000,
+            bytes: None,
+            total_bytes: None,
+        })
         .expect("the live worker still owns its receiver");
     panel.job = Some(DownloadJob::stopped_for_test(events));
 
@@ -608,7 +605,14 @@ fn several_days_move_on_frame_by_frame_with_the_tab_never_drawn() {
 
     let landed = land(
         &mut panel,
-        vec![ReplayAnswer::Progress { trades: 10 }, done("20260827")],
+        vec![
+            ReplayAnswer::Progress {
+                trades: 10,
+                bytes: None,
+                total_bytes: None,
+            },
+            done("20260827"),
+        ],
     );
     assert!(
         matches!(landed, Some(GetDataAction::Fetched)),
@@ -837,7 +841,7 @@ fn the_download_block_names_the_first_thing_missing() {
         (
             "busy",
             |p| p.phase = Phase::Probing,
-            Some("Waiting for the terminal"),
+            Some("Waiting for the source"),
         ),
     ];
     for (row, arrange, expected) in rows {
@@ -978,7 +982,11 @@ fn a_short_run_up_is_said_on_its_row() {
     land(
         &mut panel,
         vec![
-            ReplayAnswer::Progress { trades: 40 },
+            ReplayAnswer::Progress {
+                trades: 40,
+                bytes: None,
+                total_bytes: None,
+            },
             ReplayAnswer::Context {
                 sessions: 2,
                 complete: false,

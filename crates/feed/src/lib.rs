@@ -32,6 +32,7 @@ pub mod port;
 pub mod rates;
 pub mod replay;
 pub mod replay_desk;
+pub mod replay_source;
 pub mod replay_download;
 mod run_files;
 #[cfg(test)]

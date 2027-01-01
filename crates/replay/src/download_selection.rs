@@ -247,7 +247,7 @@ impl BatchRow {
             }
             DayStatus::Fetched { ticks, run_up } if *run_up < asked => format!(
                 "{day} — {} prints downloaded, run-up short: {run_up} of {asked} sessions — \
-                 the broker held fewer sessions than asked for",
+                 the source held fewer sessions than asked for",
                 prints(*ticks)
             ),
             DayStatus::Fetched { ticks, .. } => {

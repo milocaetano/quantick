@@ -11,22 +11,23 @@
 //! recording off disk on its own thread and hands it over once.
 
 use quantick_engine::invariant::Invariant;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use quantick_engine::civil::CivilDate;
 use quantick_replay::download_selection::{
-    DayBeforeTarget, DownloadDays, held_days, parse_day, size_label, tape_bytes,
+    DayBeforeTarget, DownloadDays, held_days, parse_day, prints, size_label, tape_bytes,
 };
 use quantick_replay::{Library, ParseOptions, Session, SessionError};
-use quantick_sources::config::{METATRADER, provider_manifest};
+use quantick_sources::config::PluginVenueSettings;
 use quantick_sources::plugin::{ReplayAnswer, ReplayAsk};
 
 use crate::replay_download::{
     self, DEFAULT_CONTEXT_SESSIONS, DEFAULT_JOIN_DAY_BEFORE, DownloadError, DownloadJob,
-    DownloadRequest, ManifestSource, SessionSource,
+    DownloadRequest, NoSource, SessionSource,
 };
+use crate::replay_source::{Market, Providers};
 
 /// Context choices offered. A week is the default; the ends are there because
 /// "just yesterday" and "the whole fortnight" are both real ways to prepare.
@@ -177,6 +178,12 @@ pub struct GetDataPanel {
     /// instruments it is able to fetch — the interface has to know that before
     /// it offers a contract to click, not after the download refuses.
     pub source: Box<dyn SessionSource>,
+    /// The download size the source gave for a day.
+    sizes: BTreeMap<String, u64>,
+    /// Bytes downloaded, and of how many, as the source last said.
+    coming: Option<(u64, Option<u64>)>,
+    providers: Providers,
+    shelf: Option<PathBuf>,
     play: bool,
 }
 
@@ -205,15 +212,66 @@ impl GetDataPanel {
             day_before_change: None,
             pending_tape: None,
             chain_day: None,
-            source: Box::new(ManifestSource::new(provider_manifest(METATRADER), shelf)),
+            source: Box::new(NoSource),
+            sizes: BTreeMap::new(),
+            coming: None,
+            providers: Providers::default(),
+            shelf: shelf.map(Path::to_path_buf),
             play: false,
         }
     }
 
-    /// The provider whose instruments this panel can actually fetch.
+    /// Take the configured markets and the chart's feed, which say who
+    /// downloads what.
+    pub fn serve<'a>(
+        &mut self,
+        current: &str,
+        markets: impl Iterator<Item = Market<'a>> + Clone,
+        grants: &BTreeMap<String, PluginVenueSettings>,
+    ) {
+        if self.providers.serve(current, markets, grants) {
+            self.route();
+        }
+    }
+
+    /// Whether some provider downloads the listed `symbol`.
     #[must_use]
-    pub fn provider(&self) -> &'static str {
-        self.source.provider()
+    pub fn offers(&self, symbol: &str) -> bool {
+        self.providers.offers(symbol)
+    }
+
+    /// Whether anything downloads the market shown.
+    #[must_use]
+    pub fn sourced(&self) -> bool {
+        !self.source.provider().is_empty()
+    }
+
+    /// Put the shown market's provider behind the page, and forget what
+    /// another one answered.
+    fn route(&mut self) {
+        if self.is_busy() || self.providers.is_empty() {
+            return;
+        }
+        let source = (self.providers).source(self.symbol.trim(), self.shelf.as_deref());
+        if source.provider() != self.source.provider() {
+            self.source = source;
+            self.available = None;
+            self.sizes.clear();
+            self.ask = None;
+            self.answer = None;
+        }
+    }
+
+    /// How far the running download is: megabytes while it downloads.
+    #[must_use]
+    pub fn progress_line(&self, ticks: u64) -> String {
+        match self.coming {
+            Some((bytes, Some(total))) => {
+                format!("{} of {}", size_label(bytes), size_label(total))
+            }
+            Some((bytes, None)) => size_label(bytes),
+            None => format!("{} prints", prints(ticks)),
+        }
     }
 
     /// `symbol` becomes the market: nothing runs, and the calendar opens on
@@ -223,6 +281,7 @@ impl GetDataPanel {
             return;
         }
         self.symbol = symbol.to_string();
+        self.route();
         self.days.selection.clear();
         self.phase = Phase::Idle;
         let saved = library.map(|library| held_days(library, symbol));
@@ -297,7 +356,8 @@ impl GetDataPanel {
         let mut action = None;
         let mut ended = false;
         let mut absorbed = Vec::new();
-        loop {
+        // Bounded: a source that never stops talking must not hold a frame.
+        while absorbed.len() < 1_024 {
             match job.events.try_recv() {
                 Ok(event) => absorbed.push(event),
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -373,6 +433,12 @@ impl GetDataPanel {
     /// in is reachable from a test with no process, no MetaTrader and no
     /// network — which is the only way the failure paths get exercised at all.
     pub fn absorb(&mut self, event: ReplayAnswer) -> Option<GetDataAction> {
+        if let ReplayAnswer::Progress {
+            bytes, total_bytes, ..
+        } = &event
+        {
+            self.coming = bytes.map(|bytes| (bytes, *total_bytes));
+        }
         if matches!(self.day_before_stage, Some(DayBeforeStage::Running { .. })) {
             return self.absorb_day_before(event);
         }
@@ -385,11 +451,14 @@ impl GetDataPanel {
                     self.month = CivilDate::from_ymd(year, i64::from(month), 1);
                 }
                 self.available_for = symbol;
+                self.sizes = (days.iter())
+                    .filter_map(|one| Some((one.day.clone(), one.bytes?)))
+                    .collect();
                 self.available = Some(days.into_iter().map(|one| one.day).collect());
                 self.phase = Phase::Idle;
                 None
             }
-            ReplayAnswer::Progress { trades: ticks } => {
+            ReplayAnswer::Progress { trades: ticks, .. } => {
                 self.phase = Phase::Running { ticks };
                 None
             }
@@ -446,7 +515,7 @@ impl GetDataPanel {
         };
         let (day, ticks) = (day.clone(), *ticks);
         match event {
-            ReplayAnswer::Progress { trades: ticks } => {
+            ReplayAnswer::Progress { trades: ticks, .. } => {
                 self.day_before_stage = Some(DayBeforeStage::Running { day, ticks });
                 None
             }
@@ -488,7 +557,7 @@ impl GetDataPanel {
     pub fn absorb_batch(&mut self, event: ReplayAnswer) -> Option<GetDataAction> {
         self.days.running()?;
         match event {
-            ReplayAnswer::Progress { trades } => {
+            ReplayAnswer::Progress { trades, .. } => {
                 self.days.progress(trades);
             }
             ReplayAnswer::Done { .. } => {
@@ -651,6 +720,7 @@ impl GetDataPanel {
         self.day_before_stage = None;
         self.pending_tape = None;
         self.chain_day = None;
+        self.coming = None;
         self.days.forget_batch();
         self.request_out_dir = Some(request.out_dir.clone());
         self.phase = match self.launch(&request) {
@@ -732,7 +802,7 @@ impl GetDataPanel {
         } else if self.days.selection.is_empty() {
             Some("Pick days from the calendar")
         } else if self.is_busy() {
-            Some("Waiting for the terminal")
+            Some("Waiting for the source")
         } else {
             None
         }
@@ -750,10 +820,18 @@ impl GetDataPanel {
             return Some(self.days.estimate(self.context_sessions));
         }
         let day = self.days.selection.only()?;
-        let (days, tapes) = match self.day_before_to_fetch() {
+        let earlier = self.day_before_to_fetch();
+        let (days, tapes) = match &earlier {
             Some(earlier) => (format!("{day} + {earlier}"), 2),
             None => (day.to_owned(), 1),
         };
+        let mut asked = std::iter::once(day).chain(earlier.as_deref());
+        let known: Option<u64> = asked.try_fold(0, |sum: u64, day| {
+            Some(sum.saturating_add(*self.sizes.get(day)?))
+        });
+        if let Some(bytes) = known {
+            return Some(format!("{days} · {} to download", size_label(bytes)));
+        }
         Some(format!(
             "Tape {days} · about {} · run-up {} session(s) · under 1 MB",
             size_label(tape_bytes(tapes)),

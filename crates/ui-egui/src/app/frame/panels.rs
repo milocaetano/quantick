@@ -41,27 +41,10 @@ pub(super) fn draw_replay_browser(
         surfaces.replay_browser.dispatch(Replay::SetOpen(false));
     }
     let tab = &tabs[tabs.active_index()];
-    // The instruments the download tab offers with one click. A dated
-    // contract rolls every couple of months, and typing `WINV26` from
-    // memory is not a thing a trader should have to get right to see
-    // what they can replay.
-    //
-    // Filtered by what the download source actually serves, which the
-    // source itself answers: offering a crypto pair to a MetaTrader
-    // exporter would be a click that can only end in a refusal, and
-    // the chart behind this window is often on another venue entirely.
-    let serves = surfaces.replay_browser.download_provider();
-    let symbols = |served: bool| {
-        config
-            .feeds
-            .iter()
-            .filter(|feed| (feed.provider == serves) == served)
-            .flat_map(|feed| feed.symbols.iter().map(String::as_str))
-            .collect::<Vec<_>>()
-    };
-    let catalogue = symbols(true);
-    let mut unserved = symbols(false);
-    unserved.retain(|symbol| !catalogue.contains(symbol));
+    // The instruments the page offers with one click: a dated contract rolls
+    // every couple of months, and nobody should type it from memory. Only
+    // those a provider downloads, so no click ends in a refusal.
+    let (catalogue, unserved) = (surfaces.replay_browser).markets(config, &tab.core.feed_id);
     let market = crate::replay_view::MarketMenu {
         current: Some(tab.core.symbol.as_str()),
         catalogue,

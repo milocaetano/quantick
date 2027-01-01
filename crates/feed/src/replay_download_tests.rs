@@ -1,4 +1,6 @@
 use super::*;
+use quantick_sources::config::{METATRADER, provider_manifest};
+use quantick_sources::plugin::PluginReplay;
 
 fn request() -> DownloadRequest {
     DownloadRequest {
@@ -159,4 +161,82 @@ fn cancel_ends_a_command_that_says_nothing() {
         job.events.recv_timeout(Duration::from_secs(10)),
         Err(RecvTimeoutError::Disconnected)
     );
+}
+
+/// An installed plugin's command is started only as its live program is, and
+/// not at all once the plugin is off.
+#[test]
+fn a_plugin_s_command_starts_only_from_its_own_folder_as_declared() {
+    let scratch = crate::scratch::ScratchDir::new("replay_plugin_command");
+    let folder = scratch.path().join("plugins").join("replay-rules");
+    std::fs::create_dir_all(&folder).expect("folder");
+    let tool = if cfg!(windows) { "tool.exe" } else { "tool" };
+    std::fs::write(folder.join(tool), "x").expect("program");
+    std::fs::write(scratch.path().join("plugins").join(tool), "x").expect("neighbour");
+    let manifest = |program: String| {
+        let mut manifest = provider_manifest(METATRADER).clone();
+        manifest.id = "replay-rules".to_owned();
+        manifest.replay = Some(PluginReplay {
+            command: vec![program, "replay".to_owned()],
+        });
+        manifest
+    };
+    let start = |program: String, hash: Option<&str>| {
+        let hash = hash.map(str::to_owned);
+        ManifestSource::installed(manifest(program), folder.clone(), hash).commands(&request())
+    };
+
+    let commands = start("tool".to_owned(), None).expect("its own program");
+    let args: Vec<_> = commands[0].get_args().collect();
+    assert_eq!(args[..3], ["replay", "--symbol", "WINQ26"]);
+    assert_eq!(commands[0].get_current_dir(), Some(folder.as_path()));
+    assert!(
+        commands[0]
+            .get_envs()
+            .any(|(key, value)| { key == "QUANTICK_PLUGIN_DATA_DIR" && value.is_some() })
+    );
+
+    let wrong = "0".repeat(64);
+    for (case, program, hash) in [
+        ("a program beside the folder", format!("../{tool}"), None),
+        ("a program left to PATH", "python".to_owned(), None),
+        ("another hash", "tool".to_owned(), Some(wrong.as_str())),
+    ] {
+        let refused = start(program, hash);
+        assert!(matches!(refused, Err(DownloadError::Refused(_))), "{case}");
+    }
+
+    let symbols = ["XYZ".to_owned()];
+    let mut desk = crate::replay_source::Providers::default();
+    let markets = [("replay-rules", "replay-rules", symbols.as_slice())];
+    desk.serve("replay-rules", markets.into_iter(), &Default::default());
+    // Not configured as installed and on: nothing downloads it.
+    assert!(!desk.offers("XYZ"));
+    assert_eq!(desk.source("XYZ", None).provider(), "");
+    crate::plugin::configure_installed_plugins([(manifest("tool".to_owned()), folder.clone())]);
+    assert_eq!(desk.source("XYZ", None).provider(), "replay-rules");
+    crate::plugin::configure_installed_plugins([]);
+}
+
+#[test]
+fn a_day_outside_the_replay_folder_is_a_failed_download() {
+    let scratch = crate::scratch::ScratchDir::new("replay_tape_outside");
+    let out = scratch.path().join("replay");
+    std::fs::create_dir_all(&out).expect("folder");
+    std::fs::write(out.join("day.csv"), "x").expect("inside");
+    std::fs::write(scratch.path().join("other.csv"), "x").expect("outside");
+    for (case, tape, kept) in [
+        ("inside", out.join("day.csv"), true),
+        ("beside the folder", out.join("..").join("other.csv"), false),
+        ("never written", out.join("none.csv"), false),
+        ("the folder itself", out.clone(), false),
+    ] {
+        let done = ReplayAnswer::Done { tape };
+        let told = trusted(done.clone(), "a source", &out);
+        assert_eq!(told == done, kept, "{case}");
+        assert!(
+            kept || matches!(told, ReplayAnswer::Failed { .. }),
+            "{case}"
+        );
+    }
 }

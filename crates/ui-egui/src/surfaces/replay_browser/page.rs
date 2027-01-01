@@ -63,7 +63,7 @@ impl BrowserPaint<'_, '_> {
     /// Whether no source downloads the chosen market.
     fn unserved(&self) -> bool {
         let symbol = self.view.io.get_data.symbol.trim();
-        self.session.state().unserved(symbol)
+        !self.view.io.get_data.sourced() || self.session.state().unserved(symbol)
     }
 
     fn draw_market(&mut self, ui: &mut egui::Ui) {
@@ -93,7 +93,12 @@ impl BrowserPaint<'_, '_> {
                     typed == *symbol,
                     egui::RichText::new(symbol).monospace(),
                 );
-                if ui.add_enabled(!busy, chip).on_hover_text(&source).clicked() {
+                let mut chip = ui.add_enabled(!busy, chip);
+                // Only the market shown is known to come from there.
+                if typed == *symbol {
+                    chip = chip.on_hover_text(&source);
+                }
+                if chip.clicked() {
                     picked = Some(symbol.clone());
                 }
             }
@@ -192,7 +197,7 @@ impl BrowserPaint<'_, '_> {
             }
             Phase::Running { ticks } if panel.days.batch().is_none() => {
                 ui.horizontal(|ui| {
-                    crate::loading::inline(ui, &format!("{} prints", prints(*ticks)));
+                    crate::loading::inline(ui, &panel.progress_line(*ticks));
                     cancel = ui.button("Cancel").clicked();
                 });
             }
@@ -210,7 +215,8 @@ impl BrowserPaint<'_, '_> {
         match &panel.day_before_stage {
             Some(DayBeforeStage::Running { day, ticks }) => {
                 ui.horizontal(|ui| {
-                    crate::loading::inline(ui, &format!("{day}: {} prints", prints(*ticks)));
+                    let line = format!("{day}: {}", panel.progress_line(*ticks));
+                    crate::loading::inline(ui, &line);
                     cancel |= ui.button("Cancel").clicked();
                 });
             }
@@ -230,6 +236,7 @@ impl BrowserPaint<'_, '_> {
                 ui.label(egui::RichText::new(row.line(asked)).color(colour).small());
             }
             if batch.running().is_some() {
+                muted(ui, &panel.progress_line(0));
                 cancel |= ui.button("Cancel").clicked();
             } else {
                 ui.label(batch.summary().line());

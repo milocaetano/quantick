@@ -223,13 +223,7 @@ async fn answer(args: impl Iterator<Item = String>) -> Result<(), Failure> {
             let days = held(&archive, &request).await?;
             say(&ReplayAnswer::Days {
                 symbol: request.symbol,
-                days: days
-                    .into_iter()
-                    .map(|day| ReplayDay {
-                        day,
-                        detail: "trades".to_owned(),
-                    })
-                    .collect(),
+                days,
             });
             Ok(())
         }
@@ -237,7 +231,7 @@ async fn answer(args: impl Iterator<Item = String>) -> Result<(), Failure> {
 }
 
 /// The days the archive holds, ascending and never empty.
-async fn held(archive: &Archive, request: &Request) -> Result<Vec<String>, Failure> {
+async fn held(archive: &Archive, request: &Request) -> Result<Vec<ReplayDay>, Failure> {
     let this_year = Day::of_ms(wall_clock_ms()).year();
     let days = archive
         .days(request.market, &request.symbol, this_year)
@@ -249,16 +243,14 @@ async fn held(archive: &Archive, request: &Request) -> Result<Vec<String>, Failu
 }
 
 /// Why the archive has no file for `day`, told from the days it does have.
-fn missing(symbol: &str, day: String, days: &[String]) -> Failure {
-    match (days.first(), days.last()) {
-        (Some(first), _) if day < *first => Failure::BeforeMarket {
+fn missing(symbol: &str, day: String, days: &[ReplayDay]) -> Failure {
+    let named = |one: Option<&ReplayDay>| one.map(|one| one.day.clone());
+    match (named(days.first()), named(days.last())) {
+        (Some(first), _) if day < first => Failure::BeforeMarket {
             symbol: symbol.to_owned(),
-            first: first.clone(),
+            first,
         },
-        (_, Some(newest)) if day > *newest => Failure::NotYet {
-            day,
-            newest: newest.clone(),
-        },
+        (_, Some(newest)) if day > newest => Failure::NotYet { day, newest },
         _ => Failure::NoFile(day),
     }
 }
@@ -366,7 +358,11 @@ fn write_tape(
     out.write_all(header.as_bytes())?;
     let gaps = csv_of(zip, |csv| {
         convert::trades(csv, &mut out, day, |trades| {
-            say(&ReplayAnswer::Progress { trades });
+            say(&ReplayAnswer::Progress {
+                trades,
+                bytes: None,
+                total_bytes: None,
+            });
         })
     })?;
     if gaps.is_empty() {
@@ -452,7 +448,13 @@ async fn download(
     let tape = folder.join(format!("{}.csv", day.text()));
     let zip = Scratch::beside(&tape, ".zip.part");
     let (market, symbol) = (request.market, &request.symbol);
-    let progress = || say(&ReplayAnswer::Progress { trades: 0 });
+    let progress = |bytes, total_bytes| {
+        say(&ReplayAnswer::Progress {
+            trades: 0,
+            bytes: Some(bytes),
+            total_bytes,
+        });
+    };
     let found = archive
         .fetch(market, symbol, &day.text(), &zip.0, progress)
         .await?;
