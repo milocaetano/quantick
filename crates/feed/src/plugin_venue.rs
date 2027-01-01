@@ -18,8 +18,7 @@
 //!   session. If that one loses such a line too, it stays: it takes no entries, but
 //!   exits still go out, until the trader asks.
 //! - Before a session ends, an unanswered flatten has 6 s. An exit that has yet to leave
-//!   the venue, the kill switch's included, an unanswered close and a stop still
-//!   owed to an entry have 7 s.
+//!   the venue, the kill switch's included, and an unanswered close have 7 s.
 //!   Once it was told to end it takes no exit: one pressed then is refused, and the
 //!   kill switch sends its own in the next session.
 //! - The app exits only once [`BrokerConnector::wind_down`] says so, or it cuts an exit
@@ -291,10 +290,6 @@ impl ExecLink for Link {
 
     fn takes_exits(&self) -> bool {
         lock(&self.0).takes_exits()
-    }
-
-    fn ends_for_good(&self) -> bool {
-        lock(&self.0).ends_for_good()
     }
 
     fn hold_end(&mut self, hold: bool) {

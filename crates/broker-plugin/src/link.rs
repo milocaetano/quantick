@@ -42,13 +42,7 @@ pub trait ExecLink: Send {
         true
     }
 
-    /// Whether no session follows this one: the app is closing.
-    fn ends_for_good(&self) -> bool {
-        false
-    }
-
-    /// Told after every act whether an exit has yet to leave the venue, a close to be
-    /// answered or a stop to be confirmed. A link that ends its session gives them
-    /// time first.
+    /// Told after every act whether an exit has yet to leave the venue, or a close to
+    /// be answered. A link that ends its session gives them time first.
     fn hold_end(&mut self, _hold: bool) {}
 }

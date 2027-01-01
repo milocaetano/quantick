@@ -21,7 +21,7 @@ mod protect;
 mod readout;
 
 pub use amend::{CHANGE_PENDING, NOT_CONFIRMED};
-pub use bare::{LEFT_NO_STOP, NO_STOP_NO_LINK, NO_STOP_ORDER, STOP_NOT_KNOWN};
+pub use bare::{NO_STOP_NO_LINK, NO_STOP_ORDER, STOP_NOT_KNOWN, STOP_SHORT};
 pub use exit::{
     CLOSE_COVERED, CLOSE_FLAT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT, CLOSE_SETTLING, CLOSE_TURNED,
     CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED, FLATTEN_RUNS, NO_ACCOUNT_TO_CLOSE,
@@ -168,12 +168,10 @@ pub struct PluginCore {
     named: Option<AccountName>,
     /// Working orders on the symbol that nobody sent from here.
     foreign: usize,
-    /// The sides of the stop orders among them.
-    foreign_stops: Vec<Side>,
-    /// The contracts whose bare position was toasted.
-    bare_told: BTreeSet<String>,
-    /// The app is closing.
-    leaving: bool,
+    /// The side and quantity left of each stop among them that could still close.
+    foreign_stops: Vec<(Side, Decimal)>,
+    /// By contract, the side and sentence of the uncovered position last toasted.
+    bare_told: BTreeMap<String, (Side, &'static str)>,
 
     next_order: u64,
     /// Every order this side knows by id, kept after it ends.
@@ -258,8 +256,7 @@ impl PluginCore {
             named: None,
             foreign: 0,
             foreign_stops: Vec::new(),
-            bare_told: BTreeSet::new(),
-            leaving: false,
+            bare_told: BTreeMap::new(),
             next_order: 1,
             orders: BTreeMap::new(),
             revision: 0,
@@ -588,7 +585,6 @@ impl PluginCore {
             }
             ExecEvent::Disconnected => {
                 self.say_owed(&mut events);
-                self.say_left_without_stop(&mut events);
                 self.lose_session(&mut events);
                 self.session = None;
                 self.note_unanswered_closes();
@@ -874,9 +870,14 @@ impl PluginCore {
         self.recount = false;
         let foreign = |row: &&OrderReport| tag_of(row).is_none() && !row.status.is_final();
         self.foreign = rows.iter().filter(foreign).count();
-        let stop = |row: &&OrderReport| row.kind == wire::OrderKind::Stop;
+        let stop = |row: &&OrderReport| {
+            row.kind == wire::OrderKind::Stop
+                && row.status != wire::OrderStatus::Unknown
+                && row.triggered != Some(true)
+        };
         let stops = rows.iter().filter(foreign).filter(stop);
-        self.foreign_stops = stops.map(|row| engine_side(row.side)).collect();
+        let left = |row: &OrderReport| (engine_side(row.side), row.quantity - row.filled);
+        self.foreign_stops = stops.map(left).collect();
         self.doubt_absent(request, rows, events);
         self.refresh_views();
         let settled = self.take_net(position, events);

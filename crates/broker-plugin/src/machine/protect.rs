@@ -30,7 +30,6 @@ use quantick_trading::{
 };
 use rust_decimal::{Decimal, RoundingStrategy};
 
-use super::bare::NO_STOP_ORDER;
 use super::orders::{Stage, Tracked, wire_side};
 use super::{
     LINK_DOWN, NO_BRACKET, NO_STATE, NOT_NETTING, NOT_VALID, POSITION_UNKNOWN, PluginCore, WAIT_MS,
@@ -72,11 +71,11 @@ const CORRECTS_MS: i64 = 2_000;
 #[derive(Debug, Clone)]
 pub(super) struct Want {
     /// Of the position they protect.
-    pub(super) side: Side,
+    side: Side,
     pub(super) stop: Option<Decimal>,
-    pub(super) target: Option<Decimal>,
+    target: Option<Decimal>,
     /// A set is owed. See the module doc.
-    pub(super) due: bool,
+    due: bool,
     /// One left later than the other, so the broker links neither to the other.
     apart: bool,
     /// That was said.
@@ -810,8 +809,8 @@ impl PluginCore {
         }
     }
 
-    /// The same with the ids of the orders it is about, or else that a position has
-    /// no stop order at all.
+    /// The same with the ids of the orders it is about, or else that the stop orders
+    /// do not cover the position.
     #[must_use]
     pub fn stop_trouble_in_full(&self) -> Option<String> {
         let sentence = self.stop_trouble().or_else(|| self.bare())?;
@@ -852,10 +851,7 @@ impl PluginCore {
             let stays = is_past(since, CORRECTS_MS, now_ms);
             if stays && !said {
                 events.extend(Self::blocked(sentence));
-                if sentence == NO_STOP_ORDER {
-                    self.bare_told
-                        .extend(self.mapped.as_ref().map(|to| to.symbol.clone()));
-                }
+                self.toasted(sentence);
             }
             (sentence, since, said || stays)
         });
@@ -914,7 +910,7 @@ impl PluginCore {
         }
     }
 
-    pub(super) fn held(&self, stops: bool) -> Option<Decimal> {
+    fn held(&self, stops: bool) -> Option<Decimal> {
         let open = self.book.position()?;
         let holds = |one: &&Tracked| {
             one.is_stop() == stops

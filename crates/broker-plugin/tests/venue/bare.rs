@@ -2,7 +2,7 @@
 
 use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
-    LEFT_NO_STOP, NO_STOP_NO_LINK, NO_STOP_ORDER, STOP_COMING, STOP_NOT_KNOWN,
+    NO_STOP_NO_LINK, NO_STOP_ORDER, STOP_COMING, STOP_NOT_KNOWN, STOP_SHORT as SHORT,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -10,7 +10,7 @@ use quantick_plugin_protocol::{
 };
 use quantick_trading::{Bracket, CloseAmount, OrderIntent, RejectReason, VenueEvent};
 
-use crate::protect::{STOP, both, holding, leg};
+use crate::protect::{STOP, holding, leg};
 use crate::rig::{
     CHART, LOGIN, OTHER_CHART, Rig, account, broker_link, dec, foreign, no_net, position, report,
 };
@@ -66,7 +66,6 @@ fn a_bare_position_after_a_restart_is_said_toasted_once_and_holds_nothing_back()
     assert_eq!(rig.core.stop_trouble(), None);
     assert_eq!(rig.core.entry_block(), None);
     assert!(!rig.core.has_stop_to_set_again());
-    assert!(!rig.core.needs_session());
     assert_eq!(toasts(&mut rig, NO_STOP_ORDER), 1);
     assert_eq!(toasts(&mut rig, NO_STOP_ORDER), 0);
     assert_eq!(sent(&rig), [0; 5]);
@@ -197,38 +196,101 @@ fn an_owed_stop_is_never_on_its_way_while_the_link_is_down() {
     }
 }
 
-#[test]
-fn the_end_waits_for_an_owed_stop_and_says_what_is_left_without_one() {
-    let mut rig = holding(0);
-    let entry = OrderIntent::market(Side::Buy, dec(2)).with_bracket(both());
-    let (_, placed) = rig.submit(entry);
-    assert!(rig.core.needs_session(), "sent, not answered");
-    rig.order(report(&placed, OrderStatus::Filled, 2));
-    assert!(rig.core.needs_session(), "filled, the stop on its way");
-    let set = rig.sets()[0].clone();
-    let before = sent(&rig);
-    for (leaving, said) in [(false, vec![]), (true, vec![LEFT_NO_STOP.to_owned()])] {
-        let mut rig = filled_with_a_stop();
-        rig.core.hold_leaving(leaving);
-        let events = rig.hear(ExecEvent::Disconnected);
-        assert_eq!(rig.unsent(), said, "leaving {leaving}");
-        let told = events.iter().any(|event| {
-            matches!(event, VenueEvent::Rejected(RejectReason::Venue { message, .. })
-                if message.to_string() == LEFT_NO_STOP)
-        });
-        assert_eq!(told, leaving);
-        assert_eq!(rig.sets().len(), 1);
+const NO_LINK: &str = "THIS POSITION HAS NO STOP AT THE BROKER as far as known, and no stop can be set now - use the broker's own terminal";
+
+/// A stop of `quantity` that a hand placed at the broker.
+fn outside(venue_ref: &str, side: OrderSide, quantity: i64) -> OrderReport {
+    OrderReport {
+        kind: OrderKind::Stop,
+        side,
+        quantity: dec(quantity),
+        ..foreign(venue_ref, OrderStatus::Working)
     }
-    rig.order(leg(
-        &set,
-        quantick_plugin_protocol::OrderRole::Stop,
-        OrderStatus::Working,
-        0,
-    ));
-    assert!(!rig.core.needs_session(), "the stop rests");
-    assert_eq!(sent(&rig), before);
-    // Without a stop asked for, nothing is waited for.
-    let mut plain = holding(0);
-    plain.submit(OrderIntent::market(Side::Buy, dec(1)));
-    assert!(!plain.core.needs_session());
+}
+
+fn read(rows: &[OrderReport], net: i64) -> Rig {
+    let mut rig = Rig::unconnected(crate::rig::config());
+    rig.connect(LOGIN);
+    rig.answer(rows, position(net), true);
+    rig
+}
+
+#[test]
+fn a_foreign_stop_counts_only_for_what_it_could_close() {
+    let sell = |quantity| outside("7001", OrderSide::Sell, quantity);
+    let triggered = OrderReport {
+        triggered: Some(true),
+        ..sell(2)
+    };
+    let unclear = OrderReport {
+        status: OrderStatus::Unknown,
+        ..sell(2)
+    };
+    let part_filled = OrderReport {
+        filled: dec(1),
+        ..sell(2)
+    };
+    for (case, rows, said) in [
+        (
+            "opening side",
+            vec![outside("7001", OrderSide::Buy, 2)],
+            Some(NO_STOP_ORDER),
+        ),
+        ("triggered", vec![triggered], Some(NO_STOP_ORDER)),
+        ("unknown status", vec![unclear], Some(NO_STOP_ORDER)),
+        ("too small", vec![sell(1)], Some(SHORT)),
+        ("part filled", vec![part_filled], Some(SHORT)),
+        (
+            "two of one",
+            vec![sell(1), outside("7002", OrderSide::Sell, 1)],
+            None,
+        ),
+        ("larger", vec![sell(3)], None),
+    ] {
+        assert_eq!(full(&read(&rows, 2)).as_deref(), said, "{case}");
+    }
+    let mut short = read(&[sell(1)], 2);
+    assert_eq!(toasts(&mut short, SHORT), 1);
+    assert_eq!(sent(&short), [0; 5]);
+}
+
+#[test]
+fn a_short_position_without_a_stop_is_said() {
+    assert_eq!(full(&read(&[], -2)).as_deref(), Some(NO_STOP_ORDER));
+    let sell = outside("7001", OrderSide::Sell, 2);
+    assert_eq!(full(&read(&[sell], -2)).as_deref(), Some(NO_STOP_ORDER));
+    let buy = outside("7001", OrderSide::Buy, 2);
+    assert_eq!(full(&read(&[buy], -2)), None);
+}
+
+#[test]
+fn a_target_alone_offers_no_stop_to_set_again() {
+    let mut rig = holding(0);
+    let bracket = Bracket::whole(None, Some(dec(crate::protect::TARGET)));
+    let entry = OrderIntent::market(Side::Buy, dec(2)).with_bracket(bracket);
+    let (_, placed) = rig.submit(entry);
+    rig.order(report(&placed, OrderStatus::Filled, 2));
+    assert_eq!(rig.core.stop_trouble(), None);
+    assert!(!rig.core.has_stop_to_set_again());
+}
+
+#[test]
+fn a_lost_broker_link_does_not_say_that_nothing_can_be_sent() {
+    let mut rig = holding(2);
+    rig.say(broker_link(false));
+    assert_eq!(full(&rig).as_deref(), Some(NO_LINK));
+}
+
+#[test]
+fn a_position_that_turns_round_is_toasted_again() {
+    let mut rig = holding(2);
+    assert_eq!(toasts(&mut rig, NO_STOP_ORDER), 1);
+    // One order takes two bought to one sold, and another back, never flat.
+    for (side, net) in [(Side::Sell, -1), (Side::Buy, 2)] {
+        let (_, placed) = rig.submit(OrderIntent::market(side, dec(3)));
+        rig.order(report(&placed, OrderStatus::Filled, 3));
+        rig.next_snapshot(net);
+        assert_eq!(rig.net(), dec(net));
+        assert_eq!(toasts(&mut rig, NO_STOP_ORDER), 1, "turned to {net}");
+    }
 }

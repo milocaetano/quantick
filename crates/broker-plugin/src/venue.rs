@@ -88,7 +88,6 @@ impl PluginVenue {
     fn write<T>(&mut self, act: impl FnOnce(&mut PluginCore) -> T) -> T {
         self.core.hold_entries(self.link.entry_block());
         self.core.hold_exits(!self.link.takes_exits());
-        self.core.hold_leaving(self.link.ends_for_good());
         let done = act(&mut self.core);
         for (session, message) in self.core.take_outbox() {
             self.link.send(session, message);

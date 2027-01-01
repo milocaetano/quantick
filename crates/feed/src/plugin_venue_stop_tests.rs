@@ -1,7 +1,6 @@
 //! A position without a stop, through the reference plugin and its broker.
 
-use quantick_broker_plugin::machine::{LEFT_NO_STOP, NO_STOP_NO_LINK, NO_STOP_ORDER};
-use quantick_trading::reconcile::MismatchKind;
+use quantick_broker_plugin::machine::{NO_STOP_NO_LINK, NO_STOP_ORDER};
 
 use super::*;
 
@@ -60,57 +59,4 @@ fn a_link_dropped_after_the_fill_says_no_stop_and_not_that_it_is_coming() {
         said(bench).starts_with(NO_STOP_NO_LINK)
     });
     assert_eq!(received(&mut bench), 2);
-}
-
-/// The app's exit, a second of the venue's time a turn: `meanwhile` is given each.
-fn leave(bench: &mut Bench, mut meanwhile: impl FnMut(&mut Bench)) -> Vec<VenueEvent> {
-    let deadline = Instant::now() + PATIENCE;
-    let mut said = Vec::new();
-    loop {
-        meanwhile(bench);
-        // Long enough for the plugin to answer before the venue's time moves.
-        std::thread::sleep(Duration::from_millis(200));
-        bench.pass(1_000);
-        let now_ms = bench.clock.load(Ordering::Relaxed);
-        let venue = bench.venue.as_deref_mut().unwrap();
-        if bench.connector.wind_down(venue, now_ms, &mut said) {
-            return said;
-        }
-        assert!(Instant::now() < deadline);
-    }
-}
-
-fn left_without_a_stop(bench: &mut Bench, said: &[VenueEvent]) -> [bool; 2] {
-    let told = said.iter().any(|event| {
-        matches!(event, VenueEvent::Rejected(RejectReason::Venue { message, .. })
-            if message.to_string() == LEFT_NO_STOP)
-    });
-    let report = bench.venue().reconcile();
-    let listed = report.mismatches.iter().any(
-        |line| matches!(&line.kind, MismatchKind::ExitUnsent { said, .. } if said == LEFT_NO_STOP),
-    );
-    [told, listed]
-}
-
-#[test]
-fn a_normal_close_waits_for_the_stop_of_a_fill_that_is_on_its_way() {
-    let mut bench = entered();
-    let mut filled = false;
-    let said = leave(&mut bench, |bench| {
-        if !std::mem::replace(&mut filled, true) {
-            fill_last(bench, Decimal::ONE);
-        }
-    });
-    assert_eq!(received(&mut bench), 2, "the entry and its stop");
-    assert_eq!(left_without_a_stop(&mut bench, &said), [false, false]);
-}
-
-#[test]
-fn a_normal_close_says_the_stop_that_the_limit_left_owed() {
-    let mut bench = entered();
-    let mut turns = 0;
-    let said = leave(&mut bench, |_| turns += 1);
-    assert!((7..=10).contains(&turns), "{turns} seconds waited");
-    assert_eq!(received(&mut bench), 1);
-    assert_eq!(left_without_a_stop(&mut bench, &said), [true, true]);
 }
