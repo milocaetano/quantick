@@ -3,6 +3,7 @@
 
 use eframe::egui;
 use egui_phosphor::regular::{CARET_DOWN, CARET_RIGHT};
+use quantick_appearance::Token;
 
 use crate::theme;
 
@@ -12,6 +13,31 @@ const LABEL_WIDTH: f32 = 72.0;
 pub(super) const FIELD_HEIGHT: f32 = 30.0;
 /// The corner of fields and buttons.
 pub(super) const RADIUS: u8 = 5;
+/// A shut row's height: still a comfortable press.
+const ROW_HEIGHT: f32 = 26.0;
+
+/// `text` in the app's bold face; only brighter before the fonts are installed.
+pub(crate) fn bold(ui: &egui::Ui, text: egui::RichText) -> egui::RichText {
+    let family = egui::FontFamily::Name("note-sans-bold".into());
+    if ui.ctx().fonts(|fonts| fonts.families().contains(&family)) {
+        text.family(family)
+    } else {
+        text.strong()
+    }
+}
+
+/// The light line of the panel's card borders and row separators.
+fn line(palette: &theme::Palette) -> egui::Stroke {
+    egui::Stroke::new(1.0_f32, *palette.get(Token::PanelCaptionRule))
+}
+
+/// A light line across the panel.
+pub(super) fn rule(ui: &mut egui::Ui) {
+    let line = line(&theme::get(ui.ctx()));
+    let size = egui::vec2(ui.available_width(), 1.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    ui.painter().hline(rect.x_range(), rect.center().y, line);
+}
 
 /// A label in its column, then `content` across the rest of the row.
 pub(super) fn field_row<R>(
@@ -42,7 +68,7 @@ pub(super) fn field_row<R>(
 pub(super) fn card(palette: &theme::Palette) -> egui::Frame {
     egui::Frame::NONE
         .fill(palette.control())
-        .stroke(egui::Stroke::new(1.0_f32, palette.border()))
+        .stroke(line(palette))
         .corner_radius(egui::CornerRadius::same(RADIUS + 2))
         .inner_margin(egui::Margin::same(10))
 }
@@ -62,7 +88,7 @@ pub(super) fn segments(ui: &mut egui::Ui, choices: [(&str, bool, &str); 3]) -> O
             };
             let [west, east] = [at == 0, at == 2].map(|end| if end { RADIUS } else { 0 });
             let text = egui::RichText::new(label).color(ink);
-            let button = egui::Button::new(if on { text.strong() } else { text })
+            let button = egui::Button::new(if on { bold(ui, text) } else { text })
                 .fill(fill)
                 .stroke(egui::Stroke::new(1.0_f32, palette.border()))
                 .corner_radius(egui::CornerRadius {
@@ -88,7 +114,7 @@ pub(super) fn section_row(
     open: bool,
 ) -> bool {
     let palette = theme::get(ui.ctx());
-    ui.separator();
+    rule(ui);
     let caret = if open { CARET_DOWN } else { CARET_RIGHT };
     let ink = if warn {
         palette.warn()
@@ -99,6 +125,10 @@ pub(super) fn section_row(
     let button = egui::Button::new(egui::RichText::new(title).color(palette.text_primary()))
         .right_text(value)
         .frame(false)
-        .min_size(egui::vec2(ui.available_width(), FIELD_HEIGHT));
-    ui.add(button).clicked()
+        .min_size(egui::vec2(ui.available_width(), ROW_HEIGHT));
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = ROW_HEIGHT;
+        ui.add(button).clicked()
+    })
+    .inner
 }

@@ -32,6 +32,9 @@ pub(super) struct PositionCard<'a> {
     pub open_text: Option<String>,
     /// The stop and the target, each with what the position reads there.
     pub brackets: [Option<(Decimal, String)>; 2],
+    /// Where an exit plan's stops and targets rest as orders of their own,
+    /// which leaves the position no level of its own.
+    pub resting: [String; 2],
     pub has_working_orders: bool,
     /// The ticket's stop and target offsets, when they parse.
     pub stop_offset: Option<Decimal>,
@@ -72,18 +75,43 @@ impl PositionCard<'_> {
         if let Some(action) = actions(ui, self, position) {
             command = Some(action);
         }
-        ui.separator();
-        ui.horizontal_wrapped(|ui| {
-            self.today(ui);
-            self.realized_result(ui);
-            self.report_link(ui);
-        });
+        shape::rule(ui);
+        self.day_row(ui);
         command
+    }
+
+    /// The day under an open position, its result at the card's right edge:
+    /// one line, or on a narrow dock result and Report under the count.
+    fn day_row(&mut self, ui: &mut egui::Ui) {
+        let palette = theme::get(ui.ctx());
+        let mono = palette.mono_font(14.0);
+        let body = egui::TextStyle::Button.resolve(ui.style());
+        let gaps = 2.0 * ui.spacing().item_spacing.x;
+        let need =
+            text_width(ui, &self.realized_text, mono) + text_width(ui, "Report", body) + gaps;
+        let beside = ui
+            .horizontal(|ui| {
+                self.today(ui);
+                let fits = need <= ui.available_width();
+                if fits {
+                    at_right(ui, |ui| {
+                        self.realized_result(ui);
+                        self.report_link(ui);
+                    });
+                }
+                fits
+            })
+            .inner;
+        if !beside {
+            ui.horizontal(|ui| at_right(ui, |ui| self.realized_result(ui)));
+            ui.horizontal(|ui| at_right(ui, |ui| self.report_link(ui)));
+        }
     }
 
     fn today(&self, ui: &mut egui::Ui) {
         let palette = theme::get(ui.ctx());
-        let text = format!("Today · {} trades", self.trades);
+        let word = if self.trades == 1 { "trade" } else { "trades" };
+        let text = format!("Today · {} {word}", self.trades);
         ui.label(egui::RichText::new(text).color(palette.text_muted()));
     }
 
@@ -118,18 +146,14 @@ impl PositionCard<'_> {
             unknown => (unknown, palette.warn()),
         };
         // Beside the word while it fits on one line, under it on a narrow dock.
-        let need = ui
-            .painter()
-            .layout_no_wrap(self.realized_text.clone(), palette.mono_font(14.0), ink)
-            .size()
-            .x;
+        let need = text_width(ui, &self.realized_text, palette.mono_font(14.0));
         let beside = ui
             .horizontal(|ui| {
-                ui.label(egui::RichText::new(word).strong().color(ink));
+                let word = egui::RichText::new(word).color(ink);
+                ui.label(shape::bold(ui, word));
                 let fits = need <= ui.available_width() - ui.spacing().item_spacing.x;
                 if fits {
-                    let layout = egui::Layout::right_to_left(egui::Align::Center);
-                    ui.with_layout(layout, |ui| self.realized_result(ui));
+                    at_right(ui, |ui| self.realized_result(ui));
                 }
                 fits
             })
@@ -139,8 +163,7 @@ impl PositionCard<'_> {
         }
         ui.horizontal_wrapped(|ui| {
             self.today(ui);
-            let layout = egui::Layout::right_to_left(egui::Align::Center);
-            ui.with_layout(layout, |ui| self.report_link(ui));
+            at_right(ui, |ui| self.report_link(ui));
         });
         if !self.chip.is_empty() && ui.button("Flatten all").clicked() {
             return Some(TradeCommand::Flatten);
@@ -164,6 +187,7 @@ impl PositionCard<'_> {
                     word: "SL",
                     level: self.brackets[0].clone(),
                     offset: self.stop_offset,
+                    resting: self.resting[0].clone(),
                     clear_hover: "remove the protective stop",
                 },
                 BracketLeg {
@@ -171,6 +195,7 @@ impl PositionCard<'_> {
                     word: "TP",
                     level: self.brackets[1].clone(),
                     offset: self.profit_offset,
+                    resting: self.resting[1].clone(),
                     clear_hover: "remove the profit target",
                 },
             ];
@@ -184,6 +209,18 @@ impl PositionCard<'_> {
     }
 }
 
+/// `content` against the right edge of the row, the first item outermost.
+fn at_right(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), content);
+}
+
+/// How wide `text` paints on one line.
+fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
+    let ink = egui::Color32::PLACEHOLDER;
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, ink);
+    galley.size().x
+}
+
 /// One bracket row of the grid: the stop or the target.
 struct BracketLeg {
     /// The stop leg, not the target.
@@ -191,6 +228,8 @@ struct BracketLeg {
     word: &'static str,
     level: Option<(Decimal, String)>,
     offset: Option<Decimal>,
+    /// The prices of this leg's own working orders.
+    resting: String,
     clear_hover: &'static str,
 }
 
@@ -222,6 +261,15 @@ impl BracketLeg {
                     {
                         change = Some(self.with_level(None));
                     }
+                }
+                (None, _) if !self.resting.is_empty() => {
+                    ui.label(
+                        egui::RichText::new(&self.resting)
+                            .monospace()
+                            .color(palette.text_primary()),
+                    );
+                    let word = egui::RichText::new("in working orders");
+                    ui.label(word.color(palette.text_support()));
                 }
                 (None, Some(offset)) => {
                     if ui
@@ -383,8 +431,11 @@ fn actions(
         }
     });
     let full = ui.available_width();
-    if ui
-        .add_enabled(may.exits, quiet_action(&palette, "Flatten all", full))
+    // In a row of its own, which centres the words as in the rows above.
+    let flatten =
+        ui.horizontal(|ui| ui.add_enabled(may.exits, quiet_action(&palette, "Flatten all", full)));
+    if flatten
+        .inner
         .on_hover_text("close the position and cancel every working order (Shift+F)")
         .clicked()
     {

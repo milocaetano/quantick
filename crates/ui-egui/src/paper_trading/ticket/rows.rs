@@ -41,7 +41,7 @@ impl PaperTrading {
                 TicketSection::DisplayFiles => action = self.draw_display_section(ui).or(action),
             }
         }
-        ui.separator();
+        shape::rule(ui);
         action
     }
 
@@ -50,7 +50,10 @@ impl PaperTrading {
         match settings.basis {
             RiskBasis::Off => "Off".to_owned(),
             RiskBasis::Amount => {
-                let code = settings.amount_currency.as_ref();
+                // No stamp yet: the amount is in the instrument's money.
+                let money = self.paper.account().symbol_money();
+                let code = (settings.amount_currency.as_ref())
+                    .or_else(|| money.map(|money| &money.currency));
                 let code = code.map_or("", |currency| currency.code());
                 format!("{} {code}", display_decimal(settings.amount))
             }

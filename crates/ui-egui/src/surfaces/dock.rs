@@ -216,7 +216,13 @@ fn draw_tab_header(
         let ink = (ui.visuals().override_text_color).unwrap_or(palette.text_primary());
         let title = plugin.unwrap_or_else(|| quantick_paper::route::dock_title(tab, route));
         let ink = route.map_or(ink, |sheet| account_route::tone_color(sheet.tone, ink));
-        let title = ui.label(egui::RichText::new(title).strong().color(ink));
+        let words = egui::RichText::new(title).color(ink);
+        let words = if tab == DockTab::Trading {
+            crate::paper_trading::bold(ui, words)
+        } else {
+            words.strong()
+        };
+        let title = ui.label(words);
         if let Some(help) = help {
             title.on_hover_text(help);
         }

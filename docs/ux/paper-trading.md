@@ -72,16 +72,18 @@ Fields share one label column. Top to bottom:
 1. **Header** — `Paper trading · SIM`, with what the simulator does on hover. A
    broker route says its own name instead.
 2. **Account** — the account selector and its reconcile lines.
-3. **Position card** — flat: `No position`, the day's result, the trade count
-   and `Report`; `Cancel all orders` while orders rest. Open: the side chip,
+3. **Position card** — flat: `No position`, the day's result (an empty day in
+   money reads `0 BRL`), the trade count and `Report`; `Cancel all orders` while orders rest. Open: the side chip,
    average entry and open points; a bracket grid (`×` clears a leg,
-   `Set n pts` places the missing one from the ticket's offset); the `R:R` read;
+   `Set n pts` places the missing one from the ticket's offset; where an exit
+   plan's legs rest as working orders, their prices instead); the `R:R` read;
    `× Close`, `⇄ Reverse`, `Breakeven`, `Close 50%` and `Flatten all`.
 4. **Order type** — three segments: `Market`, `Limit`, `Stop`.
 5. **Quantity** — one field with `−`/`+` (`Shift` steps by ten), read-only while
    risk per trade derives it. The risk sentence sits under it.
 6. **Exit plan** — the selector and what the picked plan rests with; `Manual`
-   shows `Stop` and `Target` in points.
+   shows `Stop` and `Target` in points. A plan that cannot be used says so
+   here, once.
 7. **`BUY` / `SELL`** — the tallest buttons. `Market` fires at the next print.
    `Limit`/`Stop` arms click-to-place: the armed side inverts, the other
    disables, `Esc` disarms, and a line under the pair says to click a price.

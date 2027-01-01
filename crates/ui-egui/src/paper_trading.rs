@@ -41,6 +41,7 @@ mod input;
 mod paint;
 pub(crate) mod paint_ctx;
 mod shape;
+pub(crate) use shape::bold;
 mod strategies;
 mod ticket;
 

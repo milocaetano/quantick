@@ -8,8 +8,8 @@
 
 use eframe::egui;
 use quantick_engine::Side;
-use quantick_paper::EntryKind;
 use quantick_paper::account::ExitChoice;
+use quantick_paper::{EntryKind, OrderRole};
 use quantick_session::paper::{SharedChange, TradeCommand};
 use quantick_workspace::dock::TicketSections;
 use rust_decimal::Decimal;
@@ -103,17 +103,25 @@ impl PaperTrading {
         } else {
             (None, None)
         };
+        let prices = self.paper.account().prices();
+        let resting = [OrderRole::StopLoss, OrderRole::TakeProfit].map(|role| {
+            let legs = venue.working_orders().iter().filter(|o| o.role == role);
+            let at = legs.filter_map(|order| order.price);
+            let words: Vec<_> = at.map(|price| prices.order(price)).collect();
+            words.join(" · ")
+        });
         let mut report = false;
         let card = PositionCard {
             chip: self.paper.account().position_chip().unwrap_or_default(),
             position: position.as_ref(),
-            prices: self.paper.account().prices(),
+            prices,
             mark: venue.mark_price(),
             realized: self.paper.account().realized_pnl_tint(),
-            realized_text: self.paper.account().realized_pnl_text(),
+            realized_text: self.paper.account().realized_pnl_headline(),
             open_text: self.paper.account().open_pnl_text(),
             brackets: self.paper.account().bracket_pnl(),
             has_working_orders: !venue.working_orders().is_empty(),
+            resting,
             stop_offset,
             profit_offset,
             actions: self.paper.position_actions(),
@@ -186,12 +194,19 @@ impl PaperTrading {
                 });
             }
         }
-        // Why a side is off is said here, not only in a hover.
+        // Why a side is off is said here, not only in a hover - unless the
+        // exit plan's card already says it.
+        let account = self.paper.account();
+        let quantity = self.paper.desk.ticket.quantity_preview();
+        let carded = account.selected_order_strategy().and_then(|plan| {
+            let shown = account.plan_preview(plan, quantity.unwrap_or(Decimal::ONE));
+            shown.err().map(|error| account.plan_sentence(error))
+        });
         let [buy, sell] = blocks;
         for reason in [buy, sell.filter(|reason| Some(*reason) != buy)]
             .into_iter()
             .flatten()
-            .filter(|reason| *reason != sentence)
+            .filter(|reason| *reason != sentence && Some(*reason) != carded.as_deref())
         {
             ui.label(egui::RichText::new(reason).color(palette.warn()));
         }

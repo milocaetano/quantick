@@ -74,9 +74,10 @@ fn entry_button(
                 .map_or_else(String::new, display_decimal),
         ),
     };
+    let words = shape::bold(ui, egui::RichText::new(&label));
     let button = if armed_here {
         egui::Button::new(
-            egui::RichText::new(&label)
+            words
                 .color(if palette.resolved.dark {
                     color
                 } else {
@@ -89,21 +90,21 @@ fn entry_button(
                         },
                     )
                 })
-                .font(palette.body_font(15.0))
-                .strong(),
+                .size(15.0),
         )
         .fill(palette.control())
         .stroke(egui::Stroke::new(1.5_f32, color))
     } else {
         egui::Button::new(
-            egui::RichText::new(&label)
+            words
+                // Light and off: `disabled_action_label` writes the words,
+                // so the button's own only hold its size.
                 .color(if !enabled && !palette.resolved.dark {
-                    palette.text_primary()
+                    egui::Color32::TRANSPARENT
                 } else {
                     trade_action_ink(&palette, color)
                 })
-                .font(palette.body_font(15.0))
-                .strong(),
+                .size(15.0),
         )
         .fill(if !enabled && !palette.resolved.dark {
             palette.control()
