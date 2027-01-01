@@ -106,6 +106,8 @@ pub enum DownloadError {
     NoCommand,
     /// The plugin's program is not one quantick starts, and why.
     Refused(String),
+    /// The provider is switched off; carries its name.
+    TurnedOff(String),
 }
 
 impl DownloadError {
@@ -123,6 +125,7 @@ impl DownloadError {
             ),
             DownloadError::NoCommand => "Pick a provider that can download days.".to_string(),
             DownloadError::Refused(_) => "Install the plugin again.".to_string(),
+            DownloadError::TurnedOff(_) => "Turn it on in the plugin list.".to_string(),
         }
     }
 }
@@ -136,6 +139,7 @@ impl std::fmt::Display for DownloadError {
             DownloadError::NoInterpreter { .. } => write!(f, "no interpreter was found"),
             DownloadError::NoCommand => write!(f, "this provider has no download"),
             DownloadError::Refused(why) => f.write_str(why),
+            DownloadError::TurnedOff(name) => write!(f, "{name} is turned off"),
         }
     }
 }
@@ -146,9 +150,6 @@ pub trait SessionSource: Send + Sync {
     /// Name for the interface.
     fn label(&self) -> String;
 
-    /// The provider behind it; empty when nothing downloads the market.
-    fn provider(&self) -> &str;
-
     /// The commands that could answer `request`, best first: on Windows
     /// `python` is often a Store stub and the real interpreter is `py`.
     ///
@@ -158,22 +159,9 @@ pub trait SessionSource: Send + Sync {
     fn commands(&self, request: &DownloadRequest) -> Result<Vec<Command>, DownloadError>;
 }
 
-/// No provider of the market downloads days.
-pub struct NoSource;
-
-impl SessionSource for NoSource {
-    fn label(&self) -> String {
-        "the source".to_owned()
-    }
-
-    fn provider(&self) -> &str {
-        ""
-    }
-
-    fn commands(&self, _: &DownloadRequest) -> Result<Vec<Command>, DownloadError> {
-        Err(DownloadError::NoCommand)
-    }
-}
+/// What downloads a provider's days, looked up as each request starts: a
+/// plugin turned off or replaced since the last one answers as it stands now.
+pub type Lookup = Box<dyn Fn(&str) -> Result<Box<dyn SessionSource>, DownloadError>>;
 
 /// The `[replay]` command of a provider's manifest.
 pub struct ManifestSource {
@@ -240,10 +228,6 @@ impl ManifestSource {
 impl SessionSource for ManifestSource {
     fn label(&self) -> String {
         self.manifest.name.clone()
-    }
-
-    fn provider(&self) -> &str {
-        &self.manifest.id
     }
 
     fn commands(&self, request: &DownloadRequest) -> Result<Vec<Command>, DownloadError> {

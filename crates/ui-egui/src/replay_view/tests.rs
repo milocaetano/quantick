@@ -42,7 +42,6 @@ fn frame(
                 &MarketMenu {
                     current: None,
                     catalogue: vec![],
-                    unserved: vec![],
                     chart: Some(1),
                 },
             )

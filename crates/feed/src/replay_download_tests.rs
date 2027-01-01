@@ -71,7 +71,6 @@ fn the_built_in_command_runs_its_script_with_the_user_s_data_folder() {
         dir.and_then(|(_, value)| value),
         Some("/docs/Quantick".as_ref())
     );
-    assert_eq!(source.provider(), "metatrader");
 }
 
 #[test]
@@ -135,10 +134,6 @@ impl SessionSource for Silent {
         "silent".to_string()
     }
 
-    fn provider(&self) -> &'static str {
-        "silent"
-    }
-
     fn commands(&self, _: &DownloadRequest) -> Result<Vec<Command>, DownloadError> {
         let (program, args): (_, &[&str]) = if cfg!(windows) {
             ("ping", &["-n", "60", "127.0.0.1"])
@@ -163,8 +158,7 @@ fn cancel_ends_a_command_that_says_nothing() {
     );
 }
 
-/// An installed plugin's command is started only as its live program is, and
-/// not at all once the plugin is off.
+/// An installed plugin's command is started only as its live program is.
 #[test]
 fn a_plugin_s_command_starts_only_from_its_own_folder_as_declared() {
     let scratch = crate::scratch::ScratchDir::new("replay_plugin_command");
@@ -205,17 +199,6 @@ fn a_plugin_s_command_starts_only_from_its_own_folder_as_declared() {
         let refused = start(program, hash);
         assert!(matches!(refused, Err(DownloadError::Refused(_))), "{case}");
     }
-
-    let symbols = ["XYZ".to_owned()];
-    let mut desk = crate::replay_source::Providers::default();
-    let markets = [("replay-rules", "replay-rules", symbols.as_slice())];
-    desk.serve("replay-rules", markets.into_iter(), &Default::default());
-    // Not configured as installed and on: nothing downloads it.
-    assert!(!desk.offers("XYZ"));
-    assert_eq!(desk.source("XYZ", None).provider(), "");
-    crate::plugin::configure_installed_plugins([(manifest("tool".to_owned()), folder.clone())]);
-    assert_eq!(desk.source("XYZ", None).provider(), "replay-rules");
-    crate::plugin::configure_installed_plugins([]);
 }
 
 #[test]

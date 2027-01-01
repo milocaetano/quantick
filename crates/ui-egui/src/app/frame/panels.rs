@@ -45,11 +45,15 @@ pub(super) fn draw_replay_browser(
     // The instruments the page offers with one click: a dated contract rolls
     // every couple of months, and nobody should type it from memory. Only
     // those a provider downloads, so no click ends in a refusal.
-    let (catalogue, unserved) = (surfaces.replay_browser).markets(config, &tab.core.feed_id);
+    let downloads = |provider: &str| quantick_feed::plugin::replay_provider(provider).0;
+    let listed = config.feeds.iter().filter(|feed| downloads(&feed.provider));
+    let catalogue = listed
+        .flat_map(|feed| (feed.symbols.iter()).map(|symbol| (&*feed.provider, &**symbol)))
+        .collect();
+    let provider = config.provider_of(&tab.core.feed_id).unwrap_or_default();
     let market = crate::replay_view::MarketMenu {
-        current: Some(tab.core.symbol.as_str()),
+        current: Some((provider, tab.core.symbol.as_str())),
         catalogue,
-        unserved,
         chart,
     };
     surfaces

@@ -12,7 +12,7 @@
 
 use quantick_engine::invariant::Invariant;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use quantick_engine::civil::CivilDate;
@@ -20,14 +20,14 @@ use quantick_replay::download_selection::{
     DayBeforeTarget, DownloadDays, held_days, parse_day, prints, size_label, tape_bytes,
 };
 use quantick_replay::{Library, ParseOptions, Session, SessionError};
-use quantick_sources::config::PluginVenueSettings;
 use quantick_sources::plugin::{ReplayAnswer, ReplayAsk};
 
+#[cfg(test)]
+use crate::replay_download::SessionSource;
 use crate::replay_download::{
     self, DEFAULT_CONTEXT_SESSIONS, DEFAULT_JOIN_DAY_BEFORE, DownloadError, DownloadJob,
-    DownloadRequest, NoSource, SessionSource,
+    DownloadRequest, Lookup,
 };
-use crate::replay_source::{Market, Providers};
 
 /// Context choices offered. A week is the default; the ends are there because
 /// "just yesterday" and "the whole fortnight" are both real ways to prepare.
@@ -172,27 +172,31 @@ pub struct GetDataPanel {
     /// Set while folding a `Done` event and acted on by the drain: starting a
     /// job mid-drain would have it thrown out as the finished one's remains.
     pub chain_day: Option<String>,
-    /// Who serves downloads for this panel.
-    ///
-    /// Held rather than built per request, so the panel can answer *whose*
-    /// instruments it is able to fetch — the interface has to know that before
-    /// it offers a contract to click, not after the download refuses.
-    pub source: Box<dyn SessionSource>,
+    /// Whose market `symbol` is.
+    pub provider: String,
+    /// Finds who downloads `provider`'s days, as each request starts.
+    pub lookup: Lookup,
+    /// The name of the source the last request asked.
+    asked: String,
     /// The download size the source gave for a day.
     sizes: BTreeMap<String, u64>,
     /// Bytes downloaded, and of how many, as the source last said.
     coming: Option<(u64, Option<u64>)>,
-    providers: Providers,
-    shelf: Option<PathBuf>,
     /// The day Play asked for, while that is still what the user wants.
     play: Option<String>,
 }
 
+impl Default for GetDataPanel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl GetDataPanel {
-    /// An empty panel, opening on the current month. `shelf` is the folder the
-    /// bridge keeps its files on.
+    /// An empty panel, opening on the current month. It downloads nothing until
+    /// [`Self::lookup`] is set.
     #[must_use]
-    pub fn new(shelf: Option<&Path>) -> Self {
+    pub fn new() -> Self {
         Self {
             symbol: String::new(),
             month: PLACEHOLDER_MONTH,
@@ -213,53 +217,12 @@ impl GetDataPanel {
             day_before_change: None,
             pending_tape: None,
             chain_day: None,
-            source: Box::new(NoSource),
+            provider: String::new(),
+            lookup: Box::new(|_| Err(DownloadError::NoCommand)),
+            asked: String::new(),
             sizes: BTreeMap::new(),
             coming: None,
-            providers: Providers::default(),
-            shelf: shelf.map(Path::to_path_buf),
             play: None,
-        }
-    }
-
-    /// Take the configured markets and the chart's feed, which say who
-    /// downloads what.
-    pub fn serve<'a>(
-        &mut self,
-        current: &str,
-        markets: impl Iterator<Item = Market<'a>> + Clone,
-        grants: &BTreeMap<String, PluginVenueSettings>,
-    ) {
-        if self.providers.serve(current, markets, grants) {
-            self.route();
-        }
-    }
-
-    /// Whether some provider downloads the listed `symbol`.
-    #[must_use]
-    pub fn offers(&self, symbol: &str) -> bool {
-        self.providers.offers(symbol)
-    }
-
-    /// Whether anything downloads the market shown.
-    #[must_use]
-    pub fn sourced(&self) -> bool {
-        !self.source.provider().is_empty()
-    }
-
-    /// Put the shown market's provider behind the page, and forget what
-    /// another one answered.
-    fn route(&mut self) {
-        if self.is_busy() || self.providers.is_empty() {
-            return;
-        }
-        let source = (self.providers).source(self.symbol.trim(), self.shelf.as_deref());
-        if source.provider() != self.source.provider() {
-            self.source = source;
-            self.available = None;
-            self.sizes.clear();
-            self.ask = None;
-            self.answer = None;
         }
     }
 
@@ -275,14 +238,21 @@ impl GetDataPanel {
         }
     }
 
-    /// `symbol` becomes the market: nothing runs, and the calendar opens on
-    /// the latest day `library` holds of it.
-    pub fn choose(&mut self, symbol: &str, library: Option<&Library>) {
+    /// `provider`'s `symbol` becomes the market: nothing runs, and the calendar
+    /// opens on the latest day `library` holds of it.
+    pub fn choose(&mut self, provider: &str, symbol: &str, library: Option<&Library>) {
         if self.is_busy() {
             return;
         }
+        // What one provider answered says nothing of another's.
+        if self.provider != provider {
+            self.provider = provider.to_string();
+            self.available = None;
+            self.sizes.clear();
+            self.ask = None;
+            self.answer = None;
+        }
         self.symbol = symbol.to_string();
-        self.route();
         self.days.selection.clear();
         self.phase = Phase::Idle;
         self.days.forget_batch();
@@ -393,7 +363,7 @@ impl GetDataPanel {
         // The worker is gone and never said why. Say so rather than leaving a
         // spinner turning forever.
         if disconnected && matches!(self.phase, Phase::Probing | Phase::Running { .. }) {
-            let fix = format!("Check {}, then try again.", self.source.label());
+            let fix = format!("Check {}, then try again.", self.asked);
             let (headline, fix) = if cancelled {
                 ("Cancelled.", None)
             } else {
@@ -647,13 +617,13 @@ impl GetDataPanel {
         // already reach back over this one, and a second copy would be the
         // same minutes downloaded twice.
         let request = self.request(Some(day.to_string()), 0, out_dir);
-        match replay_download::run(self.source.as_ref(), &request) {
+        match self.run(&request) {
             Ok(job) => {
                 tracing::info!(
                     target: "quantick::app",
                     schema_version = 1_u8,
                     event_code = "REPLAY_DAY_BEFORE_STARTED",
-                    source = self.source.label().as_str(),
+                    source = self.asked.as_str(),
                     symbol = request.symbol.as_str(),
                     day,
                     "fetching the day before the chosen session"
@@ -747,14 +717,21 @@ impl GetDataPanel {
         };
     }
 
+    /// Start `request` on whoever downloads the provider's days right now.
+    fn run(&mut self, request: &DownloadRequest) -> Result<DownloadJob, DownloadError> {
+        let source = (self.lookup)(&self.provider)?;
+        self.asked = source.label();
+        replay_download::run(source.as_ref(), request)
+    }
+
     /// Launch `request` and keep its job, logging every download the same way.
     pub fn launch(&mut self, request: &DownloadRequest) -> Result<(), DownloadError> {
-        let job = replay_download::run(self.source.as_ref(), request)?;
+        let job = self.run(request)?;
         tracing::info!(
             target: "quantick::app",
             schema_version = 1_u8,
             event_code = "REPLAY_DOWNLOAD_STARTED",
-            source = self.source.label().as_str(),
+            source = self.asked.as_str(),
             symbol = request.symbol.as_str(),
             day = if request.is_probe() {
                 "(probe)"

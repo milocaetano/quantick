@@ -26,7 +26,9 @@ use crate::{
     DEFAULT_BACKFILL_TARGET, FeedCommand, FeedHandle, fixed_capabilities, initial_backfill_target,
     unsplit_latency,
 };
-use quantick_sources::config::{FeedCapabilities, PLUGIN_PROVIDER, starting_capabilities};
+use quantick_sources::config::{
+    FeedCapabilities, PLUGIN_PROVIDER, provider_manifest, starting_capabilities,
+};
 use quantick_sources::feed_event::FeedNotice;
 use quantick_sources::feed_event::{FeedContinuity, FeedGap, MIN_MARKED_GAP_MS};
 use quantick_sources::seams::ResumeSeam;
@@ -130,6 +132,21 @@ pub fn installed(id: &str) -> Option<(PluginManifest, PathBuf)> {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let listed = || guard.values().find(|(manifest, _)| manifest.answers(id));
     guard.get(id).or_else(listed).cloned()
+}
+
+/// Whether `provider`, installed or built in, declares `[replay]`, and the
+/// name the user knows it by. Asked while painting: nothing is read or copied
+/// beyond the name.
+pub fn replay_provider(provider: &str) -> (bool, String) {
+    let guard = installed_plugins()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let listed = || guard.values().find(|(one, _)| one.answers(provider));
+    let found = guard.get(provider).or_else(listed).map(|(one, _)| one);
+    let manifest = found.unwrap_or_else(|| provider_manifest(provider));
+    let name = (!manifest.id.is_empty()).then_some(&manifest.name);
+    let name = name.map_or_else(|| provider.to_owned(), Clone::clone);
+    (manifest.replay.is_some(), name)
 }
 
 /// Spawn a live [`FeedHandle`] for `symbol` backed by the installed plugin

@@ -50,7 +50,7 @@ fn an_unmeasurable_clock_raises_the_control_that_answers_it() {
     // The provider's own advice names a command-line flag. Someone
     // standing in a window cannot act on that, so the question is asked
     // where they are — and the advice is rewritten to point at it.
-    let mut panel = GetDataPanel::new(None);
+    let mut panel = GetDataPanel::new();
     assert!(
         panel.ask.is_none(),
         "nobody thinks about this until it fails"
@@ -79,7 +79,7 @@ fn an_unmeasurable_clock_raises_the_control_that_answers_it() {
 fn retyping_the_symbol_invalidates_the_calendar() {
     // Showing WINQ26's days under the name WINV26 is the fastest possible
     // way to download the wrong contract.
-    let mut panel = GetDataPanel::new(None);
+    let mut panel = GetDataPanel::new();
     panel.symbol = "WINQ26".to_string();
     panel.available_for = "WINQ26".to_string();
     panel.available = Some(BTreeSet::from(["2026-08-12".to_string()]));
@@ -95,7 +95,7 @@ fn retyping_the_symbol_invalidates_the_calendar() {
 
 #[test]
 fn a_download_needs_a_day_that_was_offered() {
-    let mut panel = GetDataPanel::new(None);
+    let mut panel = GetDataPanel::new();
     panel.symbol = "WINQ26".to_string();
     assert!(
         panel.days.selection.is_empty(),
@@ -113,7 +113,7 @@ fn a_probe_reply_moves_the_calendar_to_where_the_data_is() {
     // The panel owns no clock, so it opens on a placeholder month. The
     // first answer has to land the trader on the month that has data,
     // or every download starts with two clicks of month navigation.
-    let mut panel = GetDataPanel::new(None);
+    let mut panel = GetDataPanel::new();
     assert_eq!(panel.month, PLACEHOLDER_MONTH);
     panel.absorb(days("WINQ26", &["2026-07-31", "2026-08-12"]));
     assert_eq!(panel.month, CivilDate::from_ymd(2026, 8, 1));
@@ -123,13 +123,13 @@ fn a_probe_reply_moves_the_calendar_to_where_the_data_is() {
 /// A look-up's refusal belongs to the market it was about.
 #[test]
 fn choosing_a_market_runs_nothing_and_clears_the_last_refusal() {
-    let mut panel = GetDataPanel::new(None);
+    let mut panel = GetDataPanel::new();
     let offered = BTreeSet::from(["2026-07-21".to_owned()]);
-    panel.choose("WINQ26", None);
+    panel.choose("p", "WINQ26", None);
     panel.days.selection.click("2026-07-21", &offered, false);
     panel.absorb(refusal("the terminal does not serve WINQ26", None, false));
 
-    panel.choose("WINV26", None);
+    panel.choose("p", "WINV26", None);
 
     assert_eq!(panel.symbol, "WINV26");
     assert!(panel.job.is_none(), "nothing was asked");
@@ -141,7 +141,7 @@ fn choosing_a_market_runs_nothing_and_clears_the_last_refusal() {
 /// the trader picked. A week with a weekend in it, so the day before
 /// Monday has to be Friday and not Sunday.
 fn panel_on(day: &str) -> GetDataPanel {
-    let mut panel = GetDataPanel::new(None);
+    let mut panel = GetDataPanel::new();
     panel.absorb(days(
         "WINV26",
         &[
@@ -498,10 +498,6 @@ impl SessionSource for RecordingSource {
         "Recording".to_string()
     }
 
-    fn provider(&self) -> &'static str {
-        "metatrader"
-    }
-
     fn commands(
         &self,
         request: &DownloadRequest,
@@ -530,9 +526,12 @@ fn panel_picking(days: &[&str], refuse: bool) -> (GetDataPanel, Asked) {
         panel.days.selection.click(day, &offered, false);
     }
     let asked = Asked::default();
-    panel.source = Box::new(RecordingSource {
-        asked: Arc::clone(&asked),
-        refuse,
+    let log = Arc::clone(&asked);
+    panel.lookup = Box::new(move |_| {
+        Ok(Box::new(RecordingSource {
+            asked: Arc::clone(&log),
+            refuse,
+        }))
     });
     (panel, asked)
 }
@@ -774,7 +773,7 @@ fn download_probe_and_pick_are_refused_while_busy() {
     assert!(panel.is_busy());
 
     panel.probe("replay");
-    panel.choose("WINQ26", None);
+    panel.choose("p", "WINQ26", None);
     panel.download("replay");
 
     assert_eq!(

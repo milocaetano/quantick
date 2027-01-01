@@ -11,7 +11,6 @@ use quantick_feed::{ReplayOptions, ReplayRequest};
 use quantick_platform::dialog::{self, DialogAnswer, DialogKind, DialogRequest, DialogSlot};
 use quantick_replay::{clock::ReplayControl, clock::SPEEDS, library};
 use quantick_session::feed_state::ReplayView;
-use quantick_stores::config::AppConfig;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::{
     UpdateSession,
@@ -22,19 +21,11 @@ use std::{path::PathBuf, sync::Arc};
 mod page;
 
 pub(crate) type ReplayBrowser = Adapter<Model, View>;
+#[derive(Default)]
 pub(crate) struct ReplayIo {
     loader: SessionLoader,
     picker: DialogSlot,
     pub(crate) get_data: GetDataPanel,
-}
-impl Default for ReplayIo {
-    fn default() -> Self {
-        Self {
-            loader: SessionLoader::default(),
-            picker: DialogSlot::default(),
-            get_data: GetDataPanel::new(quantick_shell_runtime::paper_home::shelf_dir().as_deref()),
-        }
-    }
 }
 #[derive(Default)]
 pub(crate) struct View {
@@ -88,8 +79,12 @@ impl ReplayIo {
                 self.loader.start(path, day_before);
                 Intent::LoadStarted
             }
-            LocalEffect::LookUp { folder, symbol } => {
-                self.get_data.choose(&symbol, None);
+            LocalEffect::LookUp {
+                folder,
+                provider,
+                symbol,
+            } => {
+                self.get_data.choose(&provider, &symbol, None);
                 self.get_data.probe(&folder);
                 Intent::LookedUp
             }
@@ -214,7 +209,6 @@ pub(crate) trait ReplayBrowserExt {
     fn page(&mut self, ui: &mut egui::Ui);
     fn day_before(&self) -> bool;
     fn is_loading(&self) -> bool;
-    fn markets<'a>(&mut self, config: &'a AppConfig, feed: &str) -> (Vec<&'a str>, Vec<&'a str>);
     fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>);
     #[cfg(test)]
     fn browser_is_open(&self) -> bool;
@@ -269,16 +263,6 @@ impl ReplayBrowserExt for ReplayBrowser {
     fn is_loading(&self) -> bool {
         self.model_state.loading.is_some()
     }
-    /// The configured symbols some provider downloads, and the rest.
-    fn markets<'a>(&mut self, config: &'a AppConfig, feed: &str) -> (Vec<&'a str>, Vec<&'a str>) {
-        let desk = &mut self.view.io.get_data;
-        let markets =
-            (config.feeds.iter()).map(|one| (&*one.id, &*one.provider, one.symbols.as_slice()));
-        desk.serve(feed, markets, &config.broker.plugins);
-        (config.feeds.iter())
-            .flat_map(|one| one.symbols.iter().map(String::as_str))
-            .partition(|symbol| desk.offers(symbol))
-    }
     fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>) {
         self.view.pass_link = link.cloned();
         self.view.background = market.chart.is_none();
@@ -288,7 +272,7 @@ impl ReplayBrowserExt for ReplayBrowser {
             self.view.io.get_data.forget_play();
         }
         self.model_state
-            .observe_market(market.current, &market.catalogue, &market.unserved);
+            .observe_market(market.current, &market.catalogue);
     }
     #[cfg(test)]
     fn browser_is_open(&self) -> bool {

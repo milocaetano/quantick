@@ -43,9 +43,8 @@ mod lifecycle {
         browser.bind_pass(
             link.map(view).as_ref(),
             &MarketMenu {
-                current: Some("WINJ26"),
-                catalogue: vec!["WINJ26"],
-                unserved: vec![],
+                current: Some(("p", "WINJ26")),
+                catalogue: vec![("p", "WINJ26")],
                 chart: Some(1),
             },
         );
@@ -230,9 +229,6 @@ mod lifecycle {
         fn label(&self) -> String {
             "Replay adapter fixture".into()
         }
-        fn provider(&self) -> &'static str {
-            "metatrader"
-        }
         fn commands(
             &self,
             request: &DownloadRequest,
@@ -243,8 +239,11 @@ mod lifecycle {
     }
     fn source(browser: &mut ReplayBrowser) -> Arc<Mutex<Vec<DownloadRequest>>> {
         let requests = Arc::default();
-        browser.view.io.get_data.source = Box::new(Source {
-            requests: Arc::clone(&requests),
+        let log = Arc::clone(&requests);
+        browser.view.io.get_data.lookup = Box::new(move |_| {
+            Ok(Box::new(Source {
+                requests: Arc::clone(&log),
+            }))
         });
         requests
     }
@@ -645,9 +644,8 @@ mod lifecycle {
         browser.bind_pass(
             Some(&view(&second)),
             &MarketMenu {
-                current: Some("SECOND"),
-                catalogue: vec!["SECOND", "FIRST"],
-                unserved: vec![],
+                current: Some(("p", "SECOND")),
+                catalogue: vec![("p", "SECOND"), ("p", "FIRST")],
                 chart: Some(1),
             },
         );
@@ -662,6 +660,8 @@ mod lifecycle {
             Some(1),
             "global browser selection survives active-tab changes"
         );
-        assert_eq!(browser.model_state.offered_symbols, ["SECOND", "FIRST"]);
+        let offered = &browser.model_state.offered_markets;
+        let symbols: Vec<&str> = offered.iter().map(|(_, symbol)| symbol.as_str()).collect();
+        assert_eq!(symbols, ["SECOND", "FIRST"]);
     }
 }

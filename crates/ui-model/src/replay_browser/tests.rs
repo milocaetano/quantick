@@ -339,17 +339,39 @@ fn replay_picker_and_arrival_request_one_local_operation() {
 fn replay_offerings_rebuild_only_for_changed_borrowed_inputs_or_scan() {
     let mut state = State::default();
     Model::update(&mut state, Intent::ScanCompleted(library(&["20260313"])));
-    assert!(state.observe_market(Some("WINV26"), &["WINQ26", "WINV26", " "], &[]));
-    assert_eq!(state.offered_symbols, ["WINV26", "WINQ26", "WINJ26"]);
-    let allocation = state.offered_symbols[0].as_ptr();
-    assert!(!state.observe_market(Some("WINV26"), &["WINQ26", "WINV26", " "], &[]));
+    let listed = [
+        ("a", "WINQ26"),
+        ("a", "WINV26"),
+        ("b", "WINQ26"),
+        ("a", " "),
+    ];
+    assert!(state.observe_market(Some(("a", "WINV26")), &listed));
+    // Two providers of one symbol are two; a saved symbol keeps no provider.
     assert_eq!(
-        state.offered_symbols[0].as_ptr(),
+        offered(&state),
+        [
+            ("a", "WINV26"),
+            ("a", "WINQ26"),
+            ("b", "WINQ26"),
+            ("", "WINJ26")
+        ]
+    );
+    let allocation = state.offered_markets[0].1.as_ptr();
+    assert!(!state.observe_market(Some(("a", "WINV26")), &listed));
+    assert_eq!(
+        state.offered_markets[0].1.as_ptr(),
         allocation,
         "an unchanged paint retains the cached strings"
     );
-    assert!(state.observe_market(Some("WINJ26"), &["WINV26"], &[]));
-    assert_eq!(state.offered_symbols, ["WINJ26", "WINV26"]);
+    assert!(state.observe_market(Some(("b", "WINJ26")), &[("a", "WINV26")]));
+    assert_eq!(offered(&state), [("b", "WINJ26"), ("a", "WINV26")]);
+}
+
+fn offered(state: &State) -> Vec<(&str, &str)> {
+    let markets = state.offered_markets.iter();
+    markets
+        .map(|(provider, symbol)| (&**provider, &**symbol))
+        .collect()
 }
 
 // These semantic tests moved from app::replay_view. Their scan receipts are
@@ -482,7 +504,7 @@ fn an_emptied_field_forgets_the_pick_rather_than_storing_nothing() {
 fn the_offered_contracts_lead_with_the_chart_and_never_repeat() {
     let mut view = initialized(None, None);
     Model::update(&mut view, Intent::ScanCompleted(library(&[])));
-    view.observe_market(Some("WINV26"), &["WINQ26", "WINV26"], &[]);
-    let offered = view.offered_symbols;
-    assert_eq!(offered, vec!["WINV26".to_owned(), "WINQ26".to_owned()]);
+    let catalogue = [("a", "WINQ26"), ("a", "WINV26")];
+    view.observe_market(Some(("a", "WINV26")), &catalogue);
+    assert_eq!(offered(&view), [("a", "WINV26"), ("a", "WINQ26")]);
 }
