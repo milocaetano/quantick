@@ -814,11 +814,13 @@ async fn a_cedro_reconnect_resends_only_what_the_host_does_not_hold() {
             .collect()
     };
     let mut backfills = Vec::new();
+    let mut recovered = Vec::new();
     let mut live = Vec::new();
     while live.len() < 2 {
         let msg = read_host_json(&mut h_lines).await;
         match msg["type"].as_str().unwrap_or("") {
             "tape_backfill" => backfills.push(ids(&msg, "trades")),
+            "recovered_trades" => recovered.push(ids(&msg, "trades")),
             "trade" => live.push(msg["trade"]["trade_id"].as_str().unwrap().to_string()),
             _ => {}
         }
@@ -828,10 +830,11 @@ async fn a_cedro_reconnect_resends_only_what_the_host_does_not_hold() {
     cedro_task.abort();
     let _ = std::fs::remove_dir_all(&tape_dir);
 
+    assert_eq!(backfills, [vec!["1"]], "the opening alone is a backfill");
     assert_eq!(
-        backfills,
-        [vec!["1"], vec!["3"]],
-        "the resend holds only the missed print"
+        recovered,
+        [vec!["3"]],
+        "only the missed print, as recovered"
     );
     assert_eq!(live, ["2", "4"]);
 }

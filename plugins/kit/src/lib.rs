@@ -3,6 +3,9 @@
 
 pub mod backoff;
 pub mod candles;
+pub mod cli;
 pub mod connect;
+pub mod day;
 pub mod list;
 pub mod plan;
+pub mod session;

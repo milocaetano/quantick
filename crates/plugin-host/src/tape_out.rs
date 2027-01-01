@@ -33,7 +33,9 @@ pub(crate) struct TapeOut {
 fn span(event: &FeedEvent) -> Option<Owed> {
     let trades = match event {
         FeedEvent::Live(trade) => std::slice::from_ref(trade),
-        FeedEvent::LiveBatch(trades) | FeedEvent::Backfilled(trades) => trades,
+        FeedEvent::LiveBatch(trades)
+        | FeedEvent::Backfilled(trades)
+        | FeedEvent::Refilled(trades) => trades,
         FeedEvent::Continuity(continuity) => {
             let prints = false;
             return continuity.gap.map(|gap| Owed { gap, prints });

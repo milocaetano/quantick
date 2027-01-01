@@ -40,7 +40,8 @@
 //!
 //! Still missing, on a real account as on a demo one, and refused in words: a stop or
 //! target on a resting order, a stop entry, adding or removing one of a set that is there.
-//! A halt does not survive a restart.
+//! The core forgets a halt with its process; the route keeps it over a restart
+//! (`paper/src/route/session/kept_halt.rs`).
 
 // Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

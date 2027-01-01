@@ -5,8 +5,8 @@ use quantick_plugin_protocol::PluginToHostMsg;
 use tokio::sync::mpsc::{Sender, UnboundedReceiver};
 use tracing::warn;
 
-use crate::klines::{BinanceKlineHttp, KlineSource, fetch_history, kline_interval_for};
-use crate::plan::plan;
+use crate::klines::{Bar, BinanceKlineHttp, KlineSource, fetch_history, kline_interval_for};
+use quantick_plugin_kit::candles;
 pub use quantick_plugin_kit::candles::{CandleRequest, SLICE_MS};
 
 /// Answer every request in turn until a channel closes.
@@ -38,25 +38,11 @@ async fn answer<S: KlineSource>(
         );
         return out.send(request.frame(Vec::new(), true, true)).await.ok();
     };
-    let end_ms = request.before_ms.unwrap_or_else(now_ms);
-    // A short slice makes the whole answer incomplete.
-    let mut complete = true;
-    for window in plan(end_ms, request.span_ms, Some(SLICE_MS)) {
-        let history = fetch_history(
-            source,
-            &request.symbol,
-            interval,
-            request.interval_ms,
-            // A page of months or weeks reaches past 1970; no venue opens there.
-            window.from_ms.max(0),
-            window.to_ms,
-        )
-        .await;
-        complete &= history.complete;
-        let candles: Vec<_> = history.bars.iter().map(crate::klines::Bar::wire).collect();
-        for frame in request.frames(&candles, window.last, complete) {
-            out.send(frame).await.ok()?;
-        }
-    }
-    Some(())
+    let (symbol, interval_ms) = (&request.symbol, request.interval_ms);
+    candles::answer(request, out, now_ms, |from_ms, to_ms| async move {
+        let history = fetch_history(source, symbol, interval, interval_ms, from_ms, to_ms).await;
+        let bars = history.bars.iter().map(Bar::wire).collect();
+        (bars, history.complete)
+    })
+    .await
 }
