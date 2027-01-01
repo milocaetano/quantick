@@ -682,6 +682,32 @@ def what(broker):
     return [t.get("position", t.get("order")) for t in broker.sent]
 
 
+def test_a_bridge_killed_between_two_closes_is_finished_by_the_next_one():
+    folder = a_folder()
+    try:
+        broker = FakeBroker()
+        broker.positions = [held(77), held(78, OTHER)]
+        s = latched_session(broker, folder)
+        s.answer({"type": "halt", "id": "h-1", "accounts": [HERE]})
+        real = broker.order_send
+
+        def dies(request):
+            real(request)
+            raise KeyboardInterrupt
+
+        broker.order_send = dies
+        try:
+            s.pump()
+        except KeyboardInterrupt:
+            pass
+        check("killed after the first", closed(broker) == [77], broker.sent)
+        broker.order_send, broker.positions = real, [held(78, OTHER)]
+        latched_session(broker, folder).pump()
+        check("the next bridge sends the rest", closed(broker) == [77, 78], broker.sent)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def test_an_account_that_changes_between_two_sends_gets_none_of_the_rest():
     for name, login, server in (("login", 7654321, "Broker-DEMO"), ("server", 1234567, "Broker-REAL")):
         for orders, first_sent, rest in ((2, [601], [602, 78, 77]), (0, [77], [78])):
