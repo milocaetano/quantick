@@ -617,3 +617,27 @@ fn the_rule_being_cut_is_the_one_a_record_keeps() {
     assert_eq!(tab.flow_pane.chosen_spec().to_config_string(), chosen);
     assert_ne!(tab.flow_pane.series.bar_config(), chosen);
 }
+
+/// A replay's control trace hands every switch recorded up to the playhead to
+/// one frame, so a seek can ask for hundreds: together they cost one cut.
+#[test]
+fn many_switches_in_one_frame_cut_a_long_tape_once() {
+    let mut tab = tab_with_a_long_tape();
+    let before = tab.flow_pane.pagination_revision();
+    // Every third ask is for the rule already shown, taking the switch back.
+    for spec in [1_000, 1, 7].into_iter().cycle().take(100) {
+        tab.set_pane_bar_spec(0, TICK.of(spec)).unwrap();
+    }
+    assert_eq!(
+        tab.flow_pane.pagination_revision(),
+        before,
+        "no ask may cut the tape in its frame"
+    );
+    tab.flow_pane.hold_history_publication(false);
+    frames_until_shown(&mut tab, TICK.of(1_000));
+    assert_eq!(
+        tab.flow_pane.pagination_revision(),
+        before + 1,
+        "only the last rule asked for is cut"
+    );
+}
