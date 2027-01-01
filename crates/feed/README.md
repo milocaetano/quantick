@@ -7,7 +7,7 @@ adapters that run one:
   `FeedHandle`, `FeedSource`, `FeedNotice`, `FeedGap`, `FeedLatency`, and the
   `spawn` that turns a `FeedSource` into a running handle.
 - `plugin` — the host of the provider plugins.
-- `metatrader` — the local QuantickBridge EA listener (see `bridge/mt5/`).
+- `metatrader` — the local QuantickBridge EA listener (see `plugins/metatrader/bridge/`).
 - `mt5_bridge` — supervising the bridge process itself.
 - `replay` — a recorded session played back through the very same channel,
   which is what lets market replay reuse the whole chart untouched.

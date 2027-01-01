@@ -35,6 +35,10 @@ Optional flags:
 - `--book-poll-ms <MS>`: DOM polling interval (default: `5`).
 - `--clock-cache <PATH>`: JSON file used to persist measured UTC offsets.
 
+## The bridges
+
+[`bridge/`](bridge/README.md) holds the MetaTrader 5 expert advisor and the Python bridges quantick starts today; [`tools/`](tools) the session exporter and tick recorder. The provider plugin above them is a draft that does not ship: a package holds only these two folders, with no `plugin.toml`.
+
 ## Running Tests
 
 The unit and loopback integration test suite uses a deterministic in-memory `FakeMt5Backend` and runs without MetaTrader 5 installed:

@@ -191,15 +191,18 @@ fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_defa
     assert_eq!(lane_of(h.state()).width_share, DEFAULT_LIVE_LANE_SHARE);
 }
 
-/// A button-closed side reopens by a rail drag; beside a split it first widens.
+/// A side dragged shut reopens by a rail drag; beside a split it first widens.
 #[test]
-fn a_button_closed_side_reopens_by_dragging_its_rail() {
+fn a_dragged_shut_side_reopens_by_dragging_its_rail() {
     use quantick_orderflow::LaneView;
     for (closed, from_right) in [(LaneView::CandlesOnly, true), (LaneView::TapeOnly, false)] {
         let (mut h, _, _) = tape_split();
         let tab = h.state_mut().active_tab_mut();
         tab.set_layout(CanvasLayout::TimeAndFlow);
-        tab.tape_mut().set_lane_view(closed);
+        tab.tape_mut().edit_lane(|lane| {
+            lane.drag_close = Some(closed);
+            lane.release_drag_close()
+        });
         h.run_steps(2);
         let chart = (h.state().active_tab().flow_pane.frame.chart_rect.unwrap()).egui();
         let (y, edge) = (chart.center().y, chart.left() + 2.0);

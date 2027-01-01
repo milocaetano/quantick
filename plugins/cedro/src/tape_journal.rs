@@ -145,18 +145,7 @@ impl TapeJournal {
         if let Some(writer) = self.writers.get_mut(&(date, symbol.to_string())) {
             writer.flush()?;
         }
-        let mut files = copies(&self.path(date, symbol));
-        files.extend(self.old.iter().map(|old| file_in(old, date, symbol)));
-        let mut read: Vec<Vec<u8>> = Vec::new();
-        let mut failed = None;
-        for file in files {
-            match fs::read(file) {
-                Ok(bytes) if read.iter().any(|one| one.starts_with(&bytes)) => {}
-                Ok(bytes) => read.push(bytes),
-                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-                Err(err) => failed = Some(err),
-            }
-        }
+        let (read, failed) = read_files(files_of(&self.root, self.old.as_deref(), date, symbol));
         if let Some(err) = failed {
             if read.is_empty() {
                 return Err(err);
@@ -165,13 +154,7 @@ impl TapeJournal {
         }
         let mut recorded = Recorded::default();
         for bytes in read {
-            for line in String::from_utf8_lossy(&bytes).lines() {
-                if let Some(print) = parse_print(line) {
-                    recorded.prints.push(print);
-                } else if let Some(gap) = parse_gap(line) {
-                    recorded.gaps.push(gap);
-                }
-            }
+            add_lines(&mut recorded, &bytes);
         }
         Ok(recorded)
     }
@@ -179,6 +162,45 @@ impl TapeJournal {
 
 fn file_in(root: &Path, date: CivilDate, symbol: &str) -> PathBuf {
     root.join(date.to_yyyymmdd()).join(format!("{symbol}.tape"))
+}
+
+/// Every file that may hold part of `symbol`'s `date`: the day file, the copies kept beside
+/// it and an earlier version's.
+pub(crate) fn files_of(
+    root: &Path,
+    old: Option<&Path>,
+    date: CivilDate,
+    symbol: &str,
+) -> Vec<PathBuf> {
+    let mut files = copies(&file_in(root, date, symbol));
+    files.extend(old.map(|old| file_in(old, date, symbol)));
+    files
+}
+
+/// The content of `files`, a copy that adds nothing left out, and why one could not be read.
+pub(crate) fn read_files(files: Vec<PathBuf>) -> (Vec<Vec<u8>>, Option<io::Error>) {
+    let mut read: Vec<Vec<u8>> = Vec::new();
+    let mut failed = None;
+    for file in files {
+        match fs::read(file) {
+            Ok(bytes) if read.iter().any(|one| one.starts_with(&bytes)) => {}
+            Ok(bytes) => read.push(bytes),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => failed = Some(err),
+        }
+    }
+    (read, failed)
+}
+
+/// Add the prints and gaps `bytes` holds; unreadable lines are skipped.
+pub(crate) fn add_lines(recorded: &mut Recorded, bytes: &[u8]) {
+    for line in String::from_utf8_lossy(bytes).lines() {
+        if let Some(print) = parse_print(line) {
+            recorded.prints.push(print);
+        } else if let Some(gap) = parse_gap(line) {
+            recorded.gaps.push(gap);
+        }
+    }
 }
 
 impl Drop for TapeJournal {

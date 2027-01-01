@@ -10,7 +10,7 @@
 //! This module is the pure, deterministic codec layer: one text line in, one
 //! [`BridgeMsg`] out; one [`FeedMsg`] in, one text line out. No I/O, no clocks,
 //! no state — fully unit-testable. The full protocol contract (message order,
-//! field semantics, versioning) lives in `bridge/mt5/PROTOCOL.md`; this file is
+//! field semantics, versioning) lives in `plugins/metatrader/bridge/PROTOCOL.md`; this file is
 //! its executable counterpart.
 //!
 //! Prices travel as strings (exact decimal digits, formatted by the bridge with
@@ -116,7 +116,7 @@ pub enum BridgeMsg {
     /// spend the whole block in newline framing. One line each is also not an
     /// option in the other direction: the whole block on a single line would
     /// blow the 64 KiB line cap and take the session down with it. So a `rate`
-    /// message carries a bounded batch — see `bridge/mt5/PROTOCOL.md` for the
+    /// message carries a bounded batch — see `plugins/metatrader/bridge/PROTOCOL.md` for the
     /// size arithmetic behind the bound.
     Rate(RateChunk),
     /// End of the candle block.
@@ -370,7 +370,7 @@ pub struct Hello {
 }
 
 /// One `settlement` line: the terminal's `SYMBOL_SESSION_PRICE_SETTLEMENT`
-/// read at `time_ms`, server time. See `bridge/mt5/PROTOCOL.md` `settlement`.
+/// read at `time_ms`, server time. See `plugins/metatrader/bridge/PROTOCOL.md` `settlement`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct SettlementMsg {
     /// The settlement as an exact decimal string; absent or not positive

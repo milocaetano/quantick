@@ -302,8 +302,10 @@ fn a_fold_and_a_closed_trail_on_one_edge_each_open() {
     for trail in [true, false] {
         let (mut h, _events, _commands) = context_harness();
         let tab = h.state_mut().active_tab_mut();
-        tab.tape_mut()
-            .set_lane_fold(quantick_orderflow::LaneFold::Candles);
+        tab.tape_mut().edit_lane(|lane| {
+            lane.drag_close = Some(quantick_orderflow::LaneView::TapeOnly);
+            lane.release_drag_close()
+        });
         assert!(tab.canvas.fold(false, true));
         h.run_steps(3);
         let rest = crate::theme::get(&h.ctx).color(quantick_appearance::Token::FoldHandle);

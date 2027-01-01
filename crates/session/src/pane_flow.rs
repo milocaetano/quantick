@@ -1038,6 +1038,11 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     pub fn bind_asset(&mut self, binding: AssetBinding, settings: &AssetBubbles) {
         self.look.bind(binding);
         self.wear_asset(settings, false);
+        // A mark the pane carried over is filed for the asset it moved to, only
+        // then: filing on every wear would have two tabs overwrite each other.
+        if self.config.live_lane.shut_by_drag != settings.look.live_lane.shut_by_drag {
+            self.look.note_edit();
+        }
     }
 
     /// The layer mask observes this view's tab ([`BubbleLook::settle_old_tape_fold`]).

@@ -1,4 +1,4 @@
-//! What `tools/mt5/export_session.py` writes, this crate reads.
+//! What `plugins/metatrader/tools/export_session.py` writes, this crate reads.
 //!
 //! The fixtures are the first lines of a real export: WINQ26 on 2026-08-12, the
 //! contract's expiry day, taken from a live XP terminal. Small on purpose, real
@@ -8,7 +8,7 @@
 //! Regenerate with:
 //!
 //! ```text
-//! python tools/mt5/export_session.py --symbol WINQ26 --day 2026-08-12 \
+//! python plugins/metatrader/tools/export_session.py --symbol WINQ26 --day 2026-08-12 \
 //!     --context-sessions 3 --out <folder>
 //! ```
 

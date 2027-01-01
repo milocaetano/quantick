@@ -1003,13 +1003,13 @@ fn bridge_autostart_is_on_by_default_and_overridable() {
             symbols = ["WINQ26"]
             [metatrader]
             bridge_autostart = false
-            bridge_command = ["py", "-3", "bridge/mt5/quantick_bridge.py"]
+            bridge_command = ["py", "-3", "plugins/metatrader/bridge/quantick_bridge.py"]
         "#;
     let config = parse(text, ConfigSource::Embedded, &AddedSymbols::default()).unwrap();
     assert!(!config.metatrader.bridge_autostart);
     assert_eq!(
         config.metatrader.bridge_command,
-        ["py", "-3", "bridge/mt5/quantick_bridge.py"]
+        ["py", "-3", "plugins/metatrader/bridge/quantick_bridge.py"]
     );
     // Untouched keys keep their defaults.
     assert_eq!(config.metatrader.listen_addr, "127.0.0.1:9100");

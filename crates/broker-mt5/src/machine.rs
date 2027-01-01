@@ -61,7 +61,7 @@ pub const MODE_UNREAD: &str = "the terminal does not say whether this account is
 /// The account does not net positions.
 pub const NOT_NETTING: &str = "this account hedges positions (or reports a mode Quantick does not know) - Quantick trades netting accounts only; log into a netting account";
 /// The bridge speaks another protocol version.
-pub const INCOMPATIBLE: &str = "the execution bridge speaks another protocol version - update bridge/mt5 to match this build of Quantick";
+pub const INCOMPATIBLE: &str = "the execution bridge speaks another protocol version - update plugins/metatrader/bridge to match this build of Quantick";
 /// Another program's position or order rests on the symbol.
 pub const FOREIGN_EXPOSURE: &str = "another program's position or order is open on this symbol at the broker - new orders are blocked until it is gone; close it at the terminal";
 /// A multi-part exit ladder.
@@ -96,7 +96,7 @@ pub const PRESS_AFTER_ORDER: &str = "nothing was sent: an order still on its way
 pub const EXIT_WAITS: &str = "an exit is waiting for an order still on its way - it closes what is left as soon as that order is answered";
 
 /// How often the bridge pushes a state when nothing changed
-/// (`STATE_HEARTBEAT_S` in `bridge/mt5/quantick_bridge_exec.py`).
+/// (`STATE_HEARTBEAT_S` in `plugins/metatrader/bridge/quantick_bridge_exec.py`).
 pub const HEARTBEAT_MS: i64 = 2_000;
 /// Silence for this long - three missed heartbeats - and a connected link is
 /// declared lost: a hung bridge keeps its socket open and says nothing.

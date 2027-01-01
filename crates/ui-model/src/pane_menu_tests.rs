@@ -246,6 +246,7 @@ fn pane_settings_reach_the_menu_as_checks_and_radio_submenus() {
     let pane = PaneRead {
         view: &view,
         footprint: None,
+        lane: None,
     };
     let rows: Vec<_> = pane_setting_entries(pane, &[FLIP_ON_DRAG, SIDE]).collect();
     assert!(matches!(rows[0].kind, Kind::Check { .. }), "{:?}", rows[0]);

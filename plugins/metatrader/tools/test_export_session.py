@@ -4,8 +4,8 @@ itself driven end to end against a fake terminal.
 They prove the exporter without a logged-in MetaTrader, which is what lets CI
 run them. Run either way:
 
-    python tools/mt5/test_export_session.py
-    python -m pytest tools/mt5/test_export_session.py
+    python plugins/metatrader/tools/test_export_session.py
+    python -m pytest plugins/metatrader/tools/test_export_session.py
 """
 
 import contextlib
@@ -336,7 +336,7 @@ def import_bridge():
     """
     import sys
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bridge" / "mt5"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
     import quantick_bridge
 
     return quantick_bridge

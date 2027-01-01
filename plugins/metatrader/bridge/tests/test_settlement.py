@@ -6,7 +6,7 @@ is up, again when the terminal's value changes, again on a new server day
 even if it did not, and says "none" when it vanishes. The price travels at the
 terminal's full precision, never rounded to the symbol's `digits`.
 
-Run directly (`python bridge/mt5/tests/test_settlement.py`) or through
+Run directly (`python plugins/metatrader/bridge/tests/test_settlement.py`) or through
 `cargo test -p quantick-feed-mt5 --test bridge_paging`.
 """
 

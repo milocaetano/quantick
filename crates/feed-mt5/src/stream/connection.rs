@@ -137,7 +137,7 @@ async fn answer_page_request(
             symbol,
             requested = count,
             action = "answer_empty",
-            advice = "update the bridge (bridge/mt5/quantick_bridge.py) to page older ticks",
+            advice = "update the bridge (plugins/metatrader/bridge/quantick_bridge.py) to page older ticks",
             "this bridge session does not answer requests for older ticks"
         );
         return PageRequestOutcome::Refused;
@@ -423,7 +423,7 @@ async fn announce_session(
         advice = if can_page {
             "-"
         } else {
-            "update the bridge (bridge/mt5/quantick_bridge.py) to page older ticks"
+            "update the bridge (plugins/metatrader/bridge/quantick_bridge.py) to page older ticks"
         },
         "whether this session can be asked for ticks older than it sent"
     );

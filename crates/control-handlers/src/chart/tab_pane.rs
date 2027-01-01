@@ -78,6 +78,7 @@ where
         let read = pane_setting::PaneRead {
             view: self.pane.price_view_of(self.pane.axis_side()),
             footprint: window.map(|window| footprint.resolve(window)),
+            lane: (self.pane.orderflow.as_deref()).map(|flow| &flow.config().live_lane),
         };
         Some(pane_setting::values(read, PANE_SETTINGS))
     }

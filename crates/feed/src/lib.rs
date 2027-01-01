@@ -10,7 +10,7 @@
 //! Which backend runs is chosen at [`spawn`] time from a [`FeedSource`], so the
 //! consumer is provider-agnostic: it drains the same [`FeedHandle`] regardless
 //! of where the trades come from. [`plugin`] hosts the provider plugins;
-//! [`metatrader`] listens for the local QuantickBridge EA (see `bridge/mt5/`);
+//! [`metatrader`] listens for the local QuantickBridge EA (see `plugins/metatrader/bridge/`);
 //! [`replay`] plays a recorded session back through the very same channel,
 //! which is what lets market replay reuse the whole chart untouched.
 //!

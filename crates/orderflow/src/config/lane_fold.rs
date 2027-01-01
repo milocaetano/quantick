@@ -1,8 +1,9 @@
 //! Closing a side of the flow pane with its divider.
 //!
 //! Let go within [`LANE_FOLD_AT_PX`] of the left edge and the view is tape only,
-//! of the right edge candles only ([`LaneView`]); a closed side takes no width
-//! and keeps a handle on its edge that reopens it. Mid-drag the close is only shown
+//! of the right edge candles only ([`LaneView`]); a closed side takes no width,
+//! and one dragged shut keeps a handle on its edge that reopens it, where one
+//! switched off keeps none. Mid-drag the close is only shown
 //! ([`LiveLaneStyle::drag_close`]) until release. The numbers match the app's
 //! `canvas_layout` collapse constants, which assert they agree.
 
@@ -177,6 +178,7 @@ impl LiveLaneStyle {
             return self.open_beside();
         }
         self.enabled = enabled;
+        (self.shut_by_drag, self.pane_set) = (false, true);
         true
     }
 
@@ -185,6 +187,7 @@ impl LiveLaneStyle {
     /// it changed.
     pub fn restore_enabled(&mut self, enabled: bool) -> bool {
         let changed = self.enabled != enabled;
+        self.pane_set |= changed && !enabled;
         self.enabled = enabled;
         changed
     }
@@ -199,6 +202,7 @@ impl LiveLaneStyle {
             return self.open_beside();
         }
         self.tape_only = tape_only;
+        (self.shut_by_drag, self.pane_set) = (false, true);
         true
     }
 
@@ -234,13 +238,39 @@ impl LiveLaneStyle {
         }
         let width = self.resolved_width_px(chart_width);
         let x = chart_width - width;
-        (width > 0.0).then_some((x - half_px, x + half_px))
+        (width > 0.0 && self.shown_view() == LaneView::Beside).then_some((x - half_px, x + half_px))
     }
 
-    /// The closed side's rail on a chart this wide, or `None` beside the candles.
+    /// Whether a drag left the side that is away, shown or already let go.
+    #[must_use]
+    pub fn dragged_shut(&self) -> bool {
+        // A tape-only look's mark is its Trail's: never a handle for the Tape.
+        let kept = self.shut_by_drag && (self.enabled || !self.tape_only);
+        self.drag_close.is_some() || (kept && !self.market_held())
+    }
+
+    /// Why the Tape is off, for a workspace to keep beside its switch; `None`
+    /// while it is on, or where the mark is a tape-only look's.
+    #[must_use]
+    pub fn tape_dragged_shut(&self) -> Option<bool> {
+        (!self.enabled && !self.tape_only).then_some(self.shut_by_drag)
+    }
+
+    /// Put a workspace's answer back on a Tape it saved switched off; a Tape
+    /// that is on takes nothing. Answers whether the mark moved.
+    pub fn restore_tape_dragged_shut(&mut self, shut: bool) -> bool {
+        let Some(was) = self.tape_dragged_shut() else {
+            return false;
+        };
+        (self.shut_by_drag, self.pane_set) = (shut, true);
+        was != shut
+    }
+
+    /// The rail of a side dragged shut or held by the market, on a chart this
+    /// wide; `None` beside the candles and for a side switched off.
     #[must_use]
     pub fn fold_rail(&self, chart_width: f32) -> Option<FoldRail> {
-        if !measurable(chart_width) {
+        if !measurable(chart_width) || !(self.dragged_shut() || self.market_held()) {
             return None;
         }
         let hit = LANE_FOLD_HIT_PX.min(chart_width);
@@ -273,9 +303,11 @@ impl LiveLaneStyle {
     /// The hand let go: a close still shown is written now, the one write it
     /// makes. Answers whether the view changed.
     pub fn release_drag_close(&mut self) -> bool {
-        self.drag_close
-            .take()
-            .is_some_and(|view| self.show_by_hand(view))
+        self.drag_close.take().is_some_and(|view| {
+            let changed = self.show_by_hand(view);
+            self.shut_by_drag = true;
+            changed
+        })
     }
 }
 

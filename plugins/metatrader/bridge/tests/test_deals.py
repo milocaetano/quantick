@@ -8,7 +8,7 @@ ProfitChart's Trades chart cuts them. These tests pin the three things the
 feed relies on: the stamp is the terminal's reading, history carries none,
 and a venue without a counter sends no field at all.
 
-Run directly (`python bridge/mt5/tests/test_deals.py`) or through
+Run directly (`python plugins/metatrader/bridge/tests/test_deals.py`) or through
 `cargo test -p quantick-feed-mt5 --test bridge_paging`.
 """
 

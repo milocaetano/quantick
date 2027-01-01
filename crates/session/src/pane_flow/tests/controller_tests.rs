@@ -277,6 +277,8 @@ fn presets_apply_only_the_bubble_section() {
             market_hold: Default::default(),
             old_tape_fold: Default::default(),
             drag_close: None,
+            shut_by_drag: false,
+            pane_set: false,
         },
     });
     view.look = BubbleLook::open(
