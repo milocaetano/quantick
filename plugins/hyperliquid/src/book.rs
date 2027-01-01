@@ -171,7 +171,7 @@ impl BookMapper {
     #[must_use]
     pub fn new(symbol: impl Into<String>) -> Self {
         Self {
-            symbol: symbol.into().to_uppercase(),
+            symbol: crate::coin(&symbol.into()),
             held: None,
             last_event_ms: None,
             stats: BookStats::default(),

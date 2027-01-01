@@ -77,7 +77,7 @@ pub async fn run_trade_session(
     mapper: &mut TradeMapper,
     idle_timeout: Duration,
 ) -> Result<(), TradeSessionError> {
-    let symbol = symbol.to_uppercase();
+    let symbol = crate::coin(symbol);
     mapper.resume();
     info!(symbol, url, "connecting Hyperliquid trades websocket");
     let mut socket = tokio::select! {
@@ -204,7 +204,7 @@ pub async fn run_trades_with_reconnect(
     mut backoff: Backoff,
     idle_timeout: Duration,
 ) {
-    let symbol = symbol.to_uppercase();
+    let symbol = crate::coin(symbol);
     loop {
         let published_before = mapper.published_count();
         let result = run_trade_session(url, &symbol, trades, &mut mapper, idle_timeout).await;

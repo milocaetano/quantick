@@ -329,7 +329,7 @@ pub async fn fetch_history(
     from_ms: i64,
     to_ms: i64,
 ) -> Result<CandleHistory, CandleError> {
-    let coin = coin.to_uppercase();
+    let coin = crate::coin(coin);
     debug!(coin, url, from_ms, to_ms, "opening a candle socket");
     let mut socket = crate::connect::connect(url)
         .await
