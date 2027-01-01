@@ -50,7 +50,7 @@ class Synthetic(unittest.TestCase):
                 self.assertEqual([f"{path} is not prose"], reasons)
 
     def test_markdown_under_a_code_root_builds(self):
-        for path in ("crates/engine/src/notes.md", "bridge/mt5/PROTOCOL.md", "tools/x/README.md",
+        for path in ("crates/engine/src/notes.md", "plugins/metatrader/bridge/PROTOCOL.md", "tools/x/README.md",
                      "schemas/control/README.md", ".github/PULL_REQUEST_TEMPLATE.md"):
             with self.subTest(path=path):
                 self.assertEqual("build", prose_only.decide([path], PACKAGES, NOBODY)[0])

@@ -8,7 +8,7 @@ things — answers each order request with the terminal's verbatim reply, and
 pushes the account, the positions, the working orders and the deals of the
 watched symbol whenever they change.
 
-    python bridge/mt5/quantick_bridge_exec.py --port 9180 --secret-file <path>
+    python plugins/metatrader/bridge/quantick_bridge_exec.py --port 9180 --secret-file <path>
 
 ``--secret-file`` names the file quantick publishes this run's secret in
 (the ``MT5_EXEC_SECRET_PUBLISHED`` log line gives the path when you start

@@ -8,7 +8,7 @@ quantick's local listener, speaking the same newline-delimited JSON protocol as
 or dragged onto a chart, and no credentials exist anywhere in this path — the
 socket never leaves ``127.0.0.1``.
 
-    python bridge/mt5/quantick_bridge.py --symbol WINQ26
+    python plugins/metatrader/bridge/quantick_bridge.py --symbol WINQ26
 
 The protocol contract lives in PROTOCOL.md next to this file, and
 ``crates/feed-mt5`` is its executable counterpart. quantick cannot tell which

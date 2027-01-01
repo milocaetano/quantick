@@ -245,7 +245,7 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_no_network_fetch_holds_the_rust_jobs(self):
         self.assertNotIn("pipx", JOB_BODIES["gate"])
-        self.assertIn("pipx run ruff check --select F tools/ bridge/mt5/", JOB_BODIES["ci"])
+        self.assertIn("pipx run ruff check --select F tools/ plugins/metatrader/bridge/ plugins/metatrader/tools/", JOB_BODIES["ci"])
 
     def test_every_job_in_the_split_runs_its_tests(self):
         # A row naming a job that never runs the script, or one of the other

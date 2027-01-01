@@ -53,14 +53,12 @@ const ALLOWED: &[(&str, &str)] = &[
         "crates/session/src/tab/test_support.rs",
         "test support, compiled for tests alone",
     ),
-    ("bridge/mt5/", METATRADER),
-    ("tools/mt5/", METATRADER),
     ("crates/feed-mt5/src/bridge_log.rs", METATRADER),
     ("crates/feed/src/mt5_bridge.rs", METATRADER),
 ];
 
 /// The folders whose code is read.
-const ROOTS: &[&str] = &["crates", "tools", "bridge", "fuzz", ".github"];
+const ROOTS: &[&str] = &["crates", "tools", "fuzz", ".github"];
 
 /// The extensions read, each with what starts a line of comment in it. Rust is
 /// read by [`lex`], which knows its comments.

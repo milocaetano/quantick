@@ -14,10 +14,10 @@ It writes the two files `quantick-replay` reads:
     <out>/<SYMBOL>/<YYYY-MM-DD>.context.csv   minute candles for the sessions before it
 
 Usage:
-  python tools/mt5/export_session.py --symbol WINQ26 --day 2026-08-12 \
+  python plugins/metatrader/tools/export_session.py --symbol WINQ26 --day 2026-08-12 \
       --context-sessions 5 --out <replay folder>
 
-  python tools/mt5/export_session.py --probe --symbol WINQ26 --out <replay folder>
+  python plugins/metatrader/tools/export_session.py --probe --symbol WINQ26 --out <replay folder>
 
 `--probe` writes no files: it reports which symbols match and which days the
 broker actually holds data for, which is what lets the interface grey out a day
@@ -55,10 +55,7 @@ PROBE_WINDOW_DAYS = 120
 #: the checkout this script sits in. Read, never written, from here: the bridge
 #: owns that measurement.
 LEGACY_BRIDGE_CACHE_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "bridge"
-    / "mt5"
-    / ".quantick_bridge_cache.json"
+    Path(__file__).resolve().parents[1] / "bridge" / ".quantick_bridge_cache.json"
 )
 
 #: The clock caches to consult, in order. `--clock-cache` puts the durable home
@@ -264,7 +261,7 @@ def server_utc_offset_s(mt5, symbol: str, override: int | None) -> int:
         emit("EXPORT_UTC_OFFSET", source="explicit", server_utc_offset_s=override)
         return override
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bridge" / "mt5"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
     try:
         from quantick_bridge import measure_utc_offset_s, set_clock_cache
 

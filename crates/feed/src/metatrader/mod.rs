@@ -2,7 +2,7 @@
 //!
 //! MT5 has no public REST/WebSocket API, so the roles invert versus a public venue:
 //! `quantick-feed-mt5` listens on a local TCP port and the QuantickBridge EA
-//! (running inside the logged-in terminal, see `bridge/mt5/README.md`) dials
+//! (running inside the logged-in terminal, see `plugins/metatrader/bridge/README.md`) dials
 //! out and streams ticks. No credentials exist anywhere in this path.
 //!
 //! Translation to the UI contract, honestly:

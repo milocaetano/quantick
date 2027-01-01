@@ -1,17 +1,17 @@
 """Record real MT5 ticks as quantick bridge-protocol NDJSON fixtures.
 
 One-off developer/AI tool, NOT the production bridge (that is the MQL5 EA in
-bridge/mt5/). It attaches to the already-running, already-logged-in MetaTrader 5
+plugins/metatrader/bridge/). It attaches to the already-running, already-logged-in MetaTrader 5
 terminal via the official MetaTrader5 package — no credentials are read, stored
 or written anywhere.
 
 The output is byte-for-byte the wire format the QuantickBridge EA emits (see
-bridge/mt5/PROTOCOL.md), so recorded files serve two purposes:
+plugins/metatrader/bridge/PROTOCOL.md), so recorded files serve two purposes:
   1. committed test fixtures for quantick-feed-mt5 (small, real market data);
   2. replayable streams to feed the chart without a live market.
 
 Usage:
-  python tools/mt5/record_ticks.py --symbol "WIN$N" --minutes 15 \
+  python plugins/metatrader/tools/record_ticks.py --symbol "WIN$N" --minutes 15 \
       --max-ticks 1500 --out crates/feed-mt5/tests/fixtures/win_ticks.ndjson
 
 Every diagnostic line this tool prints is a single JSON object with an

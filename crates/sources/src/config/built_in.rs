@@ -66,7 +66,7 @@ fn metatrader() -> PluginManifest {
         replay: Some(PluginReplay {
             command: vec![
                 "python".to_owned(),
-                "tools/mt5/export_session.py".to_owned(),
+                "plugins/metatrader/tools/export_session.py".to_owned(),
             ],
         }),
         // The local bridge serves one capped block per loop.

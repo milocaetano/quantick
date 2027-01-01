@@ -104,7 +104,7 @@ Everything in the repository is English: code, comments, messages, UI text, docs
 | Bars, the engine or a golden file | `cargo test -p quantick-engine`; review the golden diff by eye, never regenerate to make red go away |
 | A bundled script | `cargo test -p quantick-shell-runtime -p quantick-stores` |
 | A feed decoder | its crate's tests; the [fuzz targets](fuzz/README.md) if you touched a parser |
-| MetaTrader files in `bridge/mt5` or `tools/mt5` | `for f in bridge/mt5/tests/test_*.py; do python3 "$f"; done` and `python3 tools/mt5/test_export_session.py` |
+| MetaTrader files in `plugins/metatrader/bridge` or `plugins/metatrader/tools` | `for f in plugins/metatrader/bridge/tests/test_*.py; do python3 "$f"; done` and `python3 plugins/metatrader/tools/test_export_session.py` |
 | Hooks or CI scripts | `sh .claude/hooks/guardrails_test.sh` and `python3 -m unittest discover tools/ci` |
 | Only prose | nothing local; CI checks it |
 

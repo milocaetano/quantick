@@ -9,7 +9,7 @@ So these are the tests for *when*, not for what. Every one of them is a case
 where a line sitting in a buffer would be read by the other end as the bridge
 having died.
 
-Run directly (`python bridge/mt5/tests/test_wire.py`) or through
+Run directly (`python plugins/metatrader/bridge/tests/test_wire.py`) or through
 `cargo test -p quantick-feed-mt5 --test bridge_paging`, which discovers and
 runs every suite in this folder so the four checks cover them.
 """

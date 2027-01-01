@@ -80,7 +80,7 @@ fn progress_lines_ask_for_nothing() {
 }
 
 /// The distinction a caller leans on to decide whether a bridge that died
-/// already said why. Mirrors `bridge/mt5/quantick_bridge.py`: everything
+/// already said why. Mirrors `plugins/metatrader/bridge/quantick_bridge.py`: everything
 /// that raises `BridgeExit` ends the session; the DOM warning does not.
 #[test]
 fn only_the_codes_that_stop_the_bridge_end_the_session() {

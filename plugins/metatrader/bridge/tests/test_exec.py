@@ -6,7 +6,7 @@ test that needed a real account to prove a request shape would be a test that
 places real orders. The fake records every `order_send` it was handed, so a
 test can say both what the terminal was asked and how often.
 
-Run directly (`python bridge/mt5/tests/test_exec.py`) or through
+Run directly (`python plugins/metatrader/bridge/tests/test_exec.py`) or through
 `cargo test -p quantick-feed-mt5 --test bridge_paging`, which runs every suite
 in this folder.
 """
