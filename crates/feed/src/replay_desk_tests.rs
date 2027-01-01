@@ -201,6 +201,7 @@ fn library_holding(days: &[&str]) -> Library {
                 notes: Vec::new(),
                 provider: None,
                 has_context: true,
+                holed: false,
             })
             .collect(),
     }

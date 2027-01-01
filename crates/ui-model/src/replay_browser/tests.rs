@@ -19,6 +19,7 @@ fn library(days: &[&str]) -> Library {
                 notes: Vec::new(),
                 provider: None,
                 has_context: false,
+                holed: false,
             })
             .collect(),
         problems: Vec::new(),

@@ -99,7 +99,7 @@ fn every_reduction(history: &LiquidityHistory, multiple: u32) -> Vec<LiquidityEv
         Decimal::ZERO,
     );
     let coverage: Vec<_> = history.coverage_segments().cloned().collect();
-    let mut ranges: BTreeMap<_, Vec<&LiquidityRun>> = BTreeMap::new();
+    let mut ranges: BTreeMap<_, Vec<LiquidityRun>> = BTreeMap::new();
     for run in history.runs() {
         let range = bucket_for_price(run.price_bucket, grouping);
         let key = (run.generation, side_key(run.side), range);

@@ -256,6 +256,7 @@ fn an_attached_recording_dates_the_lock_day_by_its_file_from_its_own_first_print
          2026-09-21,21:00:00.000,100,1,B\n",
     );
     session.day_before = Some(quantick_replay::JoinedDay {
+        gaps: Vec::new(),
         path: "WINV26/2026-09-21.csv".into(),
         date: None,
         prints: 1,
