@@ -214,7 +214,7 @@ A plugin that can download days declares it:
 command = ["quantick-plugin-example", "replay"]
 ```
 
-quantick runs it once per question, with `--symbol`, `--out` and `--probe` (which days) or `--day` and `--context-sessions`. The program is one of the plugin's own folder, started as the live one is: the plugin turned on, its declared `binary_sha256` checked, its data folder in the environment, no secret and no setting. Cancel kills it.
+quantick runs it once per question, with `--symbol`, `--out` and `--probe` (which days) or `--day` and `--context-sessions`. The program is one of the plugin's own folder, started as the live one is: the plugin turned on, its declared `binary_sha256` checked, its data folder in the environment, no secret and no setting. Cancel kills it. `--out` is the plugin's own folder of the replay folder; write each day as `<out>/<SYMBOL>/<YYYY-MM-DD>.csv`.
 
 It answers on stderr, one JSON object a line, as [`replay.rs`](../../crates/plugin-protocol/src/replay.rs) defines: `days`, `progress`, `context`, `done`, `failed`. `done.tape` is a file under `--out`, or the download fails. A day may give `bytes`, and `progress` `bytes` and `total_bytes`: the page then shows megabytes. Long lists and texts are cut.
 

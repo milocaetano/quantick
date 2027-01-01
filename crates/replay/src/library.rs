@@ -18,9 +18,9 @@ use crate::session::{self, SessionDate};
 /// touched while scanning.
 const HEAD_BYTES: u64 = 16 * 1024;
 
-/// How deep below the chosen folder the scan looks: the folder itself, plus one
-/// level of instrument sub-folders.
-pub const MAX_DEPTH: usize = 1;
+/// How deep below the chosen folder the scan looks: the folder itself, then
+/// instrument sub-folders, or provider sub-folders holding instrument ones.
+pub const MAX_DEPTH: usize = 2;
 
 /// The most folder entries, files and sub-folders alike, one [`scan`] looks
 /// at, each folder's names in reverse order (date-named days newest first). A
@@ -149,6 +149,9 @@ pub struct SessionEntry {
     pub path: PathBuf,
     /// Instrument, from the `# symbol=` line or the folder layout.
     pub symbol: String,
+    /// Whose days these are, from `<provider>/<symbol>/<file>` under the
+    /// folder; `None` for a file saved without a provider folder.
+    pub provider: Option<String>,
     /// Session day, when the file name follows the convention.
     pub date: Option<SessionDate>,
     /// File size, for the "this one is big" signal in the picker.
@@ -169,6 +172,14 @@ pub struct SessionEntry {
 }
 
 impl SessionEntry {
+    /// Whether this may be `provider`'s: a file saved without a provider
+    /// folder, and an unnamed `provider`, match any.
+    #[must_use]
+    pub fn is_of(&self, provider: &str) -> bool {
+        let own = self.provider.as_deref();
+        provider.is_empty() || own.is_none_or(|own| own == provider)
+    }
+
     /// Instrument and day, e.g. `WINJ26 · 2026-03-16`.
     #[must_use]
     pub fn label(&self) -> String {
@@ -234,6 +245,17 @@ impl Library {
         self.problems
             .iter()
             .any(|problem| problem.kind == ProblemKind::ScanTruncated)
+    }
+
+    /// The saved tape of `provider`'s `symbol` on `day`: its own before one
+    /// saved without a provider folder.
+    #[must_use]
+    pub fn day(&self, provider: &str, symbol: &str, day: &str) -> Option<&SessionEntry> {
+        // Parsed once: the calendar asks this each frame.
+        let day = Some(SessionDate::parse(day)?);
+        let all = self.sessions.iter();
+        all.filter(|held| held.symbol == symbol && held.date == day && held.is_of(provider))
+            .min_by_key(|held| held.provider.is_none())
     }
 
     /// The instruments found, in display order, without repeats.
@@ -467,6 +489,7 @@ fn classify(path: &Path, size_bytes: u64, library: &mut Library) {
             library.sessions.push(SessionEntry {
                 path: path.to_path_buf(),
                 symbol,
+                provider: provider_folder(&library.root, path),
                 date,
                 size_bytes,
                 timezone: header.timezone,
@@ -489,6 +512,14 @@ fn classify(path: &Path, size_bytes: u64, library: &mut Library) {
             });
         }
     }
+}
+
+/// The first of the two folders `path` sits under below `root`.
+fn provider_folder(root: &Path, path: &Path) -> Option<String> {
+    let mut parts = path.strip_prefix(root).ok()?.components();
+    let first = parts.next()?;
+    let two_deep = parts.count() == MAX_DEPTH;
+    two_deep.then(|| first.as_os_str().to_string_lossy().into_owned())
 }
 
 /// Read the first [`HEAD_BYTES`] of a file as text, cut back to the last

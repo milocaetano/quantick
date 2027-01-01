@@ -185,7 +185,11 @@ impl State {
         let listed = self.market_current.iter().chain(&self.market_catalogue);
         let saved = self.library.iter().flat_map(|library| &library.sessions);
         let listed = listed.map(|(provider, symbol)| (provider.as_str(), symbol.as_str()));
-        for (provider, symbol) in listed.chain(saved.map(|entry| ("", entry.symbol.as_str()))) {
+        let saved = saved.map(|entry| {
+            let whose = entry.provider.as_deref().unwrap_or_default();
+            (whose, entry.symbol.as_str())
+        });
+        for (provider, symbol) in listed.chain(saved) {
             let symbol = symbol.trim();
             // A saved symbol some provider lists has its chip already.
             let held = offered

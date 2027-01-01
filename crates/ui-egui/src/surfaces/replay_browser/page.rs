@@ -9,7 +9,7 @@ use quantick_feed::plugin::replay_provider;
 use quantick_feed::replay_desk::{CONTEXT_CHOICES, DayBeforeStage, GetDataPanel, Phase};
 use quantick_paper::report::calendar::month_name;
 use quantick_replay::download_selection::{DayStatus, prints};
-use quantick_replay::{SessionDate, SessionEntry, clock::SPEEDS, format};
+use quantick_replay::{SessionEntry, clock::SPEEDS, format};
 use quantick_ui_model::replay_browser::Intent;
 
 use super::BrowserPaint;
@@ -18,13 +18,10 @@ use crate::theme::{self, supporting_label};
 
 /// A day of the chosen market already in the folder: its file and what it holds.
 fn on_disk(page: &BrowserPaint<'_, '_>, day: &str) -> Option<(PathBuf, String)> {
-    let symbol = page.view.io.get_data.symbol.trim();
+    let panel = &page.view.io.get_data;
     let library = page.session.state().library.as_ref()?;
-    // Parsed once: this runs each frame.
-    let day = Some(SessionDate::parse(day)?);
-    (library.sessions.iter())
-        .find(|entry| entry.symbol == symbol && entry.date == day)
-        .map(|entry| (entry.path.clone(), entry.detail_line()))
+    let entry = library.day(&panel.provider, panel.symbol.trim(), day)?;
+    Some((entry.path.clone(), entry.detail_line()))
 }
 
 impl BrowserPaint<'_, '_> {
