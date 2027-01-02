@@ -263,7 +263,6 @@ pub struct ArrangementRead<'a, T> {
     pub tz: &'a TzOffset,
     pub dock: &'a crate::dock::State,
     pub switches: &'a SwitchValues,
-    pub record_deals: Option<bool>,
     pub history: &'a HistorySettings,
     pub inspector: &'a crate::drawing_chrome::inspector::State,
 }
@@ -303,7 +302,6 @@ impl<T: TabRecordRead> ArrangementRead<'_, T> {
             // Never written any more: the stars are a standing choice and live
             // at the top of the file. An arrangement that carried a copy would
             // be an arrangement that could overwrite them on open.
-            record_deals: self.record_deals,
             history_reach_span_minutes,
             history_reach,
             inspector_position: self.inspector.remembered_position(),

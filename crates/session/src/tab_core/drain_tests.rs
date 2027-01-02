@@ -25,7 +25,6 @@ enum Call {
     SetSymbol,
     /// The paper mark moved to the print at this time.
     Seed(i64),
-    Tick,
     ResetMarket,
     /// A pane's rebuild failed: both history waits came down.
     RebuildFailed,
@@ -153,10 +152,6 @@ impl DrainOwners for Owners {
     }
     fn paper_seed(&mut self, trade: &Trade) {
         self.calls.push(Call::Seed(trade.timestamp_ms));
-    }
-    fn observe_deal_counter(&mut self, _sample: DealSample) {}
-    fn tick_deal_recording(&mut self) {
-        self.calls.push(Call::Tick);
     }
     fn reset_market_state(&mut self) {
         self.calls.push(Call::ResetMarket);
@@ -457,15 +452,11 @@ fn the_book_drain_stops_at_its_budget_and_reports_a_closed_channel_once() {
 fn the_source_drain_walks_its_stages_as_given() {
     let mut owners = Owners::holding(&[]);
     let stages = [
-        SourceDrainStage::TickDealRecording,
         SourceDrainStage::ReceiveAvailable,
         SourceDrainStage::PrepareSymbol,
     ];
     drain_source(&mut owners, TAB, stages, NOW);
-    assert_eq!(
-        owners.calls,
-        [Call::Tick, Call::Rebuilding(false), Call::SetSymbol]
-    );
+    assert_eq!(owners.calls, [Call::Rebuilding(false), Call::SetSymbol]);
 }
 
 /// The new session's recovery window, landing while a page request is out,

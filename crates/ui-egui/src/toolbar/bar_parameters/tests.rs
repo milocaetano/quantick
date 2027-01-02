@@ -203,8 +203,6 @@ fn a_skipped_frame_resets_the_list() {
 fn a_quote_driven_feed_draws_the_menu_of_every_kind() {
     let inputs = BarInputAvailability {
         traded_volume: false,
-        deal_counter: false,
-        deal_count: false,
     };
     for definition in BUILTIN_BARS.definitions() {
         let mut selection = BarSelection::new(definition.default_config());

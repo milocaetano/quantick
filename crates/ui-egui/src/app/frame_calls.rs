@@ -32,8 +32,6 @@ pub(super) fn expire_history_notes(app: &mut QuantickApp, now: Instant) {
 }
 
 pub(super) fn drain_tabs(app: &mut QuantickApp) {
-    // A reading arriving during the drain needs its market recorder already installed.
-    super::deal_recording_wiring::ensure(&mut app.runtime, &app.chrome, &app.config);
     app.health.trades_since_summary += app.runtime.drain_tabs(&app.config);
 }
 

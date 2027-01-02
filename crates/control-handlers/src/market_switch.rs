@@ -17,7 +17,6 @@ use quantick_control_wire::market_palette::{
     CatalogRemoveInput, CatalogRemoveResult,
 };
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
-use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_stores::market_list::{
     RollOffer, SwitchChoice, SwitchTarget, roll_toast, switch_toast,
 };
@@ -38,15 +37,9 @@ pub fn target<H: MarketTabHost + Lend<MarketPalette> + ?Sized>(
     SwitchTarget::of(&listed_markets(app), tab, roll).ok_or(MarketError::RecordedSession)
 }
 
-/// What a flow pane can cut bars from the moment its tab lands on another
-/// market: the prints every provider declares at spawn, and no deal count,
-/// as the timeline starts afresh. The bar is asked against this before the
-/// switch, so the refusal the pane would give after it comes first instead.
-const ON_ARRIVAL: BarInputAvailability = BarInputAvailability::PRINTS;
-
 /// Put the tab on `choice`'s market, then on the bar and workspace the
 /// trader picked, if any. Everything that could refuse (the tab, the pair,
-/// the bar against [`ON_ARRIVAL`], the workspace) is asked before the tab or
+/// the bar, the workspace) is asked before the tab or
 /// the catalog changes, save the tab's source owner, whose refusal takes an
 /// addition back ([`take_back`]). Answers the toast.
 ///
@@ -150,13 +143,9 @@ fn arrival_bar(text: &str) -> Result<BarConfiguration, MarketError> {
         bar: text.to_owned(),
         reason,
     };
-    let bar = BUILTIN_BARS
+    BUILTIN_BARS
         .parse(text)
-        .map_err(|error| bad_bar(error.to_string()))?;
-    match ON_ARRIVAL.refusal(bar.requirements()) {
-        Some(unavailable) => Err(bad_bar(unavailable.reason().to_string())),
-        None => Ok(bar),
-    }
+        .map_err(|error| bad_bar(error.to_string()))
 }
 
 /// Roll tab `tab_id` from `from_symbol` to the contract its feed names next,

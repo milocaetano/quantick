@@ -71,16 +71,6 @@ pub struct FeedCapabilities {
     /// a tick bar with a misleading name, and a bubble layer would draw one
     /// identical circle per print.
     pub traded_volume: bool,
-    /// Its live prints come with the venue's own count of exchange deals.
-    ///
-    /// MetaTrader folds several deals into one tick and publishes only the
-    /// session's running total, which the bridge stamps on every live tick
-    /// (`deals` in `plugins/metatrader/bridge/PROTOCOL.md`). A deal bar — the chart's
-    /// `trades` kind — can be cut only where that count exists, so the kind
-    /// is offered only here. Per session, learned at hello; never true of a
-    /// quoted CFD, of a bridge older than the stamp, or of a feed that has
-    /// not said so.
-    pub deal_counter: bool,
     /// Can serve venue-native candle history for the time pane.
     ///
     /// Deliberately not folded into
@@ -237,7 +227,6 @@ impl FeedCapabilities {
             history_paging: false,
             history_boundary: None,
             traded_volume: false,
-            deal_counter: false,
             ohlcv_history: false,
             ohlcv_generation: 0,
             ohlcv_daily_generation: 0,

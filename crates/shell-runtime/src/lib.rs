@@ -19,7 +19,6 @@ pub mod audio;
 pub mod canvas_hooks;
 pub mod chart_settings;
 pub mod control_hosting;
-pub mod deal_recording;
 #[cfg(any(feature = "harness", test))]
 pub mod demo_staging;
 #[cfg(any(feature = "harness", test))]

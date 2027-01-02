@@ -12,18 +12,15 @@ register! {
     dollar => DOLLAR,
     time => TIME,
     imbalance => IMBALANCE,
-    trades => TRADES,
     renko => RENKO,
 }
 
 use super::{InputRequirements, NumberEditor};
 pub const PRINTS: InputRequirements = InputRequirements {
     traded_volume: false,
-    deal_counter: false,
 };
 pub const VOLUME_INPUT: InputRequirements = InputRequirements {
     traded_volume: true,
-    deal_counter: false,
 };
 const COUNT_EDITOR: NumberEditor = NumberEditor {
     label: "N ticks",

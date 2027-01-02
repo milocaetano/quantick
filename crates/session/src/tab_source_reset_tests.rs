@@ -134,7 +134,7 @@ fn a_market_switch_leaves_no_floor_and_no_seam_behind() {
         "",
     );
 
-    tab.reset_market_state(true);
+    tab.reset_market_state();
     assert_eq!(tab.link.seams.floor(), None);
     assert!(tab.link.seams.gaps().is_empty());
 }
@@ -652,7 +652,7 @@ fn a_fitted_gutter_lasts_as_long_as_the_symbol() {
             "another symbol",
             |tab| {
                 tab.core.symbol = "ETHUSDT".to_owned();
-                tab.reset_market_state(false);
+                tab.reset_market_state();
             },
             false,
         ),

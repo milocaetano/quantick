@@ -50,6 +50,8 @@ assembles a session from — `quantick_bridge_core.py` (the dials, the log line
 and the terminal itself), then `_transport`, `_ticks`, `_history` and
 `_rates`, one per responsibility. They are found next to the script, so a copy
 of the folder still runs; a copy of the one file alone does not.
+`quantick_plugin_bridge.py` and `quantick_plugin_query.py` are the
+[`metatrader5` data plugin](../README.md)'s; quantick does not start them.
 
 Options worth knowing:
 `--port` (default 9100), `--backfill-minutes` (720 — the width of the opening

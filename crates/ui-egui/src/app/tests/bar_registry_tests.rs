@@ -484,28 +484,6 @@ fn delayed_bar_response_fixture(unwind: bool) {
     std::fs::remove_dir_all(directory).unwrap();
 }
 
-/// Show as trades toasts the selector's reason while the feed has no counter,
-/// and recuts the pane once a reading is in.
-#[test]
-fn show_as_trades_by_hand_toasts_a_refusal_and_recuts_with_agent_access_off() {
-    use quantick_engine::bar_selection::{BarUnavailable, SelectionError};
-    let (mut app, _feed, _commands, _book) = test_app();
-    assert_agent_access_off(&app);
-    app.apply_toolbar_action(ToolbarAction::ShowAsTrades);
-    let refusal = SelectionError::Unavailable(BarUnavailable::DealCounter).to_string();
-    let toast = app.surfaces.toast.model_state.message();
-    assert_eq!(toast, Some(refusal.as_str()));
-    let tab = app.active_tab_mut();
-    tab.link.feed_capabilities.deal_counter = true;
-    tab.observe_deal_counter(quantick_engine::DealSample {
-        time_ms: 1_000,
-        session_deals: 100,
-    });
-    app.apply_toolbar_action(ToolbarAction::ShowAsTrades);
-    let bars = app.active_tab().flow_pane.series.state.spec().definition();
-    assert!(bars.needs_deal_counter());
-}
-
 /// The quick bar switch's choice runs as the trader's hand: the pane it
 /// opened over recuts, and a refusal reaches the toast.
 #[test]

@@ -1,9 +1,8 @@
-//! The desk over the workspace's tabs: the `desk.*` acts, the Settings rows
-//! (`settings.*`) and each tab's deal recorder (`feed.deal_recording.set`)
-//! land here. The one painted thing they reach, the Settings window a
-//! `settings.open` brings up, is the window's [`WindowChrome`].
+//! The desk over the workspace's tabs: the `desk.*` acts and the Settings
+//! rows (`settings.*`) land here. The one painted thing they reach, the
+//! Settings window a `settings.open` brings up, is the window's
+//! [`WindowChrome`].
 
-use quantick_control_handlers::deal_recorder::{DealRecorder, DealRecordingPort};
 use quantick_control_handlers::desk::DeskOwner;
 use quantick_control_handlers::settings::SettingsOwner;
 use quantick_control_wire::settings_sections::{
@@ -17,7 +16,6 @@ use quantick_workspace::workspace_commit::DeskWrite;
 
 use super::{ThemeChrome, WindowChrome, WorkspaceOwners};
 use crate::arrangement_adapter::ArrangementChrome;
-use crate::deal_recording;
 use crate::workspace_picker;
 
 /// Every value a Settings row shows, and the row acts, on the workspace.
@@ -26,13 +24,10 @@ where
     S::Flow: ConfigDoor,
 {
     fn readings(&self) -> SettingsReadings {
-        let tab = self.runtime.tabs.get(self.runtime.tabs.active_index());
-        let feed = tab.map_or(self.config.default_feed.as_str(), |tab| &tab.core.feed_id);
         SettingsReadings {
             timezone: self.runtime.tz,
             theme: self.runtime.appearance.builtin(),
             switches: shown_switches(&self.runtime.switches, &self.runtime.history),
-            record_deals: (self.config).records_by_default(*self.record_deals, feed),
         }
     }
 
@@ -51,17 +46,7 @@ where
                 self.runtime.history.venue_lead_in = on;
             }
             SettingsAct::Switch(switch, on) => self.runtime.switches.set(switch, on),
-            SettingsAct::RecordDeals(on) => {
-                deal_recording::set_default(self.record_deals, &mut self.runtime.tabs, on);
-            }
         }
-    }
-}
-
-/// `feed.deal_recording.set` reaches each tab's own recorder.
-impl<S: TabShell + 'static, C> DealRecordingPort for WorkspaceOwners<'_, S, C> {
-    fn deal_recorder(&mut self, index: usize) -> Option<&mut dyn DealRecorder> {
-        Some(self.runtime.tabs.get_mut(index)?)
     }
 }
 

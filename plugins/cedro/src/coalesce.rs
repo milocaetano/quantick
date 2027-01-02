@@ -1,6 +1,6 @@
 //! Folds Cedro's per-fill prints into one print per aggression. B3 reports every fill of one
 //! aggressor order as its own trade; fills sharing exchange time, price and a known aggressor side
-//! become one print with summed quantity and `deal_count` (Unknown never merges: it may be two
+//! become one print with summed quantity (Unknown never merges: it may be two
 //! orders). The smallest numeric `trade_id` names the print (else the first fill's), so a snapshot
 //! sent newest-first names a print exactly as the live stream did and the tape journal can dedup it.
 
@@ -22,7 +22,6 @@ impl FillCoalescer {
                 == (fill.timestamp_ms, fill.price, fill.side)
         {
             print.quantity += fill.quantity;
-            print.deal_count = Some(print.deal_count.unwrap_or(1) + fill.deal_count.unwrap_or(1));
             if numeric_id(&fill) < numeric_id(print) {
                 print.trade_id = fill.trade_id;
             }

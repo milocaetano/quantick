@@ -76,11 +76,9 @@ pub struct ChartPaneSnapshot {
     pub timeline_revision: WireU64,
     pub pagination_revision: WireU64,
     pub closed_bar_count: WireU64,
-    /// Prints the pane's rule could place in no bar — a deal bar's prints
-    /// before its first counter reading. Zero for every other rule. The
-    /// number the chart-corner chip shows, as data.
-    /// Optional on the wire so v1 readers remain compatible with snapshots
-    /// produced before deal bars existed.
+    /// Retired: the deal bar it counted for is gone.
+    #[deprecated(note = "retired: always `null`")]
+    #[schemars(extend("x-retired" = true))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uncounted_prints: Option<WireU64>,
     /// The price step the pane's rule read off the pane's own prints and
@@ -92,7 +90,7 @@ pub struct ChartPaneSnapshot {
     /// Prints the pane's rule holds uncut until they show it its price step
     /// — a Renko pane's before its first brick. They form the in-progress
     /// bar. Zero for every rule that reads no step. Optional on the wire, as
-    /// `uncounted_prints` is.
+    /// `held_prints` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_prints: Option<WireU64>,
     /// Prints off the price step the pane's rule froze: cut on that step and
@@ -101,7 +99,7 @@ pub struct ChartPaneSnapshot {
     pub off_grid_prints: Option<WireU64>,
     /// Prints stamped before one the pane's rule already took: a time rule
     /// folds them into its forming bar without moving its close, every other
-    /// rule takes them in arrival order. Counted, never reordered. Optional on the wire, as `uncounted_prints` is.
+    /// rule takes them in arrival order. Counted, never reordered. Optional on the wire.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub late_prints: Option<WireU64>,
     pub venue_history_bar_count: WireU64,
@@ -110,7 +108,7 @@ pub struct ChartPaneSnapshot {
     /// How far the forming bar is from closing, as the last-price tag prints
     /// it: a time rule's on the tab's market clock (the replay's playhead
     /// while replaying). Absent with no forming bar to read. Optional on the
-    /// wire, as `uncounted_prints` is.
+    /// wire, as the counts above are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bar_progress: Option<BarProgressSnapshot>,
     /// Whether the last-price tag prints that progress: the setting of the
@@ -123,7 +121,7 @@ pub struct ChartPaneSnapshot {
     /// words of a choice, may appear: ignore one you do not know. A word is
     /// the one a saved workspace holds, so `footprint_style` reads `bidask`
     /// where `orderflow.footprint` reports `bid_ask`. Optional on the wire,
-    /// as `uncounted_prints` is.
+    /// as the counts above are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<PaneSettingValues>,
     pub viewport: ViewportSnapshot,

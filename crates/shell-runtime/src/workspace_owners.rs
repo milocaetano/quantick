@@ -3,7 +3,7 @@
 //! the order-flow panel's seat, and the book's upkeep reading a tab into a
 //! recipe and putting one back, the paper desk and replay transport
 //! (`trading`), the appearance and chart style (`style`), the desk, its
-//! Settings rows and deal recorders (`desk`), and the window's surface acts,
+//! Settings rows (`desk`), and the window's surface acts,
 //! the market palette and the active tab's canvas (`window`), and the
 //! indicators, scripts and source editor (`indicators`). They reach the
 //! window only through its chrome ports ([`LayoutChrome`],
@@ -92,7 +92,6 @@ pub struct WorkspaceOwners<'a, S: TabShell + 'static, C> {
     pub layers: fn() -> LayerRegistry,
     pub spawn: SpawnFeed<S>,
     pub pane_ids: &'a mut PaneIdAllocator,
-    pub record_deals: &'a mut Option<bool>,
     pub strip: &'a mut StripSurface,
     pub replay: &'a mut ReplayState,
     /// The replay page's downloads and loader, which the day call drives.
@@ -118,7 +117,6 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> WorkspaceOwners<'_, S, C> {
             indicators: &mut runtime.indicators,
             tz: &mut runtime.tz,
             switches: &mut runtime.switches,
-            record_deals: &mut *self.record_deals,
             history: &mut runtime.history,
             surface: &mut *self.strip,
             chrome: &mut self.chrome,
@@ -207,7 +205,6 @@ impl<'a, S: TabShell + 'static, C> WorkspaceOwners<'a, S, C> {
                 indicators: &mut runtime.indicators,
                 tz: &mut runtime.tz,
                 switches: &mut runtime.switches,
-                record_deals: self.record_deals,
                 history: &mut runtime.history,
                 surface: self.strip,
                 chrome: self.chrome,

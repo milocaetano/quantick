@@ -129,7 +129,6 @@ pub(crate) struct Desk {
     indicators: IndicatorManager,
     pub(crate) tz: TzOffset,
     switches: SwitchValues,
-    record_deals: Option<bool>,
     history: HistorySettings,
     surface: StripSurface,
     pub(crate) chrome: Chrome,
@@ -188,7 +187,6 @@ impl Desk {
             indicators,
             tz: TzOffset::default(),
             switches: SwitchValues::of(|_| false),
-            record_deals: None,
             history: HistorySettings {
                 progressive_history: true,
                 history_reach: Default::default(),
@@ -210,7 +208,6 @@ impl Desk {
             indicators: &mut self.indicators,
             tz: &mut self.tz,
             switches: &mut self.switches,
-            record_deals: &mut self.record_deals,
             history: &mut self.history,
             surface: &mut self.surface,
             chrome: &mut self.chrome,
@@ -387,13 +384,11 @@ fn a_focus_leaves_home_and_a_closed_tab_takes_no_bar() {
 fn restoring_the_chrome_reaches_every_owner() {
     let mut desk = Desk::new();
     let mut chrome = SavedChrome::new(-180, true, false, SavedRailDock::Top, true);
-    chrome.record_deals = Some(true);
     chrome.inspector_position = Some([12.0, 34.0]);
     chrome.progressive_history = false;
     desk.adapter().restore_chrome(&chrome);
     assert_eq!(desk.tz, TzOffset::new(-180));
     assert!(desk.switches.on(SettingSwitch::PerfReadings));
-    assert_eq!(desk.record_deals, Some(true));
     assert!(!desk.history.progressive_history);
     assert_eq!(desk.chrome.dock, Some((true, None)));
     assert_eq!(desk.chrome.rail, Some((ToolboxDock::Top, false)));

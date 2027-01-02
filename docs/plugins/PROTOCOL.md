@@ -48,8 +48,8 @@ Quantick), use the plugin folder.
 
 A program plugin declares what its user sets, one `[[settings]]` entry each, and
 Quantick keeps the values. The calls `plugin.settings.read` and
-`plugin.settings.set` read and set them. No screen does yet, so until one does
-nobody can set a plugin that declares a secret or sends orders.
+`plugin.settings.set` read and set them; a plugin that declares a secret or
+sends orders is set only by hand, in the form below.
 
 | Key | Meaning |
 | --- | --- |
@@ -175,7 +175,7 @@ asset_families = []
   - `recovery_hint`: one sentence shown when the feed stops delivering.
   - `opening_look`: shipped bubble look its markets open on.
   - `history_page_size`: prints per page of a long history reach (default: the configured page).
-  - `may_count_deals`: `false` if no session ever counts deals (default `true`).
+  - `may_count_deals`: accepted, read by nothing.
   - `[starting_capabilities]`: the `hello` capability flags to hold before `hello` (default all `false`).
   - `[[feeds]]`: `id`, `name`, `symbols`, one per feed offered (default: one feed with the plugin's `id` and `default_symbols`).
     The plugin answers for each `id` as for its own: it takes the place of a built-in provider of that name (today `metatrader` only), and one process serves them all.
@@ -258,8 +258,8 @@ On a market-data session the host drops a line it cannot read (also one over the
 | `book_down` | `symbol: String`, `resyncing?: bool` | The venue's book is lost: the chart stops treating it as live until the next `book_snapshot`. `resyncing` when the venue still answers. |
 | `ohlcv_history` | `request_id: u64`, `symbol: String`, `interval_ms: i64`, `candles: PluginCandleWire[]`, `is_last?: bool`, `incomplete?: bool` | Response slice to `fetch_ohlcv`. Set `incomplete` on the last frame when part of the span could not be read. |
 | `history_prepended` | `request_id: u64`, `symbol: String`, `trades: PluginTradeWire[]`, `exhausted?: bool`, `by_trade_id?: bool` | Response to `load_older`, in timestamp order. The host drops trades at or after `before_ms` (after it, with `by_trade_id`) and refuses a page out of order. `exhausted` is not read: see `history_retention_reached`. |
-| `quote_reference` | `symbol: String`, `timestamp_ms?: i64`, `prev_close?: Decimal`, `open?: Decimal`, `high?: Decimal`, `low?: Decimal`, `last?: Decimal`, `tick_size?: Decimal`, `data_mode?: PluginDataMode`, `day_open?: Decimal` | Venue session reference prices (previous close, OHLC, last), optional tick size, and timeliness mode. `day_open` is the open of the UTC day holding `timestamp_ms`, for a venue that measures its day from it; it wins over `prev_close`, and `open` is not read for this. A plugin that declared `stops: "limit"` has to say the tick size of the watched symbol: without it the core cannot work out a `stop_limit` and sends no stop. Until the first live print, a `last` that differs from the newest print and is stated 5 s or more after it hides that print's price on the tab. |
-| `deal_counter` | `symbol: String`, `timestamp_ms: i64`, `deals: u64` | Venue-reported running session deal counter. |
+| `quote_reference` | `symbol: String`, `timestamp_ms?: i64`, `prev_close?: Decimal`, `open?: Decimal`, `high?: Decimal`, `low?: Decimal`, `last?: Decimal`, `tick_size?: Decimal`, `data_mode?: PluginDataMode`, `day_open?: Decimal`, `valid_from_ms?: i64`, `valid_until_ms?: i64` | Venue session reference prices (previous close, OHLC, last), optional tick size, and timeliness mode. `day_open` is the open of the UTC day holding `timestamp_ms`, for a venue that measures its day from it; it wins over `prev_close`, and `open` is not read for this. `prev_close` holds for the UTC day holding `timestamp_ms`; a broker whose trading day is not that day states the span: `valid_from_ms` is the first millisecond it holds for (inclusive), `valid_until_ms` the first it no longer holds for (exclusive). One alone moves only its end, the other stays the UTC day's. A span that does not end after it starts is ignored, as if neither were sent. Neither applies to `day_open`. A later reference for the symbol replaces the former where their spans overlap; where they do not, a tab already open keeps both (the latest two), and a tab that joins is told only the later one. A plugin that declared `stops: "limit"` has to say the tick size of the watched symbol: without it the core cannot work out a `stop_limit` and sends no stop. Until the first live print, a `last` that differs from the newest print and is stated 5 s or more after it hides that print's price on the tab. |
+| `deal_counter` | `symbol: String`, `timestamp_ms: i64`, `deals: u64` | Accepted and ignored. |
 | `symbols_list` | `request_id: u64`, `symbols: PluginSymbolInfoWire[]`, `error?: String` | Response to `list_symbols`. `error` when the venue's list could not be read: an empty `symbols` alone means nothing matches. |
 
 ### Enumerations
@@ -277,10 +277,7 @@ On a market-data session the host drops a line it cannot read (also one over the
 
 `PluginTradeWire` carries `timestamp_ms`, `price`, `quantity`, `side?`,
 `trade_id?` and `deal_count?: u64`, the exchange deals folded into the print.
-Prints with a `deal_count` feed the host's own deal counter: one reading per
-tape second (a batch delivers only its newest), counted from the first such print, so `trades` bars cut on deals
-however the plugin folds them. A plugin sends either `deal_count` or
-`deal_counter` messages for a symbol, never both.
+The host accepts `deal_count` and the `deal_counter` flag and ignores both.
 
 ## Keeping the chart right
 

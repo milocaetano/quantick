@@ -37,7 +37,6 @@ mod chart_settings_wiring;
 pub(crate) mod chrome;
 pub(crate) mod control_host;
 pub(crate) use control_host::{ChromePort, ControlWindow, GatewayPort, TabsPort};
-pub(crate) mod deal_recording_wiring;
 mod demo_hooks;
 pub(crate) mod drawing_controller;
 pub(crate) mod screenshot;
@@ -153,7 +152,6 @@ impl GatewayPort for QuantickApp {
             layers: crate::pane::registered_layers,
             spawn: arrangement_adapter::spawn_feed,
             pane_ids: &mut self.pane_ids,
-            record_deals: &mut self.chrome.record_deals,
             strip: &mut self.chrome.title_bar.surface,
             replay: &mut self.surfaces.replay_browser.model_state,
             replay_io: &mut self.surfaces.replay_browser.view.io,

@@ -21,12 +21,10 @@
  "recovery_hint": "Check this machine's internet connection, then reconnect, or pick another feed.",
  "opening_look": "Crypto default",
  "history_page_size": null,
- "may_count_deals": false,
  "starting_capabilities": {
   "book_capture": true,
   "history_paging": false,
   "traded_volume": true,
-  "deal_counter": false,
   "ohlcv_history": true,
   "ohlcv_aggressor_split": false,
   "native_candle_intervals": true,

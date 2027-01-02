@@ -36,15 +36,11 @@ impl BarDefinition {
         let mut requirements = self.requirements;
         if let Some(choice) = self.choices.iter().find(|entry| Some(entry.id) == choice) {
             requirements.traded_volume |= choice.requirements.traded_volume;
-            requirements.deal_counter |= choice.requirements.deal_counter;
         }
         requirements
     }
     pub fn label(&self) -> &'static str {
         self.id
-    }
-    pub fn needs_deal_counter(&self) -> bool {
-        self.requirements.deal_counter
     }
     pub fn needs_traded_volume(&self) -> bool {
         self.requirements.traded_volume
@@ -337,6 +333,20 @@ impl BarRegistry {
             kind: id.to_owned(),
             known: listed(self.definitions.iter().map(|definition| definition.id)),
         }
+    }
+    /// Put the tick bar, at its default size, in place of a saved rule naming a kind this
+    /// registry does not have, so the file keeps opening. Every other text is left as it is:
+    /// its reader still refuses a bad one. `true` when `rule` changed.
+    pub fn replace_unknown(&self, rule: &mut String) -> bool {
+        let unknown = matches!(
+            self.parse(rule),
+            Err(BarConfigurationError::UnknownKind { .. })
+        );
+        if unknown {
+            let replacement = definitions::TICK.default_config().to_config_string();
+            *rule = replacement;
+        }
+        unknown
     }
     pub fn parse(&self, text: &str) -> Result<BarConfiguration, BarConfigurationError> {
         let (id, parameter) =

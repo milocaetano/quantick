@@ -118,7 +118,7 @@ fn paper_values_and_actions_fit_narrow_panels() {
                                         if ledger {
                                             paper.draw_trades_tab(ui, TzOffset::new(0), &[]);
                                         } else {
-                                            paper.draw_trading_tab(ui, None);
+                                            paper.draw_trading_tab(ui, None, Default::default());
                                         }
                                     });
                             });
@@ -158,7 +158,6 @@ fn paper_values_and_actions_fit_narrow_panels() {
                             ] {
                                 assert!(words.contains(label), "missing {label}: {words}");
                             }
-                            assert!(words.contains("Market orders fill at the next print."));
                         }
                     }
                 }
@@ -168,14 +167,14 @@ fn paper_values_and_actions_fit_narrow_panels() {
 }
 
 #[test]
-fn paper_values_and_actions_fit_narrow_panels_report_action_scrolls_into_view() {
+fn paper_values_and_actions_fit_narrow_panels_last_row_scrolls_into_view() {
     for width in [320.0, 400.0, 520.0] {
         let ctx = egui::Context::default();
         let mut paper = PaperTrading::new();
         paper.seed(&print(0, 123456789));
         paper.market(Side::Buy);
         paper.on_trade(&print(1, 123456789));
-        let mut saw_report = false;
+        let mut saw_last = false;
         let mut initially_visible = false;
         for frame in 0..80 {
             let mut input = egui::RawInput {
@@ -194,12 +193,12 @@ fn paper_values_and_actions_fit_narrow_panels_report_action_scrolls_into_view() 
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
-                            paper.draw_trading_tab(ui, None);
+                            paper.draw_trading_tab(ui, None, Default::default());
                         });
                 });
             });
             let visible = output.shapes.iter().any(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.text().contains("Report") => {
+                egui::Shape::Text(text) if text.galley.text().contains("Display and files") => {
                     shape.clip_rect.contains_rect(text.visual_bounding_rect())
                 }
                 _ => false,
@@ -207,12 +206,12 @@ fn paper_values_and_actions_fit_narrow_panels_report_action_scrolls_into_view() 
             if frame == 3 {
                 initially_visible = visible;
             }
-            saw_report |= visible;
+            saw_last |= visible;
         }
         assert!(!initially_visible, "fixture requires scrolling");
         assert!(
-            saw_report,
-            "ordinary wheel input exposes complete Report action at {width}"
+            saw_last,
+            "ordinary wheel input exposes the last row at {width}"
         );
         assert!(
             paper.account().venue().position().is_some(),

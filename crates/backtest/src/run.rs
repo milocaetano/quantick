@@ -24,7 +24,6 @@ use rust_decimal::Decimal;
 use crate::fills::LimitFills;
 use crate::strategy::{Account, Signals, SimPort, Strategy};
 use quantick_engine::bar_registry::BarConfiguration;
-use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_strategy::runner::StrategyPort;
 
 /// Everything the tape refused, counted rather than swallowed.
@@ -290,12 +289,6 @@ pub struct SessionRun {
 ///
 /// Indicator and simulator state are created here and dropped with the
 /// session: nothing carries over into the next recorded day.
-///
-/// # Panics
-///
-/// On a deal-count (`trades:N`) spec: a recorded session carries no deal
-/// counter to cut it on. [`crate::bars::parse_configuration`] refuses that spec
-/// with a typed error before any run, so reaching this is a caller's bug.
 pub fn run_session(
     session: &Session,
     spec: impl Into<BarConfiguration>,
@@ -306,10 +299,6 @@ pub fn run_session(
 
 /// [`run_session`] on a simulator whose fills pay `costs`: slippage on
 /// market-style fills, conservative limits, a commission per side.
-///
-/// # Panics
-///
-/// As [`run_session`].
 pub fn run_session_with_costs(
     session: &Session,
     spec: impl Into<BarConfiguration>,
@@ -317,14 +306,6 @@ pub fn run_session_with_costs(
     costs: FillCosts,
 ) -> SessionRun {
     let spec = spec.into();
-    assert!(
-        BarInputAvailability::PRINTS
-            .refusal(spec.requirements())
-            .is_none(),
-        "{} needs the venue's deal counter, which a recorded session does not carry; \
-         bars::parse_configuration refuses it before a run",
-        spec.to_config_string()
-    );
     let mut builder = spec.build();
     let mut host = IndicatorHost::new();
     let slots: Vec<InstanceId> = strategy

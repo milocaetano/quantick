@@ -82,7 +82,8 @@ groups are:
 | `buy_ink`, `sell_ink` | Readable direction-colored text over the configured underlay |
 | `candle_bull_outline`, `candle_bear_outline`, `candle_wick` | Default candle contours and neutral wick |
 | `accent`, `pane_mark`, `pane_action`, `off` | Selection, pane headings/actions and manually disabled layers |
-| `amber`, `warn`, `rec` | Provenance, errors and recording status |
+| `amber`, `warn` | Provenance and errors |
+| `rec` | Unused; accepted so saved themes still load |
 | `flow_surface`, `flow_divider` | Order-flow frame (side headers and axis strip) and divider |
 | `flow_band`, `flow_ink`, `flow_band_rule` | Order-flow band fill, its heading (and the rule after it, the status words and the connection chip) and its closing rule |
 | `flow_key_lit_dot`, `flow_key_up_ink` | A shown side's key: its glowing dot and white word; the gear's ink while hovered or open |

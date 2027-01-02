@@ -32,8 +32,6 @@ pub struct OperatorPaths {
     pub data_dir: Option<OsString>,
     /// `QUANTICK_REPLAY_DIR`: the folder the replay browser opens on.
     pub replay_dir: Option<String>,
-    /// `QUANTICK_DEALS_DIR`: where deal recordings are written.
-    pub deals_dir: Option<String>,
     /// `QUANTICK_INDICATORS_DIR`: the indicator script library.
     pub indicators_dir: Option<String>,
     /// `QUANTICK_STRATEGIES_DIR`: the strategy script library.
@@ -91,7 +89,6 @@ impl LaunchEnv {
             _ => ControlAccessLaunch::Off,
         };
         let replay_dir = text("QUANTICK_REPLAY_DIR");
-        let deals_dir = text("QUANTICK_DEALS_DIR");
         let indicators_dir = text("QUANTICK_INDICATORS_DIR");
         let strategies_dir = text("QUANTICK_STRATEGIES_DIR");
         Self {
@@ -103,7 +100,6 @@ impl LaunchEnv {
             paths: OperatorPaths {
                 data_dir: lookup("QUANTICK_DATA_DIR"),
                 replay_dir,
-                deals_dir,
                 indicators_dir,
                 strategies_dir,
                 trades_dir: lookup("QUANTICK_TRADES_DIR"),

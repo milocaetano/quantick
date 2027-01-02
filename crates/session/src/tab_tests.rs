@@ -356,23 +356,6 @@ fn a_bitcoin_magnitude_tape_sizes_the_capture_bucket_without_a_book() {
     );
 }
 
-/// A deal-counter reading from the feed reaches the panes, on the same drain
-/// that carries the prints.
-#[test]
-fn a_deal_counter_reading_from_the_feed_reaches_the_panes() {
-    let mut tab = tab();
-    tab.port
-        .events
-        .push_back(FeedEvent::DealCounter(quantick_engine::DealSample {
-            time_ms: 1_000,
-            session_deals: 2_301_455,
-        }));
-    tab.drain_feed(0);
-    let held = tab.flow_pane.series.state.deal_samples();
-    assert_eq!(held.len(), 1, "the reading is held");
-    assert_eq!(held[0].session_deals, 2_301_455);
-}
-
 /// Opening a context chart arms the overlay and builds nothing; the next
 /// frame builds it seeded from the flow pane's market, with its backfill
 /// boundary, and turned the way the flow chart is turned. Single builds none.
@@ -633,7 +616,9 @@ fn the_focused_panes_selector_recuts_only_that_pane() {
     let flow_spec = *tab.flow_pane.series.state.spec();
     let pane = tab.focused_pane_mut();
     let time = SelectionCommand::Select(TIME.id);
-    pane.spec.update(time, BarInputAvailability::ALL).unwrap();
+    pane.spec
+        .update(time, BarInputAvailability::PRINTS)
+        .unwrap();
     pane.spec.retain(TIME.of(5 * MINUTE));
     tab.apply_spec_changes();
     tab.apply_spec_changes();
@@ -694,7 +679,7 @@ fn a_market_reset_lets_go_of_the_tapes_hold() {
     };
     tab.tape_mut().observe_market(quiet);
     assert!(tab.tape().cached_config().live_lane.market_held());
-    tab.reset_market_state(false);
+    tab.reset_market_state();
     assert!(!tab.tape().cached_config().live_lane.market_held());
 }
 

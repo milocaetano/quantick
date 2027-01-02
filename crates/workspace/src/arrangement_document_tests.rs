@@ -72,7 +72,6 @@ perf_readings = false
     assert!(chrome.progressive_history);
     assert!(!chrome.venue_lead_in);
     assert_eq!(chrome.inspector_position, None);
-    assert_eq!(chrome.record_deals, None);
 }
 
 /// A Settings switch with no field of its own is kept by name, only while off

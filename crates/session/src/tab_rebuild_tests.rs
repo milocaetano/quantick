@@ -9,7 +9,7 @@ use quantick_chart::loading::LoadingTask;
 use quantick_drawings::{ChartPoint, DrawingTool};
 use quantick_engine::Trade;
 use quantick_engine::bar_registry::BUILTIN_BARS;
-use quantick_engine::bar_registry::definitions::{IMBALANCE, TICK, TRADES};
+use quantick_engine::bar_registry::definitions::{IMBALANCE, TICK};
 use quantick_sources::feed_event::FeedEvent;
 use rust_decimal::Decimal;
 
@@ -40,59 +40,6 @@ fn bar_spec_change_defers_one_frame_and_shows_the_rebuild() {
     assert!(!tab.loading.is_active(LoadingTask::BarRebuild));
 }
 
-#[test]
-fn a_deal_count_change_recuts_the_bars() {
-    use quantick_engine::{DealSample, Side, Trade};
-
-    let mut tab = tab();
-    tab.flow_pane.spec.set(TRADES.of(20));
-    tab.apply_spec_changes();
-    tab.apply_spec_changes();
-    assert_eq!(tab.flow_pane.series.state.spec(), &TRADES.of(20));
-
-    // A reading every four prints of one contract, forty deals apart: a
-    // rate of ten deals per contract from the second reading on.
-    let mut readings = [(999, 100_u64), (1_399, 140), (1_799, 180), (2_199, 220)]
-        .into_iter()
-        .peekable();
-    for i in 0..11_u64 {
-        let at = 1_000 + i as i64 * 100;
-        while let Some(&(time_ms, session_deals)) = readings.peek() {
-            if time_ms > at {
-                break;
-            }
-            tab.observe_deal_counter(DealSample {
-                time_ms,
-                session_deals,
-            });
-            readings.next();
-        }
-        tab.flow_pane.series.state.ingest_live(&Trade {
-            agg_id: i + 1,
-            timestamp_ms: at,
-            price: rust_decimal::Decimal::from(100),
-            quantity: rust_decimal::Decimal::ONE,
-            side: Side::Buy,
-        });
-    }
-    assert_eq!(
-        tab.flow_pane.series.state.bars().len(),
-        3,
-        "every 20 deals: 160, 180 and 200"
-    );
-
-    // The trader types a new count: the selector settles, the bars re-cut.
-    tab.flow_pane.spec.retain(TRADES.of(40));
-    tab.apply_spec_changes();
-    tab.apply_spec_changes();
-    assert_eq!(tab.flow_pane.series.state.spec(), &TRADES.of(40));
-    assert_eq!(
-        tab.flow_pane.series.state.bars().len(),
-        2,
-        "every 40 deals: 160 and 200"
-    );
-}
-
 /// Another timeframe is fitted anew, whatever scale the old bars were read
 /// on; bars rebuilt on the same rule keep his.
 #[test]
@@ -104,7 +51,7 @@ fn only_a_new_bar_spec_fits_the_price_again() {
             .set_manual_range(10.0, 20.0)
     );
     let reason = quantick_strategy::DisarmReason::TimelineReset;
-    tab.recut_pane_with(0, reason, |pane| pane.rebuild_bars());
+    tab.recut_pane_with(0, reason, |pane| pane.bump_pagination_revision());
     assert_eq!(
         tab.flow_pane
             .price_view_of(quantick_orderflow::LaneSide::Trail)
@@ -195,7 +142,7 @@ fn switching_only_the_imbalance_unit_recuts_the_series() {
         .spec
         .update(
             quantick_engine::bar_selection::SelectionCommand::Select(IMBALANCE.id),
-            quantick_engine::bar_selection::BarInputAvailability::ALL,
+            quantick_engine::bar_selection::BarInputAvailability::PRINTS,
         )
         .unwrap();
     tab.apply_spec_changes();
@@ -213,7 +160,7 @@ fn switching_only_the_imbalance_unit_recuts_the_series() {
                 name: "imbalance_unit",
                 value: "volume",
             },
-            quantick_engine::bar_selection::BarInputAvailability::ALL,
+            quantick_engine::bar_selection::BarInputAvailability::PRINTS,
         )
         .unwrap();
     tab.apply_spec_changes();

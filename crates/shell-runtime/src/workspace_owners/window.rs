@@ -47,7 +47,7 @@ use quantick_workspace::arrangement::TabRuntime as _;
 use quantick_workspace::canvas::{CanvasCommand, CanvasRect, CanvasRefusal, CanvasState};
 use quantick_workspace::canvas::{Drawn, LayoutPreset};
 use quantick_workspace::canvas_layout::recipe_canvas;
-use quantick_workspace::dock::DockTab;
+use quantick_workspace::dock::{DockTab, TicketSection};
 use quantick_workspace::market_list::{RecentMarkets, SearchExtras};
 
 use super::{WorkspaceOwners, live_recipe};
@@ -65,6 +65,8 @@ pub trait WindowChrome<S: TabShell> {
     fn toggle_dock(&mut self);
     /// Open `tab` in the panels dock.
     fn open_dock_tab(&mut self, tab: DockTab);
+    /// Open the Trading tab with `section` open, or every row closed.
+    fn open_ticket(&mut self, section: Option<TicketSection>);
     /// Seat the toolbox on `dock`'s edge.
     fn set_rail_dock(&mut self, dock: ToolboxDock);
     /// Show the toolbox, or hide it.
@@ -122,6 +124,7 @@ where
         let leaves = match act {
             WindowAct::ToggleDock => true,
             WindowAct::OpenDockTab(tab) => *tab != DockTab::Plugins,
+            WindowAct::OpenTicket(_) => true,
             _ => false,
         };
         leaves && self.runtime.plugin_panel.form_edited()
@@ -131,6 +134,7 @@ where
         match act {
             WindowAct::ToggleDock => self.chrome.toggle_dock(),
             WindowAct::OpenDockTab(tab) => self.chrome.open_dock_tab(tab),
+            WindowAct::OpenTicket(section) => self.chrome.open_ticket(section),
             WindowAct::SetToolboxDock(dock) => self.chrome.set_rail_dock(dock),
             WindowAct::ToggleToolbox => self.chrome.toggle_rail(),
             WindowAct::Open(id) => return self.chrome.open_window(id),

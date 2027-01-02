@@ -18,7 +18,6 @@ use quantick_chart_interaction::frame_stats::perf_readout;
 use quantick_engine::civil::TzOffset;
 use quantick_orderflow as orderflow;
 use quantick_paper::plugin_api::top_bar::Tone;
-use quantick_replay::recorder::RecState;
 use quantick_shell_runtime::metrics;
 use quantick_sources::timing::FeedLatency;
 use quantick_ui_model::lamps::rgb;
@@ -257,24 +256,6 @@ fn draw_content(ui: &mut egui::Ui, model: &StatusModel) -> bool {
                 .color(palette.amber()),
         )
         .on_hover_text(reason);
-    }
-    if let Some(cell) = &model.deal_recording {
-        let color = match cell.tone {
-            RecState::Recording => palette.rec(),
-            RecState::Stale => palette.amber(),
-            RecState::Off | RecState::Recorded | RecState::Unsupported => palette.text_muted(),
-        };
-        ui.label(egui::RichText::new(&cell.text).monospace().color(color))
-            .on_hover_text("the venue's deal counter: counted live and written to disk");
-    }
-    if let Some(chip) = &model.deal_chip {
-        let color = match chip.tone {
-            RecState::Recording => palette.rec(),
-            RecState::Stale => palette.amber(),
-            RecState::Off | RecState::Recorded | RecState::Unsupported => palette.text_muted(),
-        };
-        ui.label(egui::RichText::new(&chip.text).small().color(color))
-            .on_hover_text(&chip.hover);
     }
     if let Some(note) = &model.side_note {
         // Inferred data wears the amber thread, like every not-quite-venue

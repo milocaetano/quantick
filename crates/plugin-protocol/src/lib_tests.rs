@@ -275,6 +275,8 @@ fn plugin_to_host_messages_roundtrip_json() {
             tick_size: Some(Decimal::new(5, 0)),
             data_mode: PluginDataMode::Realtime,
             day_open: None,
+            valid_from_ms: None,
+            valid_until_ms: None,
         },
         PluginToHostMsg::DealCounter {
             symbol: "WINZ26".to_string(),
@@ -335,6 +337,8 @@ fn manifest_description_and_quote_reference_optional_fields_default() {
             tick_size: None,
             data_mode: PluginDataMode::Unknown,
             day_open: None,
+            valid_from_ms: None,
+            valid_until_ms: None,
         }
     );
 }
@@ -463,4 +467,26 @@ fn a_suffix_keeps_each_symbol_on_its_own_feed() {
     manifest.feeds[0] = feed("pair", "BTCUSDT.p", None);
     let error = manifest.validate().expect_err("a symbol on the wrong feed");
     assert!(error.to_string().contains(sibling), "{error}");
+}
+
+/// A `quote_reference` without a window is written as before it existed, and
+/// a field a reader does not know does not cost it the message.
+#[test]
+fn a_quote_reference_window_is_optional_both_ways() {
+    let line = r#"{"type":"quote_reference","symbol":"WINZ26","valid_from_ms":10,"valid_until_ms":20,"a_later_field":1}"#;
+    let mut decoded: PluginToHostMsg = serde_json::from_str(line).unwrap();
+    let PluginToHostMsg::QuoteReference {
+        valid_from_ms,
+        valid_until_ms,
+        ..
+    } = &mut decoded
+    else {
+        panic!("{decoded:?}");
+    };
+    assert_eq!(
+        (valid_from_ms.take(), valid_until_ms.take()),
+        (Some(10), Some(20))
+    );
+    let written = serde_json::to_string(&decoded).unwrap();
+    assert!(!written.contains("valid_"), "{written}");
 }

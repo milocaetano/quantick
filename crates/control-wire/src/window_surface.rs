@@ -37,6 +37,16 @@ pub enum PanelName {
     Plugins,
 }
 
+/// The Trading panel's row `dock.tab.open` opens; `none` closes them all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SectionName {
+    Risk,
+    ChartClicks,
+    DisplayFiles,
+    None,
+}
+
 /// The edge the toolbox sits on; the right edge belongs to the price axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -148,11 +158,14 @@ crate::define_capability! {
     #[derive(Copy)]
     struct DockTabInput {
         pub panel: PanelName,
+        /// With `panel: trading`, the row to open, or `none` to close all.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub section: Option<SectionName>,
     },
     spec: DOCK_TAB_OPEN = {
         module: DOCK_MODULE_ID,
         title: "Open a panel",
-        description: "Opens the session, trading, trades, strategies or plugins panel and reveals the dock if it was hidden, as the dock's own strip does.",
+        description: "Opens the session, trading, trades, strategies or plugins panel and reveals the dock if it was hidden, as the dock's own strip does. With the trading panel, `section` also opens one of its rows (risk, chart_clicks, display_files) or closes them all (none).",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(SETS),
         posture: BOUNDED,
