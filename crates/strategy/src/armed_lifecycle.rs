@@ -246,11 +246,7 @@ impl ArmedStrategy {
             // Only promise the self-cancel when the order actually carries
             // one: without a take-profit leg there is no target level.
             ArmedState::Fired { retest: true, .. } => {
-                let wants_target = self
-                    .params
-                    .bracket
-                    .map_or(self.params.tp_mult, |legs| legs.gain);
-                if wants_target > Decimal::ZERO {
+                if self.resting_target {
                     "retest limit resting at the edge · cancels at target".to_owned()
                 } else {
                     "retest limit resting at the edge · until filled or disarmed".to_owned()

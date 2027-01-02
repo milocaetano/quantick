@@ -8,6 +8,7 @@
 //! is a signal the trader cannot audit afterwards.
 
 use quantick_engine::{Bar, Side};
+use quantick_indicators::javascript::Entry;
 use rust_decimal::Decimal;
 
 use crate::force::{BarVerdict, ForceParams, ForceWindow};
@@ -33,6 +34,10 @@ pub struct Signal {
     pub reference: Decimal,
     /// The projection ruler: for the force bar, its full range.
     pub projection: Decimal,
+    /// Whether this is an entry at all, and the distances from
+    /// [`Self::reference`] it states: they replace the instance's multiples,
+    /// never its fixed distances.
+    pub entry: Entry,
 }
 
 /// What a trigger judges: one bar, and the closed bars of the same series
@@ -267,6 +272,7 @@ fn signal_from(verdict: &BarVerdict, bar: &Bar) -> Option<Signal> {
             side: force.side,
             reference: bar.close,
             projection: force.range,
+            entry: Entry::Unstated,
         }),
         _ => None,
     }

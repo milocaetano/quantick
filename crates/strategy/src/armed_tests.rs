@@ -385,6 +385,7 @@ fn a_fake_trigger_docks_and_drives_the_same_machine() {
                 side: Side::Buy,
                 reference: cx.bar.close,
                 projection: Decimal::ONE,
+                entry: Default::default(),
             })
         }
         fn status(&self) -> String {
@@ -426,6 +427,7 @@ fn a_trigger_that_declines_to_preview_is_never_previewed() {
                 side: Side::Buy,
                 reference: cx.bar.close,
                 projection: Decimal::ONE,
+                entry: Default::default(),
             })
         }
         fn status(&self) -> String {

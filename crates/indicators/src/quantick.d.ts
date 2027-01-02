@@ -89,9 +89,13 @@ type ScriptOptions = { overlay?: boolean; data?: DataKind[]; drawings?: AtLimit 
 declare function indicator(title: string, options?: ScriptOptions): void;
 
 /**
- * Opens a strategy. Until `strategy.entry` lands, an `alert` with a side is
- * its entry intent: the host places it as the instance is armed (quantity,
- * stop and gain), through the trading lock and the simulator-only rule.
+ * Opens a strategy. `strategy.entry` is its entry intent: the host places it
+ * as the instance is armed (quantity, stop and gain), through the trading
+ * lock and the simulator-only rule, and `alert` only rings.
+ *
+ * In a `strategy()` whose code never names `strategy.entry` (comments and
+ * strings do not count), an `alert` with a side is its entry intent, as it
+ * was before `strategy.entry`.
  */
 declare function strategy(title: string, options?: ScriptOptions): void;
 
@@ -483,6 +487,23 @@ declare const draw: {
 
 /** Rings with `message` on this bar, naming the side it calls. */
 declare function alert(message: string, options: { side: Side }): void;
+
+declare namespace strategy {
+  /**
+   * Calls an entry on `side` on this bar, in a `strategy()` alone. The entry
+   * is also the bar's signal: an armed instance rings it with `message`, so
+   * no `alert` is needed for it.
+   *
+   * `stop` and `gain` may state the protective distances, in price, from this
+   * bar's close, such as `{ stop: 2 * (high[0] - low[0]) }`. They are kept to
+   * 8 decimal places and the one left out places no leg. A stop or gain set on
+   * the armed instance wins over both: these count only while the instance has
+   * neither. A `stop` or `gain` that is written and is not a number from 1e-8
+   * to 1e12, `undefined` too, places no order; the signal still rings. The
+   * first entry of the side on a bar is the one read.
+   */
+  function entry(side: Side, options?: { message?: string; stop?: number; gain?: number }): void;
+}
 
 /**
  * Pine's helpers. A `length` runs from 1 to 500. A window helper is `NaN`

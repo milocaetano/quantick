@@ -161,10 +161,11 @@ pub struct ScriptStrategy {
     /// An order's size in the instrument's units, or `ticket` for the
     /// ticket's quantity when the bar closes. Absent for an alarm.
     pub quantity: Option<String>,
-    /// An order's stop distance from the entry, in price; `0` places none.
+    /// An order's stop distance from the entry, in price. `0` places none,
+    /// unless `gain` is `0` too: then the script's entry may state both.
     /// Absent for an alarm.
     pub stop: Option<String>,
-    /// An order's target distance from the entry, in price; `0` places none.
+    /// An order's target distance from the entry, in price; as `stop`.
     /// Absent for an alarm.
     pub gain: Option<String>,
 }

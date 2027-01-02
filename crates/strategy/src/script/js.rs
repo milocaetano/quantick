@@ -9,7 +9,7 @@
 //! the instance it belongs to.
 
 use quantick_engine::{Bar, Side};
-use quantick_indicators::javascript::{JsError, JsScript, WarmingUp, Warmth};
+use quantick_indicators::javascript::{Entry, JsError, JsScript, WarmingUp, Warmth};
 use quantick_indicators::{FootprintBar, IndicatorBar};
 use quantick_trading::{Fill, FillRole};
 use rust_decimal::Decimal;
@@ -33,6 +33,7 @@ pub(crate) fn fault_of(error: JsError) -> ScriptFault {
 pub(crate) struct Intent {
     pub(crate) side: Side,
     pub(crate) text: String,
+    pub(crate) entry: Entry,
 }
 
 /// The instance's own position, as the fills it heard built it.
@@ -83,6 +84,7 @@ impl JsRun {
                 intents.extend((output.alerts.into_iter()).map(|alert| Intent {
                     side: alert.side,
                     text: alert.message,
+                    entry: alert.entry,
                 }));
             })
             .map_err(|(_, error)| fault_of(error))?;
