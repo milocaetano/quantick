@@ -10,10 +10,15 @@
 //! market switch, a replay opened or closed — and its feed thread stops when
 //! the old one drops.
 
-use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
+use quantick_engine::Trade;
 use quantick_replay::Session;
 use quantick_replay::clock::{Playback, ReplayTransport};
+use quantick_replay::recording::{BookShadow, RecordAsk, RecordStatus, RecordTarget, Recorder};
 use quantick_sources::link_port::{LinkPort, Pull};
 use quantick_sources::link_request::{Delivery, LinkRequest};
 use tokio::sync::{mpsc, watch};
@@ -39,6 +44,10 @@ pub struct FeedPort {
     latency: watch::Receiver<Option<FeedLatency>>,
     /// The replay worker's playhead, while a recording is the source.
     pub(crate) replay: Option<Arc<ReplayStatus>>,
+    /// The book as pulled so far, for a recording that starts mid-stream.
+    book: BookShadow,
+    /// The recording of what passes here; a replaced port ends it.
+    tap: Option<Tap>,
 }
 
 impl FeedPort {
@@ -55,6 +64,8 @@ impl FeedPort {
             capabilities: feed.capabilities,
             latency: feed.latency,
             replay,
+            book: BookShadow::default(),
+            tap: None,
         };
         (port, recording)
     }
@@ -88,11 +99,30 @@ impl LinkPort for FeedPort {
     type Depth = DepthEvent;
 
     fn next_event(&mut self) -> Pull<FeedEvent> {
-        pull(self.events.try_recv())
+        let pulled = pull(self.events.try_recv());
+        if let (Pull::Item(event), Some(tap)) = (&pulled, self.tap.as_mut()) {
+            tap.event(event);
+        }
+        pulled
     }
 
     fn next_depth(&mut self) -> Pull<DepthEvent> {
-        pull(self.book_events.try_recv())
+        let pulled = pull(self.book_events.try_recv());
+        if let Pull::Item(event) = &pulled {
+            self.book.observe(event);
+            if let Some(tap) = self.tap.as_mut() {
+                // After a hole the writer has lost the book: an image, not
+                // the change, brings it back.
+                match tap.resync.then(|| self.book.snapshot()).flatten() {
+                    Some(image) => {
+                        tap.resync = false;
+                        tap.send(Passed::Depth(image));
+                    }
+                    None => tap.send(Passed::Depth(event.clone())),
+                }
+            }
+        }
+        pulled
     }
 
     fn book_queue_len(&self) -> usize {
@@ -113,6 +143,156 @@ impl LinkPort for FeedPort {
     }
 }
 
+/// How far the writer may fall behind before a hole is marked.
+const RECORD_QUEUE: usize = 16_384;
+/// How long a quiet market leaves the last lines unwritten.
+const RECORD_FLUSH: Duration = Duration::from_secs(1);
+
+/// What passed through the port, on its way to the writer thread.
+enum Passed {
+    Trades(Vec<Trade>),
+    Depth(DepthEvent),
+    Hole,
+}
+
+/// The copy of the port's traffic a recording takes. Dropping the sender ends
+/// the writer once it has written what it holds.
+struct Tap {
+    queue: Option<SyncSender<Passed>>,
+    status: Arc<Mutex<RecordStatus>>,
+    delivered: u64,
+    /// Something was dropped: the writer is told as soon as there is room.
+    behind: bool,
+    /// A hole was told; the writer needs the book again.
+    resync: bool,
+    /// Kept after a stop: the next writer of this tab waits for this one.
+    writer: Option<JoinHandle<()>>,
+}
+
+impl Tap {
+    fn start(target: RecordTarget, previous: Option<JoinHandle<()>>) -> Self {
+        let (queue, passed) = sync_channel(RECORD_QUEUE);
+        let status = Arc::new(Mutex::new(RecordStatus::default()));
+        let shared = Arc::clone(&status);
+        let writer = std::thread::Builder::new()
+            .name("quantick-record".into())
+            .spawn(move || {
+                // A writer stopped a moment ago may still hold the day.
+                if let Some(previous) = previous {
+                    let _ = previous.join();
+                }
+                write_recording(Recorder::new(target), &passed, &shared);
+            });
+        let (queue, writer) = match writer {
+            Ok(writer) => (Some(queue), Some(writer)),
+            Err(error) => {
+                lock(&status).error = Some(error.to_string());
+                (None, None)
+            }
+        };
+        Self {
+            queue,
+            status,
+            delivered: 0,
+            behind: false,
+            resync: false,
+            writer,
+        }
+    }
+
+    fn is_recording(&self) -> bool {
+        self.queue.is_some() && lock(&self.status).error.is_none()
+    }
+
+    fn status(&self) -> RecordStatus {
+        RecordStatus {
+            recording: self.is_recording(),
+            delivered: self.delivered,
+            ..lock(&self.status).clone()
+        }
+    }
+
+    fn stop(&mut self) {
+        self.queue = None;
+    }
+
+    /// Live prints and the feed's own word on holes; history is not what passed.
+    fn event(&mut self, event: &FeedEvent) {
+        if self.queue.is_none() {
+            return;
+        }
+        let trades = match event {
+            FeedEvent::Live(trade) => vec![trade.clone()],
+            FeedEvent::LiveBatch(trades) | FeedEvent::Refilled(trades) => trades.clone(),
+            FeedEvent::Continuity(told)
+                if told.gap.is_some() || told.missing_messages.is_some_and(|n| n > 0) =>
+            {
+                return self.send(Passed::Hole);
+            }
+            _ => return,
+        };
+        self.delivered += trades.len() as u64;
+        self.send(Passed::Trades(trades));
+    }
+
+    /// Never waits: a full queue loses the item and marks a hole.
+    fn send(&mut self, passed: Passed) {
+        let Some(queue) = &self.queue else {
+            return;
+        };
+        if self.behind {
+            if queue.try_send(Passed::Hole).is_err() {
+                return;
+            }
+            self.resync = true;
+        }
+        self.behind = queue.try_send(passed).is_err();
+    }
+}
+
+fn lock(status: &Mutex<RecordStatus>) -> MutexGuard<'_, RecordStatus> {
+    status.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The writer thread: everything that touches the disk.
+fn write_recording(
+    mut recorder: Recorder,
+    passed: &Receiver<Passed>,
+    status: &Mutex<RecordStatus>,
+) {
+    let mut flushed = Instant::now();
+    let outcome = loop {
+        let wrote = match passed.recv_timeout(RECORD_FLUSH) {
+            Ok(Passed::Trades(trades)) => trades.iter().try_for_each(|t| recorder.trade(t)),
+            Ok(Passed::Depth(event)) => recorder.depth(&event),
+            Ok(Passed::Hole) => {
+                recorder.hole();
+                Ok(())
+            }
+            Err(RecvTimeoutError::Timeout) => Ok(()),
+            Err(RecvTimeoutError::Disconnected) => break recorder.flush(),
+        };
+        let wrote = wrote.and_then(|()| {
+            if flushed.elapsed() < RECORD_FLUSH {
+                return Ok(());
+            }
+            flushed = Instant::now();
+            recorder.flush()
+        });
+        lock(status).clone_from(&recorder.status);
+        if let Err(error) = wrote {
+            break Err(error);
+        }
+    };
+    let mut last = recorder.status.clone();
+    last.error = outcome.err().map(|error| error.to_string());
+    if let Some(error) = &last.error {
+        tracing::warn!(target: "quantick::feed", event_code = "RECORDING_FAILED", detail = %error, "the recording stopped");
+    }
+    tracing::info!(target: "quantick::feed", event_code = "RECORDING_ENDED", trades = last.trades, book_events = last.book_events, holes = last.holes, "recording closed");
+    *lock(status) = last;
+}
+
 fn pull<T>(received: Result<T, mpsc::error::TryRecvError>) -> Pull<T> {
     match received {
         Ok(item) => Pull::Item(item),
@@ -122,6 +302,33 @@ fn pull<T>(received: Result<T, mpsc::error::TryRecvError>) -> Pull<T> {
 }
 
 impl ReplayTransport for FeedPort {
+    fn record(&mut self, ask: RecordAsk) -> Option<RecordStatus> {
+        match ask {
+            RecordAsk::Status => {}
+            RecordAsk::Stop => {
+                if let Some(tap) = self.tap.as_mut() {
+                    tap.stop();
+                }
+            }
+            RecordAsk::Start(target) => {
+                if self.replay.is_some() {
+                    return None;
+                }
+                if !self.tap.as_ref().is_some_and(Tap::is_recording) {
+                    let writer = self.tap.take().and_then(|tap| tap.writer);
+                    let mut tap = Tap::start(target, writer);
+                    if let Some(image) = self.book.snapshot() {
+                        tap.send(Passed::Depth(image));
+                    }
+                    self.tap = Some(tap);
+                }
+            }
+        }
+        let mut status = self.tap.as_ref().map(Tap::status).unwrap_or_default();
+        status.book = self.book.is_synced();
+        Some(status)
+    }
+
     fn is_replaying(&self) -> bool {
         self.replay.is_some()
     }

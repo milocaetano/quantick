@@ -27,9 +27,11 @@ use tokio::sync::mpsc;
 
 use quantick_replay::clock::Playback;
 use quantick_replay::clock::ReplayControl;
+use quantick_replay::recording::{BookPlayer, HISTORY_MS};
 use quantick_replay::{PlaybackConfig, Playhead, Session};
 
 use super::{FeedCommand, FeedHandle};
+use quantick_orderbook::DepthEvent;
 use quantick_sources::config::FeedCapabilities;
 use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedGap};
 
@@ -51,6 +53,10 @@ const MAX_DELTA_MS: f64 = 250.0;
 /// Room for a few frames of batches, so a brief UI stall does not stall the
 /// clock. Beyond that the worker blocks, which is the intended backpressure.
 const EVENT_CHANNEL_CAPACITY: usize = 64;
+
+/// Depth events waiting for the UI. A full channel holds the book back for a
+/// tick; it never holds the clock.
+const BOOK_CHANNEL_CAPACITY: usize = 1_024;
 
 /// How a session is opened.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -207,9 +213,10 @@ impl ReplayLink {
 #[must_use]
 pub fn spawn(request: ReplayRequest) -> FeedHandle {
     let (tx, rx) = mpsc::channel(EVENT_CHANNEL_CAPACITY);
-    // Replay streams no depth. The receiver exists so the UI drains one shape
-    // of handle; it simply never yields an event.
-    let (_book_tx, book_rx) = mpsc::channel(1);
+    // Depth comes only from a recording that kept a book beside its ticks.
+    let book = BookPlayer::open(&request.session.path, &request.session.symbol);
+    let has_book = book.is_some();
+    let (book_tx, book_rx) = mpsc::channel(BOOK_CHANNEL_CAPACITY);
     let (cmd_tx, cmd_rx) = mpsc::channel(16);
 
     let config = PlaybackConfig {
@@ -238,7 +245,14 @@ pub fn spawn(request: ReplayRequest) -> FeedHandle {
     let session = Arc::clone(&request.session);
     std::thread::Builder::new()
         .name("quantick-replay".into())
-        .spawn(move || play(session, playhead, status, tx, cmd_rx))
+        .spawn(move || {
+            let book = BookFeed {
+                player: book,
+                sending: false,
+                tx: book_tx,
+            };
+            play(session, playhead, status, tx, cmd_rx, book);
+        })
         .invariant("spawn replay thread");
 
     FeedHandle {
@@ -247,8 +261,8 @@ pub fn spawn(request: ReplayRequest) -> FeedHandle {
         // A file on disk needs nothing started, and a session that failed to
         // parse never reaches this point: the browser that opened it reports.
         notices: super::silent_notices(),
-        // A recording carries no depth and no venue to page trades from. It
-        // does carry candles when a context file was downloaded beside it —
+        // A recording has no venue to page trades from, and depth only when
+        // it kept a book. It does carry candles when a context file was downloaded beside it —
         // and only then. Synthesizing months of candles around a recorded hour
         // would present data the recording never held, so the capability
         // follows the file on disk rather than the fact that this is a replay.
@@ -256,7 +270,7 @@ pub fn spawn(request: ReplayRequest) -> FeedHandle {
         // measuring volume still works.
         capabilities: super::fixed_capabilities(FeedCapabilities {
             transport: false,
-            book_capture: false,
+            book_capture: has_book,
             // A recording pages *candles*, never trades: the tape in the
             // file is the whole day, and there is no venue behind it to ask
             // for more prints. So this is flatly false, and the trade half of
@@ -417,6 +431,39 @@ fn reload_context(session: &Session) -> Option<quantick_replay::ContextSeries> {
     }
 }
 
+/// A recording's book, released against the same playhead as its prints.
+struct BookFeed {
+    player: Option<BookPlayer>,
+    /// The tab asked for the book.
+    sending: bool,
+    tx: mpsc::Sender<DepthEvent>,
+}
+
+impl BookFeed {
+    /// A capture starts, or starts over, at the playhead's `position_ms`.
+    fn start(&mut self, generation: u64, position_ms: i64) {
+        if let Some(player) = self.player.as_mut() {
+            player.start(generation, position_ms.saturating_sub(HISTORY_MS));
+            self.sending = true;
+        }
+    }
+
+    /// Send what is due by `position_ms`, as far as there is room.
+    fn release(&mut self, position_ms: i64) {
+        let Some(player) = self.player.as_mut().filter(|_| self.sending) else {
+            return;
+        };
+        while player.peek(position_ms).is_some() {
+            let Ok(room) = self.tx.try_reserve() else {
+                return;
+            };
+            if let Some(event) = player.pop() {
+                room.send(event);
+            }
+        }
+    }
+}
+
 /// The playback loop. Returns as soon as the UI drops its end of either channel.
 fn play(
     session: Arc<Session>,
@@ -424,6 +471,7 @@ fn play(
     status: Arc<ReplayStatus>,
     tx: mpsc::Sender<FeedEvent>,
     mut commands: mpsc::Receiver<FeedCommand>,
+    mut book: BookFeed,
 ) {
     tracing::info!(
         target: "quantick::app",
@@ -521,6 +569,14 @@ fn play(
                         return; // UI gone
                     }
                 }
+                Ok(FeedCommand::SetBookCapture {
+                    enabled: true,
+                    initial_generation,
+                })
+                | Ok(FeedCommand::RestartBookCapture { initial_generation }) => {
+                    book.start(initial_generation, playhead.position_ms());
+                }
+                Ok(FeedCommand::SetBookCapture { enabled: false, .. }) => book.sending = false,
                 // Other live-feed commands have no meaning for a recording, and
                 // none of them is something the UI waits on. Ignored rather
                 // than refused: the UI gates them by capability, and a stray
@@ -589,6 +645,7 @@ fn play(
             }
         }
         status.publish(&playhead);
+        book.release(playhead.position_ms());
         let rewinds = status.rewinds.load(Ordering::Relaxed);
         if rewinds != built {
             (built, marked) = (rewinds, 0);
