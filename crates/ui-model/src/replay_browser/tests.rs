@@ -572,3 +572,47 @@ fn a_landed_day_plays_only_where_play_was_pressed() {
         }
     }
 }
+
+/// A folder of `(source, symbol, day)`; `""` is a file that names no source.
+fn folder(files: &[(&str, &str, &str)]) -> Library {
+    let mut held = library(&["20260313"]);
+    let one = held.sessions.remove(0);
+    held.sessions = files
+        .iter()
+        .enumerate()
+        .map(|(at, (source, symbol, day))| {
+            let mut entry = one.clone();
+            entry.path = PathBuf::from(format!("{at}.csv"));
+            entry.provider = (!source.is_empty()).then(|| (*source).to_owned());
+            (entry.symbol, entry.date) = ((*symbol).to_owned(), SessionDate::parse(day));
+            entry
+        })
+        .collect();
+    held
+}
+
+#[test]
+fn saved_days_are_one_row_per_source_symbol_and_day_newest_first() {
+    let mut files = folder(&[
+        ("mt", "WINV26", "20261230"),
+        ("mt", "WINV26", "20261230"),
+        ("", "WINV26", "20261230"),
+        ("", "WINJ26", "20260313"),
+        ("gone", "BTCUSDT", "20261231"),
+        ("mt", "WINV26", "undated"),
+    ]);
+    files.sessions[4].holed = true;
+    let rows: Vec<String> = saved_days(&files)
+        .iter()
+        .map(|row| format!("{} {}", row.path.display(), row.line(&row.provider)))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "4.csv BTCUSDT · gone · 2026-12-31 · 50 B · with holes",
+            // The second file and the one with no source are not repeated.
+            "0.csv WINV26 · mt · 2026-12-30 · 50 B",
+            "3.csv WINJ26 · no source · 2026-03-13 · 50 B",
+        ]
+    );
+}

@@ -40,7 +40,7 @@ pub const CROWN_BACKING_PX: f32 = 1.0;
 pub const CROWN_BACKING_ALPHA: u8 = 110;
 
 /// The pole a crown is centred on: above the print for buys, below for sells
-/// (screen y grows downward), the same fact [`crate::side_offset_y`] encodes.
+/// (screen y grows downward).
 pub const fn crown_center_angle(side: Side) -> f32 {
     match side {
         Side::Buy => -std::f32::consts::FRAC_PI_2,
