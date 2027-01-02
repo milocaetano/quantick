@@ -114,17 +114,29 @@ impl MarketPalette {
     }
 
     /// The row Enter acts on: the one the trader moved to, else the first
-    /// selectable row that is not a roll. A reflex Enter never rolls.
+    /// selectable row that is not a roll. A reflex Enter never rolls, and
+    /// never picks between sources that could each take unmatched text.
     #[must_use]
     pub fn selected_row<'l>(&self, listing: &'l MarketListing) -> Option<&'l MarketRow> {
         (self.selected)
             .and_then(|index| listing.selectable().nth(index))
             .or_else(|| {
                 let usual = |row: &&MarketRow| row.missing.is_none() || !row.tabs.is_empty();
-                let plain = || listing.selectable().filter(|row| !row.is_roll());
+                let several = several_blind(listing);
+                let plain = || {
+                    let rows = listing.selectable();
+                    rows.filter(move |row| !row.is_roll() && !(several && row.is_blind()))
+                };
                 // With every match blocked, Enter on one says what to do.
                 plain().find(usual).or_else(|| plain().next())
             })
+    }
+
+    /// Nothing is preselected because several sources could take the text:
+    /// the trader picks one.
+    #[must_use]
+    pub fn needs_pick(&self, listing: &MarketListing) -> bool {
+        several_blind(listing) && self.selected_row(listing).is_none()
     }
 
     /// The selected row's index among the selectable rows.
@@ -297,9 +309,16 @@ impl MarketPalette {
         let chosen = row.and_then(|row| self.action(row, &bar));
         match (chosen, &self.switching) {
             (Some(action), _) => action.label(),
+            (None, _) if self.needs_pick(listing) => "Pick a source".to_owned(),
             (None, _) if blocked => "Cannot open".to_owned(),
             (None, Some(_)) => "Switch".to_owned(),
             (None, None) => PrimaryAction::Open.label(),
         }
     }
+}
+
+/// Whether more than one source is offered text no market matched.
+fn several_blind(listing: &MarketListing) -> bool {
+    let mut blind = listing.selectable().filter(|row| row.is_blind());
+    blind.nth(1).is_some()
 }

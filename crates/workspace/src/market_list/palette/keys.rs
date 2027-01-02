@@ -10,6 +10,9 @@ use super::super::rows::MarketListing;
 use super::super::world::VenueKind;
 use super::{MarketPalette, PaletteFocus};
 
+const PICK_A_SOURCE: &str =
+    "Several sources could take this text: pick one with the arrows or a click";
+
 /// What a key in the palette asks the window to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteIntent {
@@ -46,6 +49,7 @@ impl MarketPalette {
             return (!background).then(|| self.submit_switch(listing)).flatten();
         }
         self.refusal = None;
+        self.ask_for_a_pick(listing);
         let row = self.selected_row(listing)?;
         let bar = self.bar(listing);
         let Some(action) = primary_action(row, &bar, &self.workspace) else {
@@ -74,10 +78,18 @@ impl MarketPalette {
         }
     }
 
+    /// Enter with nothing preselected says why nothing happened.
+    fn ask_for_a_pick(&mut self, listing: &MarketListing) {
+        if self.needs_pick(listing) {
+            self.refuse(PICK_A_SOURCE.to_owned());
+        }
+    }
+
     /// Enter in switch mode: switch the tab to the selected market with the
     /// footer's changes, or roll it.
     fn submit_switch(&mut self, listing: &MarketListing) -> Option<PaletteIntent> {
         self.refusal = None;
+        self.ask_for_a_pick(listing);
         let target = self.switching.as_ref()?;
         let row = self.selected_row(listing)?;
         let Some(action) = switch_action(row) else {

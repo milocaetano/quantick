@@ -8,6 +8,10 @@ use super::world::{MarketWorld, VenueKind, find_market};
 /// The most answers of one plugin listed; more are asked for by typing more.
 pub const MAX_FOUND_ROWS: usize = 50;
 
+/// The most answers of each plugin listed when several are asked, so that one
+/// does not push another out of view.
+pub const SHARED_FOUND_ROWS: usize = 8;
+
 /// See the module docs. Empty, the list is the config's alone.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SearchExtras {
@@ -55,10 +59,11 @@ pub struct FoundMarket {
 }
 
 impl SearchState {
-    /// The heading of this plugin's group, `shown` of `found` markets listed.
-    fn heading(&self, plugin: &str, found: usize, shown: usize) -> String {
-        let cut = if shown > MAX_FOUND_ROWS {
-            format!(" \u{b7} first {MAX_FOUND_ROWS}, type more")
+    /// The heading of this plugin's group, `shown` of `found` markets new to
+    /// the list, at most `cap` of them listed.
+    fn heading(&self, plugin: &str, found: usize, shown: usize, cap: usize) -> String {
+        let cut = if shown > cap {
+            format!(" \u{b7} first {cap}, type more")
         } else {
             String::new()
         };
@@ -77,19 +82,27 @@ impl SearchState {
     }
 }
 
-/// One group a plugin, of the markets the config does not already list.
+/// One group a plugin, of the markets the config does not already list; those
+/// with only their status line first.
 pub(super) fn answer_groups(world: &MarketWorld<'_>) -> Vec<MarketGroup> {
-    (world.extras.answers.iter())
+    let cap = match world.extras.answers.len() {
+        0 | 1 => MAX_FOUND_ROWS,
+        _ => SHARED_FOUND_ROWS,
+    };
+    let mut groups: Vec<MarketGroup> = (world.extras.answers.iter())
         .map(|answer| {
             let new = (answer.markets.iter())
                 .filter(|found| find_market(world, &found.feed_id, &found.symbol).is_none())
                 .filter_map(|found| found_row(world, found));
             let mut rows: Vec<MarketRow> = new.collect();
-            let heading = (answer.state).heading(&answer.plugin, answer.markets.len(), rows.len());
-            rows.truncate(MAX_FOUND_ROWS);
+            let found = answer.markets.len();
+            let heading = (answer.state).heading(&answer.plugin, found, rows.len(), cap);
+            rows.truncate(cap);
             group(&heading, rows)
         })
-        .collect()
+        .collect();
+    groups.sort_by_key(|group| !group.rows.is_empty());
+    groups
 }
 
 /// A row that adds `found` to its venue and opens it.

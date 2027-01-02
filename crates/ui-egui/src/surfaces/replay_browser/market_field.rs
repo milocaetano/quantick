@@ -90,14 +90,8 @@ impl BrowserPaint<'_, '_> {
         };
         let named = |provider: &str| replay_provider(provider).1;
         let (state, sources) = (self.session.state(), &self.view.sources);
-        let mut listing = market_list(
-            state,
-            sources,
-            named,
-            picker.query(),
-            &self.view.io.get_data.provider,
-            taken_symbol,
-        );
+        let served = |provider: &str| replay_provider(provider).0;
+        let mut listing = market_list(state, sources, named, picker.query(), served, taken_symbol);
         // Answers to an older text, or a search not over: both are waiting.
         let answers = self.view.answers_for.as_ref();
         let stale = answers.is_some_and(|(asked, _)| asked != picker.query());
@@ -117,9 +111,11 @@ impl BrowserPaint<'_, '_> {
         let row = picker.selected_row(&listing);
         let listed = !stale && row.is_some_and(|row| !is_ask(row));
         let take = (self.view.held_enter).step(entered, picker.query(), listed, searching);
-        let mut picked = take.then(|| row.map(named_row));
+        // Rows are on show and none is preselected: the list stays for a pick.
+        let undecided = row.is_none() && listing.rows().next().is_some();
+        let mut picked = (take && !undecided).then(|| row.map(named_row));
         // The field keeps the keyboard while its Enter waits.
-        if entered && !take {
+        if entered && (!take || undecided) {
             ui.memory_mut(|memory| memory.request_focus(id));
         }
         let (list, mut over, mut clicked) = (field.id.with("list"), false, None);

@@ -24,6 +24,10 @@ pub enum MarketStatus {
     Add,
     /// A plugin's answer, described: Enter adds it to its venue.
     Found(String),
+    /// The replay page asks this source for the text as typed.
+    Ask(String),
+    /// The source cannot serve the row, for this reason; never chosen.
+    Unserved(&'static str),
     /// Switch mode: the market the tab being switched shows now.
     ThisTab,
     /// Switch mode: the contract the feed config names after `from`;
@@ -57,6 +61,8 @@ impl MarketStatus {
             Self::Missing(why) => why.label().to_owned(),
             Self::Add => "add to My markets and open".to_owned(),
             Self::Found(description) => description.clone(),
+            Self::Ask(source) => format!("ask {source}"),
+            Self::Unserved(why) => (*why).to_owned(),
             Self::ThisTab => "this tab".to_owned(),
             Self::Roll { from, .. } => format!("Roll from {from}"),
         }
@@ -67,9 +73,9 @@ impl MarketStatus {
         match self {
             Self::Live | Self::Closed(_) | Self::ComingSoon => StatusTone::Muted,
             Self::OpenTab(_) | Self::ThisTab => StatusTone::Open,
-            Self::WaitingForBridge | Self::Missing(_) => StatusTone::Warn,
+            Self::WaitingForBridge | Self::Missing(_) | Self::Unserved(_) => StatusTone::Warn,
             Self::Replay => StatusTone::Replay,
-            Self::Found(_) => StatusTone::Muted,
+            Self::Found(_) | Self::Ask(_) => StatusTone::Muted,
             Self::Add | Self::Roll { .. } => StatusTone::Add,
         }
     }
@@ -108,12 +114,25 @@ impl MarketRow {
     /// Whether opening this row puts its symbol in the venue's list first.
     #[must_use]
     pub fn adds(&self) -> bool {
-        matches!(self.status, MarketStatus::Add | MarketStatus::Found(_))
+        matches!(
+            self.status,
+            MarketStatus::Add | MarketStatus::Found(_) | MarketStatus::Ask(_)
+        )
+    }
+
+    /// Text no market matched, offered to a source: nothing says this one
+    /// rather than another has it.
+    #[must_use]
+    pub fn is_blind(&self) -> bool {
+        matches!(self.status, MarketStatus::Add | MarketStatus::Ask(_))
     }
 
     #[must_use]
     pub fn selectable(&self) -> bool {
-        let refused = matches!(self.status, MarketStatus::Roll { refused: true, .. });
+        let refused = matches!(
+            self.status,
+            MarketStatus::Roll { refused: true, .. } | MarketStatus::Unserved(_)
+        );
         self.kind != VenueKind::ComingSoon && self.status != MarketStatus::ThisTab && !refused
     }
 

@@ -32,7 +32,7 @@ pub fn as_typed_heading(query: &str) -> String {
 /// The no-match heading.
 #[must_use]
 pub fn no_match_heading(query: &str) -> String {
-    format!("No market matches \u{201c}{query}\u{201d}")
+    format!("No configured source lists \u{201c}{query}\u{201d}")
 }
 
 /// The toast after a switch.

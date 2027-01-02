@@ -530,7 +530,11 @@ fn listed_row(row: &MarketRow) -> MarketListRow {
             MarketStatus::ComingSoon => MarketListStatus::ComingSoon,
             // `plugin_missing` says it; the states are a released contract.
             MarketStatus::Missing(_) => MarketListStatus::Live,
-            MarketStatus::Add | MarketStatus::Found(_) => MarketListStatus::Add,
+            MarketStatus::Add | MarketStatus::Found(_) | MarketStatus::Ask(_) => {
+                MarketListStatus::Add
+            }
+            // As `Missing` above: `plugin_missing` says why.
+            MarketStatus::Unserved(_) => MarketListStatus::Add,
             MarketStatus::ThisTab => MarketListStatus::ThisTab,
             MarketStatus::Roll { from, refused } => MarketListStatus::Roll {
                 from: from.clone(),

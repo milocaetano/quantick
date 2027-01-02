@@ -5,6 +5,9 @@ use std::collections::BTreeSet;
 
 use quantick_workspace::market_list::{MarketListing, MarketRow, MarketStatus, no_match_heading};
 
+/// The page's line over text no market matches.
+pub const NO_SOURCE_LISTS: &str = "No configured source lists this market.";
+
 use super::SavedDay;
 
 /// What is known of the page's market as a pass starts.
@@ -103,15 +106,12 @@ impl HeldEnter {
 /// Whether the row asks a source for the text as typed.
 #[must_use]
 pub fn is_ask(row: &MarketRow) -> bool {
-    matches!(&row.status, MarketStatus::Found(note) if note.starts_with("ask "))
+    matches!(row.status, MarketStatus::Ask(_))
 }
 
 /// While a search is out, nothing has yet failed to match.
 pub fn while_searching(listing: &mut MarketListing, query: &str) {
-    let unmatched = [
-        "No market with this name.".to_owned(),
-        no_match_heading(query.trim()),
-    ];
+    let unmatched = [NO_SOURCE_LISTS.to_owned(), no_match_heading(query.trim())];
     listing
         .groups
         .retain(|group| !group.rows.is_empty() || !unmatched.contains(&group.heading));
