@@ -473,7 +473,9 @@ fn folder_name(name: &str) -> String {
 
 /// One writer to a day's pair, across tabs and processes; a crash frees it.
 fn lock_day(tape: &Path) -> io::Result<File> {
-    let file = (OpenOptions::new().create(true).append(true)).open(tape.with_extension("lock"))?;
+    // Windows locks only a handle opened to read or write, not to append.
+    let file = (OpenOptions::new().create(true).read(true).append(true))
+        .open(tape.with_extension("lock"))?;
     file.try_lock()
         .map_err(|_| io::Error::other("another recording is writing this market's day"))?;
     Ok(file)
@@ -487,25 +489,40 @@ fn open_tape(path: &Path, symbol: &str) -> io::Result<(File, Option<i64>)> {
         Err(error) => return Err(error),
     };
     let whole = old.rfind('\n').map_or(0, |at| at + 1);
-    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-    if whole < old.len() {
+    let header = format::write_header(&WriteHeader {
+        symbol: symbol.to_owned(),
+        timezone: UtcOffset::UTC,
+        side_source: "venue".to_owned(),
+        source: Some("recording".to_owned()),
+    });
+    let kept = &old[..whole];
+    // A file that cannot be written on is left as it is and refused: only a
+    // header a crash cut short is written again.
+    let refuse = |why: String| io::Error::new(io::ErrorKind::InvalidData, why);
+    let last_ms = if let Some(at) = kept.find(format::CANONICAL_HEADER) {
+        let mut rows = kept[at..].lines().skip(1);
+        // Depth alone, or a crash before the first print, leaves no rows.
+        if rows.all(|line| line.starts_with('#')) {
+            None
+        } else {
+            let parsed = format::parse_file(kept, ParseOptions::default())
+                .map_err(|error| refuse(error.to_string()))?;
+            parsed.trades.last().map(|trade| trade.timestamp_ms)
+        }
+    } else if header.starts_with(&old) {
+        None
+    } else {
+        return Err(refuse("this day's tick file is not a recording".to_owned()));
+    };
+    let mut file = open_to_resume(path)?;
+    if kept.contains(format::CANONICAL_HEADER) {
         file.set_len(whole as u64)?;
-    }
-    if !old[..whole].contains(format::CANONICAL_HEADER) {
+        file.seek(SeekFrom::End(0))?;
+    } else {
         file.set_len(0)?;
-        let header = format::write_header(&WriteHeader {
-            symbol: symbol.to_owned(),
-            timezone: UtcOffset::UTC,
-            side_source: "venue".to_owned(),
-            source: Some("recording".to_owned()),
-        });
         file.write_all(header.as_bytes())?;
-        return Ok((file, None));
     }
-    // A file that does not parse is left as it is and refused.
-    let parsed = format::parse_file(&old[..whole], ParseOptions::default())
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
-    Ok((file, parsed.trades.last().map(|trade| trade.timestamp_ms)))
+    Ok((file, last_ms))
 }
 
 /// One complete frame of a book file.
@@ -562,10 +579,30 @@ fn frames(file: &mut File) -> io::Result<(Vec<Frame>, u64)> {
 
 /// The book file, cut back to its last complete frame; `true` when it held any.
 fn open_book(path: &Path) -> io::Result<(File, bool)> {
-    let mut file = (OpenOptions::new().create(true).read(true).append(true)).open(path)?;
+    let mut file = open_to_resume(path)?;
     let (found, end) = frames(&mut file)?;
+    // Only what a crash leaves is cut: a frame cut short, or zeros. Anything
+    // else is data this build cannot read, and it is left as it is.
+    let mut tail = Vec::new();
+    file.seek(SeekFrom::Start(end))?;
+    file.read_to_end(&mut tail)?;
+    let torn = tail.iter().zip(MAGIC).all(|(byte, magic)| byte == magic);
+    if !torn && tail.iter().any(|&byte| byte != 0) {
+        let why = "this day's book file holds what cannot be read";
+        return Err(io::Error::new(io::ErrorKind::InvalidData, why));
+    }
     file.set_len(end)?;
+    file.seek(SeekFrom::End(0))?;
     Ok((file, !found.is_empty()))
+}
+
+/// A day file, opened to cut its torn tail and write on. Not in append mode,
+/// which on Windows refuses `set_len`; the day's lock keeps writers out.
+fn open_to_resume(path: &Path) -> io::Result<File> {
+    (OpenOptions::new().create(true).truncate(false))
+        .read(true)
+        .write(true)
+        .open(path)
 }
 
 /// One line of a book frame.
@@ -715,7 +752,8 @@ impl BookPlayer {
         self.ready.pop_front().map(|(_, event)| event)
     }
 
-    /// Load the next frame's lines; `false` at the end or on a damaged one.
+    /// Load the next frame's lines; `false` at the end. A damaged frame is a
+    /// hole: the book is lost until the next full image.
     fn read_frame(&mut self) -> bool {
         let Some(frame) = self.frames.get(self.next_frame).copied() else {
             return false;
@@ -725,11 +763,13 @@ impl BookPlayer {
         let read = (self.file.seek(SeekFrom::Start(frame.payload_at)))
             .and_then(|_| self.file.read_exact(&mut payload))
             .and_then(|()| GzDecoder::new(payload.as_slice()).read_to_string(&mut text));
-        if read.is_err() {
-            return false;
-        }
         self.next_frame += 1;
-        self.lines = text.lines().filter_map(Line::parse).collect();
+        self.lines = match read {
+            Ok(_) => text.lines().filter_map(Line::parse).collect(),
+            Err(_) => VecDeque::from([Line::Lost {
+                time_ms: frame.first_ms,
+            }]),
+        };
         true
     }
 

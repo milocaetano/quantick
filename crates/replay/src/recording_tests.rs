@@ -217,3 +217,32 @@ fn a_second_writer_of_the_same_day_is_refused() {
     drop(first);
     second.trade(&trade(NOON + 2)).expect("free once closed");
 }
+
+#[test]
+fn a_day_with_a_book_and_no_print_yet_records_again() {
+    let scratch = ScratchDir::new("record-no-print");
+    let mut first = Recorder::new(target(&scratch));
+    first.depth(&snapshot(NOON, 1)).expect("image");
+    first.flush().expect("flushed");
+    drop(first);
+    let mut again = Recorder::new(target(&scratch));
+    again.trade(&trade(NOON + 1_000)).expect("resumes");
+    let read = Session::load(&tape_of(&again), ParseOptions::default()).expect("loads");
+    assert_eq!(read.trades.len(), 1);
+}
+
+#[test]
+fn a_book_file_this_build_cannot_read_is_refused_and_left_alone() {
+    let scratch = ScratchDir::new("record-foreign-book");
+    let mut first = Recorder::new(target(&scratch));
+    first.depth(&snapshot(NOON, 1)).expect("image");
+    first.flush().expect("flushed");
+    let book = book_path(&tape_of(&first));
+    drop(first);
+    let mut bytes = std::fs::read(&book).expect("book");
+    bytes.extend_from_slice(b"QBK9 a later layout");
+    std::fs::write(&book, &bytes).expect("written");
+    let mut again = Recorder::new(target(&scratch));
+    assert!(again.trade(&trade(NOON + 1_000)).is_err());
+    assert_eq!(std::fs::read(&book).expect("book"), bytes);
+}
