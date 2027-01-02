@@ -409,6 +409,11 @@ fn a_close_says_each_stop_the_broker_is_not_known_to_hold_and_nothing_else() {
             entry_in_flight().0,
             Some(CLOSE_UNSETTLED),
         ),
+        (
+            "entry in flight on another contract",
+            away(entry_in_flight().0),
+            Some(CLOSE_UNSETTLED),
+        ),
         ("entry refused", refused, None),
         (
             "other contract, stop",

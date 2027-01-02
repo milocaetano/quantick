@@ -107,7 +107,7 @@ pub(super) struct Tracked {
     /// Its id on the wire.
     tag: String,
     /// The contract it was sent to.
-    symbol: String,
+    pub(super) symbol: String,
     /// As sent: the quantity is the whole of it.
     order: Order,
     role: wire::OrderRole,

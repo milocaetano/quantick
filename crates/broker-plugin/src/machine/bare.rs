@@ -62,8 +62,12 @@ impl PluginCore {
         if self.unknown && self.last_known.is_some() {
             return say(CLOSE_STOP_NOT_KNOWN);
         }
-        if self.shown().any(Tracked::is_unsettled_entry) {
-            return say(CLOSE_UNSETTLED);
+        // On any contract: leaving a chart does not settle what was sent from it.
+        let unsettled = |one: &&Tracked| {
+            one.stage().is_shown() && one.is_on(self.named.as_ref()) && one.is_unsettled_entry()
+        };
+        if let Some(one) = self.orders.values().find(unsettled) {
+            return Some(format!("{}: {CLOSE_UNSETTLED}", one.symbol));
         }
         // The book speaks for the contract shown once it took in what was said of it.
         let taken = self.baselined && !self.unknown && self.said_net.is_none();
