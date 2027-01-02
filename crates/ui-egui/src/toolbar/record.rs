@@ -38,16 +38,20 @@ pub(super) fn draw(ui: &mut egui::Ui, record: &Record, actions: &mut Vec<Toolbar
 }
 
 fn popover(ui: &mut egui::Ui, record: &Record, seen: egui::Id, actions: &mut Vec<ToolbarAction>) {
+    // Opened like a menu, this would inherit flat buttons and justified text.
+    ui.reset_style();
     ui.set_width(POPOVER_WIDTH_PX);
     if record.status.recording {
         ui.data_mut(|data| data.insert_temp(seen, true));
     }
     let saw = ui.data(|data| data.get_temp(seen)).unwrap_or(false);
     let face = record.face(saw);
-    ui.add(egui::Label::new(face.text).wrap());
-    if let Some(detail) = face.detail {
-        ui.label(egui::RichText::new(detail).color(theme::get(ui.ctx()).text_muted()));
-    }
+    ui.vertical(|ui| {
+        ui.add(egui::Label::new(face.text).wrap());
+        if let Some(detail) = face.detail {
+            ui.label(egui::RichText::new(detail).color(theme::get(ui.ctx()).text_muted()));
+        }
+    });
     ui.add_space(ui.spacing().item_spacing.y);
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
         if ui.button(face.button.label()).clicked() {
