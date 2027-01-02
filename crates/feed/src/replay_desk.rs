@@ -769,6 +769,11 @@ impl GetDataPanel {
 
     /// Start `request` on whoever downloads the provider's days right now.
     fn run(&self, request: &DownloadRequest) -> Result<DownloadJob, DownloadError> {
+        // Asked of another market of the venue, the days would be filed as
+        // this one's.
+        if let Some(takes) = crate::plugin::refused_symbol(&self.asked_of, &request.symbol) {
+            return Err(DownloadError::Symbol(takes));
+        }
         replay_download::run((self.lookup)(&self.asked_of)?.as_ref(), request)
     }
 

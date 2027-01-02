@@ -2,7 +2,7 @@
 //! list and row painter, whose pick is a market and its source together.
 
 use eframe::egui::{self, Key, Modifiers};
-use quantick_feed::plugin::replay_provider;
+use quantick_feed::plugin::{replay_provider, taken_symbol};
 use quantick_ui_model::replay_browser::market_list;
 use quantick_workspace::market_list::{MarketListing, MarketPalette, MarketRow};
 
@@ -73,6 +73,7 @@ impl BrowserPaint<'_, '_> {
             named,
             picker.query(),
             &self.view.io.get_data.provider,
+            taken_symbol,
         );
         for &delta in &moves {
             picker.move_selection(delta, &listing);
@@ -90,7 +91,10 @@ impl BrowserPaint<'_, '_> {
         }
         // Claimed, so the chart under the list keeps what Esc would undo.
         let escaped = crate::popup::take_escape(ui.ctx(), list);
-        if picked.is_some() || escaped || !(field.has_focus() || over) {
+        // Memory's focus: a window the trader left still holds it, and keeps
+        // what was typed. Another window taking over drops it in `pump`.
+        let held = ui.memory(|memory| memory.has_focus(id));
+        if picked.is_some() || escaped || !(held || over) {
             self.view.picker = None;
         }
         let Some((provider, symbol)) = picked.flatten() else {

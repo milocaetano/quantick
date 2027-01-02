@@ -351,7 +351,8 @@ pub fn saved_days(library: &Library) -> Vec<SavedDay> {
 /// source. `sources` holds the sources that download days, their markets and
 /// what the plugins answered, all keyed by provider; `named` names a source
 /// only the folder knows. Text no market matches is asked of `shown`, the
-/// page's source, first.
+/// page's source, first, and only of a source `taken` says takes it, in the
+/// case it reads it.
 #[must_use]
 pub fn market_list(
     state: &State,
@@ -359,6 +360,7 @@ pub fn market_list(
     named: impl Fn(&str) -> String,
     query: &str,
     shown: &str,
+    taken: impl Fn(&str, &str) -> Option<String>,
 ) -> MarketListing {
     let held = |provider: &str, symbol: &str| {
         let mut saved = state.library.iter().flat_map(|library| &library.sessions);
@@ -410,9 +412,17 @@ pub fn market_list(
         let had = group.rows.len();
         // Text no market matches is asked of a source that downloads, and of
         // no other. Nothing is added to the config from here.
-        group
-            .rows
-            .retain(|row| row.status != MarketStatus::Add || asks(row));
+        group.rows.retain_mut(|row| {
+            if row.status != MarketStatus::Add {
+                return true;
+            }
+            let symbol = asks(row).then(|| taken(&row.feed_id, &row.symbol));
+            let Some(symbol) = symbol.flatten() else {
+                return false;
+            };
+            row.symbol = symbol;
+            true
+        });
         // Enter takes the first row: the page's own source, not another's.
         group
             .rows

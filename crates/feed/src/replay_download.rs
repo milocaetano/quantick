@@ -108,6 +108,8 @@ pub enum DownloadError {
     Refused(String),
     /// The provider is switched off; carries its name.
     TurnedOff(String),
+    /// The provider's feed does not take the symbol; carries what it takes.
+    Symbol(String),
 }
 
 impl DownloadError {
@@ -126,6 +128,7 @@ impl DownloadError {
             DownloadError::NoCommand => "Pick a provider that can download days.".to_string(),
             DownloadError::Refused(_) => "Install the plugin again.".to_string(),
             DownloadError::TurnedOff(_) => "Turn it on in the plugin list.".to_string(),
+            DownloadError::Symbol(_) => "Ask the source that lists this symbol.".to_string(),
         }
     }
 }
@@ -140,6 +143,7 @@ impl std::fmt::Display for DownloadError {
             DownloadError::NoCommand => write!(f, "this provider has no download"),
             DownloadError::Refused(why) => f.write_str(why),
             DownloadError::TurnedOff(name) => write!(f, "{name} is turned off"),
+            DownloadError::Symbol(takes) => write!(f, "this source takes {takes}"),
         }
     }
 }

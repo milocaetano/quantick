@@ -662,7 +662,8 @@ fn the_market_field_offers_each_market_with_its_source_and_keeps_saved_days() {
             &["mt SOL ask mt", "bin SOL ask bin"][..],
         ),
     ] {
-        let listing = market_list(&state, &sources, str::to_owned, query, shown);
+        let taken = |_: &str, symbol: &str| Some(symbol.to_owned());
+        let listing = market_list(&state, &sources, str::to_owned, query, shown, taken);
         let rows: Vec<String> = listing
             .rows()
             .map(|one| format!("{} {} {}", one.feed_id, one.symbol, one.status.label()))
