@@ -63,7 +63,6 @@ impl Bridge {
             Mt5Event::Status(Mt5Status::Connected {
                 history_paging: true,
                 rates: true,
-                deal_counter: true,
                 ..
             })
         ));
@@ -266,7 +265,7 @@ async fn opening_disconnect_keeps_the_click_owed_and_discards_partial_blocks() {
 }
 
 #[tokio::test]
-async fn sequence_deals_prints_offsets_and_terminal_flush_keep_their_order() {
+async fn sequence_prints_and_offsets_keep_their_order() {
     let mut b = Bridge::new().await;
     b.connect().await;
     b.send(&(deal_tick(1, 10000, 100, 10, 11000) + &deal_tick(4, 10001, 101, 20, 11001)))
@@ -275,17 +274,9 @@ async fn sequence_deals_prints_offsets_and_terminal_flush_keep_their_order() {
         panic!("anomaly first")
     };
     assert_eq!((from_ms, to_ms), (8000, 8001));
-    let Mt5Event::DealCounter(d) = event(&mut b.rx).await else {
-        panic!("deal second")
-    };
-    assert_eq!((d.time_ms, d.session_deals), (8000, 10));
     assert!(matches!(event(&mut b.rx).await,Mt5Event::Live(t) if t.agg_id==4));
     b.send("{\"type\":\"heartbeat\",\"time_ms\":12000,\"seq_last\":4,\"ticks_sent\":2,\"server_utc_offset_s\":3}\n")
         .await;
-    let Mt5Event::DealCounter(d) = event(&mut b.rx).await else {
-        panic!("old-clock heartbeat flush")
-    };
-    assert_eq!((d.time_ms, d.session_deals), (8001, 20));
     assert!(matches!(event(&mut b.rx).await, Mt5Event::Latency(_)));
     let quote = deal_tick(6, 10002, 0, 30, 11002).replace("\"volume\":1", "\"volume\":0");
     b.send(&quote).await;
@@ -298,10 +289,6 @@ async fn sequence_deals_prints_offsets_and_terminal_flush_keep_their_order() {
         }
     ));
     b.socket.shutdown().await.unwrap();
-    let Mt5Event::DealCounter(d) = event(&mut b.rx).await else {
-        panic!("EOF deal flush")
-    };
-    assert_eq!((d.time_ms, d.session_deals), (7002, 30));
     b.lost("eof").await;
     b.server.abort();
 }
@@ -364,7 +351,7 @@ async fn snapshot(b: &mut Bridge, generation: u64) {
 }
 
 #[tokio::test]
-async fn depth_capture_loss_reconnect_and_terminal_deal_flush_are_ordered() {
+async fn depth_capture_loss_and_reconnect_are_ordered() {
     let mut b = Bridge::new().await;
     b.capture.enable(100);
     b.connect().await;
@@ -388,9 +375,6 @@ async fn depth_capture_loss_reconnect_and_terminal_deal_flush_are_ordered() {
     snapshot(&mut b, 203).await;
     b.send(&(deal_tick(1, 10000, 100, 7, 11000) + "{\"type\":\"bye\",\"reason\":\"depth\"}\n"))
         .await;
-    assert!(
-        matches!(event(&mut b.rx).await,Mt5Event::DealCounter(d) if d.time_ms==8000 && d.session_deals==7)
-    );
     depth_status(
         &mut b,
         203,
@@ -427,7 +411,7 @@ async fn a_book_restart_leaves_the_session_and_its_prints_alone() {
 }
 
 #[tokio::test]
-async fn teardown_answers_the_page_then_flushes_deals_then_closes_depth() {
+async fn teardown_answers_the_page_then_closes_depth() {
     let mut b = Bridge::new().await;
     b.capture.enable(100);
     b.connect().await;
@@ -438,9 +422,6 @@ async fn teardown_answers_the_page_then_flushes_deals_then_closes_depth() {
         .await;
     assert!(
         matches!(event(&mut b.rx).await, Mt5Event::HistoryPage { trades, exhausted: false, scanned_to_utc_ms: None } if trades.is_empty())
-    );
-    assert!(
-        matches!(event(&mut b.rx).await, Mt5Event::DealCounter(d) if d.time_ms == 8000 && d.session_deals == 7)
     );
     depth_status(
         &mut b,

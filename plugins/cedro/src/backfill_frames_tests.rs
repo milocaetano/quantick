@@ -19,7 +19,7 @@ fn tape(count: usize) -> Vec<PluginTradeWire> {
                 PluginTradeSide::Sell
             },
             trade_id: Some(format!("{i}")),
-            deal_count: Some(i as u64),
+            deal_count: None,
         })
         .collect()
 }

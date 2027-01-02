@@ -25,7 +25,6 @@ fn connected() -> Mt5Event {
         book_levels: None,
         rates: false,
         history_paging: true,
-        deal_counter: false,
         digits: 0,
     })
 }

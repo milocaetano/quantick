@@ -106,11 +106,6 @@ impl Symbol {
                 Vec::new()
             }
             Mt5Event::Live(trade) => self.on_live(&trade),
-            Mt5Event::DealCounter(sample) => vec![PluginToHostMsg::DealCounter {
-                symbol: self.name.clone(),
-                timestamp_ms: sample.time_ms,
-                deals: sample.session_deals,
-            }],
             Mt5Event::SequenceAnomaly {
                 anomaly,
                 from_ms,
@@ -230,7 +225,6 @@ impl Symbol {
                 tape,
                 book_levels,
                 history_paging,
-                deal_counter,
                 ..
             } => {
                 self.connected = true;
@@ -240,7 +234,6 @@ impl Symbol {
                     book_capture: book_levels.is_some(),
                     history_paging,
                     traded_volume: tape == TapeKind::Trades,
-                    deal_counter,
                     ohlcv_history: true,
                     ..PluginCapabilitiesWire::default()
                 };

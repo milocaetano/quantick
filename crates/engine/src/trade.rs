@@ -70,16 +70,6 @@ impl Trade {
     }
 }
 
-/// One reading of a venue's session deal counter, as the MetaTrader bridge reports it. No bar is
-/// cut from it; the type is what `quantick-feed-mt5` hands its plugin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DealSample {
-    /// When the reading was taken, epoch ms on the tape's own clock (the prints' clock).
-    pub time_ms: i64,
-    /// Deals the venue had counted for the session at that instant.
-    pub session_deals: u64,
-}
-
 #[cfg(test)]
 #[path = "trade_tests.rs"]
 mod trade_tests;
