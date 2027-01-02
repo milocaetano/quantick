@@ -22,7 +22,7 @@ const ID: &str = "market_palette";
 const WIDTH_PX: f32 = 640.0;
 const TOP_PX: f32 = 56.0;
 const ROW_PX: f32 = 36.0;
-const LIST_MAX_PX: f32 = 380.0;
+pub(super) const LIST_MAX_PX: f32 = 380.0;
 const RETURN: &str = egui_phosphor::regular::KEY_RETURN;
 /// The palette answers Tab and the arrows; egui must not move focus on them.
 const LOCKED: egui::EventFilter = egui::EventFilter {
@@ -117,7 +117,7 @@ fn dropdown(ui: &mut Ui, id: &str, shown: (&str, bool), options: &[&str]) -> Pic
     egui::InnerResponse::new(picked, button.response)
 }
 
-pub(super) fn paint_row(ui: &mut Ui, row: &MarketRow, selected: bool) -> egui::Response {
+fn paint_row(ui: &mut Ui, row: &MarketRow, selected: bool) -> egui::Response {
     let colors = theme::get(ui.ctx());
     let size = egui::vec2(ui.available_width(), ROW_PX);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
@@ -130,37 +130,48 @@ pub(super) fn paint_row(ui: &mut Ui, row: &MarketRow, selected: bool) -> egui::R
     }
 }
 
-/// `follow`: an arrow key moved the selection, so the list scrolls to it.
-fn draw_list(ui: &mut Ui, session: &mut Session<'_>, follow: bool) {
+/// The list in `scroll`, headings and rows, for the palette and the replay
+/// page's market field. `follow`: an arrow key moved the selection, so the
+/// list scrolls to it. Answers the row the pointer moved onto or clicked, by
+/// its place in the list, and whether it was clicked.
+pub(super) fn paint_list(
+    ui: &mut Ui,
+    scroll: egui::ScrollArea,
+    listing: &list::MarketListing,
+    follow: bool,
+    selected: impl Fn(&MarketRow) -> bool,
+) -> Option<(usize, bool)> {
     let colors = theme::get(ui.ctx());
     let moved = ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO);
-    let scroll = egui::ScrollArea::vertical().max_height(LIST_MAX_PX);
+    let mut hit = None;
     scroll.auto_shrink([false, true]).show(ui, |ui| {
         let mut index = 0;
-        for group_index in 0..session.state().listing.groups.len() {
-            ui.label(faint(
-                &colors,
-                session.state().listing.groups[group_index]
-                    .heading
-                    .to_uppercase(),
-            ));
-            for row_index in 0..session.state().listing.groups[group_index].rows.len() {
-                let row = &session.state().listing.groups[group_index].rows[row_index];
-                let selected = session.state().selected(row);
+        for group in &listing.groups {
+            ui.label(faint(&colors, group.heading.to_uppercase()));
+            for row in &group.rows {
+                let selected = selected(row);
                 let response = paint_row(ui, row, selected);
                 if follow && selected {
                     response.scroll_to_me(None);
                 }
                 if row.selectable() && ((response.hovered() && moved) || response.clicked()) {
-                    session.update(Intent::Row {
-                        index,
-                        submit: response.clicked(),
-                    });
+                    hit = Some((index, response.clicked()));
                 }
                 index += 1;
             }
         }
     });
+    hit
+}
+
+fn draw_list(ui: &mut Ui, session: &mut Session<'_>, follow: bool) {
+    let scroll = egui::ScrollArea::vertical().max_height(LIST_MAX_PX);
+    let state = session.state();
+    let selected = |row: &MarketRow| state.selected(row);
+    let hit = paint_list(ui, scroll, &state.listing, follow, selected);
+    if let Some((index, submit)) = hit {
+        session.update(Intent::Row { index, submit });
+    }
 }
 
 /// Bars (kind and size) and Workspace, then what Enter does.

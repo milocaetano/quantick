@@ -1076,17 +1076,37 @@ fn a_new_look_up_clears_the_picked_days() {
     assert!(panel.days.selection.is_empty());
 }
 
+/// As a click on a downloaded day of `symbol` does.
+fn choose_and_pick(panel: &mut GetDataPanel, provider: &str, symbol: &str) {
+    panel.choose(provider, symbol, None);
+    let saved = std::iter::once("2026-08-31".to_owned()).collect();
+    panel
+        .days
+        .selection
+        .press("2026-08-31", &saved, false, false);
+}
+
 /// Play asks for one day; whatever moves the user on leaves the landed day
 /// saved and the chart as it was.
 #[test]
 fn a_day_play_asked_for_plays_only_while_it_is_still_wanted() {
     type Act = fn(&mut GetDataPanel);
-    let rows: [(&str, Act, bool); 5] = [
+    let rows: [(&str, Act, bool); 7] = [
         ("waited", |_| {}, true),
         ("left the page", GetDataPanel::forget_play, false),
         ("another day", |p| p.days.selection.clear(), false),
         ("then Download", |p| p.download("replay"), false),
         ("cancelled", GetDataPanel::cancel, false),
+        (
+            "another market, its same day picked",
+            |p| choose_and_pick(p, &p.provider.clone(), "WDOU26"),
+            false,
+        ),
+        (
+            "another source, its same day picked",
+            |p| choose_and_pick(p, "other", &p.symbol.clone()),
+            false,
+        ),
     ];
     for (row, act, plays) in rows {
         let (mut panel, _) = panel_picking(&["2026-08-31"], false);

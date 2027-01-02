@@ -9,7 +9,8 @@ use quantick_control_wire::windows::{REPLAY_BROWSER, REPLAY_FORMAT_HELP};
 
 use quantick_replay::{Library, ProblemKind, SessionDate, SessionEntry};
 use quantick_workspace::market_list::{
-    CatalogMarket, MarketListing, MarketSnapshot, MarketStatus, Venue, VenueKind, list_markets,
+    CatalogMarket, MarketListing, MarketRow, MarketSnapshot, MarketStatus, Venue, VenueKind,
+    list_markets, no_match_heading,
 };
 
 #[derive(Debug, Default)]
@@ -401,12 +402,24 @@ pub fn market_list(
         }
     }
     let mut listing = list_markets(&world.world(), query);
+    let asks = |row: &MarketRow| sources.venues.iter().any(|one| one.feed_id == row.feed_id);
+    let unmatched = no_match_heading(query.trim());
     listing.groups.retain_mut(|group| {
-        // Nothing is added to the config from here.
         let had = group.rows.len();
-        group.rows.retain(|row| row.status != MarketStatus::Add);
+        // Text no market matches is asked of a source that downloads, and of
+        // no other. Nothing is added to the config from here.
+        group
+            .rows
+            .retain(|row| row.status != MarketStatus::Add || asks(row));
         for row in &mut group.rows {
-            if !matches!(row.status, MarketStatus::Found(_)) {
+            if row.status == MarketStatus::Add {
+                row.status = MarketStatus::Found(format!("ask {}", row.venue));
+                row.venue.clear();
+                // Under a plugin's answers the heading speaks of adding.
+                if group.heading != unmatched {
+                    group.heading = format!("Or ask for \u{201c}{}\u{201d}", query.trim());
+                }
+            } else if !matches!(row.status, MarketStatus::Found(_)) {
                 let saved = held(&row.feed_id, &row.symbol);
                 let note = if saved { "saved" } else { "" };
                 row.status = MarketStatus::Found(note.to_owned());

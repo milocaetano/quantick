@@ -12,7 +12,6 @@ use quantick_feed::replay_desk::GetDataAction;
 use quantick_feed::{ReplayOptions, ReplayRequest};
 use quantick_replay::{clock::ReplayControl, clock::SPEEDS};
 use quantick_session::feed_state::ReplayView;
-use quantick_workspace::market_list::{MarketPalette, MarketSnapshot};
 pub(crate) use quantick_shell_runtime::replay_desk::ReplayIo;
 use quantick_shell_runtime::replay_desk::{self, NextDay};
 use quantick_ui_model::error::ModelError;
@@ -20,6 +19,7 @@ use quantick_ui_model::{
     UpdateSession,
     replay_browser::{Effects, Intent, Model, State},
 };
+use quantick_workspace::market_list::{MarketPalette, MarketSnapshot};
 use std::sync::Arc;
 #[path = "replay_browser/market_field.rs"]
 mod market_field;
@@ -68,6 +68,10 @@ impl View {
         let shown = std::mem::take(&mut self.shown);
         if std::mem::replace(&mut self.was_shown, shown) && !shown {
             self.io.get_data.forget_play();
+        }
+        // A hidden page asks no source anything.
+        if !shown {
+            self.picker = None;
         }
         if let Some(event) = self.io.picker_event() {
             dispatch(session, &mut self.io, event);

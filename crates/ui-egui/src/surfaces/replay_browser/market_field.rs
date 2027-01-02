@@ -4,14 +4,12 @@
 use eframe::egui::{self, Key, Modifiers};
 use quantick_feed::plugin::replay_provider;
 use quantick_ui_model::replay_browser::market_list;
-use quantick_workspace::market_list::{MarketListing, MarketPalette};
+use quantick_workspace::market_list::{MarketListing, MarketPalette, MarketRow};
 
 use super::BrowserPaint;
-use crate::surfaces::market_palette::paint_row;
+use crate::surfaces::market_palette::{LIST_MAX_PX, paint_list};
 use crate::theme;
 
-const LIST_WIDTH_PX: f32 = 420.0;
-const LIST_MAX_PX: f32 = 380.0;
 /// The list answers the arrows; egui must not move focus on them.
 const LOCKED: egui::EventFilter = egui::EventFilter {
     tab: false,
@@ -23,6 +21,14 @@ const LOCKED: egui::EventFilter = egui::EventFilter {
 impl BrowserPaint<'_, '_> {
     pub(super) fn draw_market(&mut self, ui: &mut egui::Ui) {
         let id = ui.make_persistent_id("replay_market");
+        // A field in another window shows the market and leaves the list of
+        // the focused one alone.
+        if self.view.background {
+            let mut market = self.view.io.get_data.symbol.clone();
+            let field = egui::TextEdit::singleline(&mut market).id(id);
+            ui.add(field.desired_width(f32::INFINITY));
+            return;
+        }
         // Taken before the field, which would move its cursor with them.
         let mut moves = Vec::new();
         if self.view.picker.is_some() && ui.memory(|memory| memory.has_focus(id)) {
@@ -65,25 +71,18 @@ impl BrowserPaint<'_, '_> {
             picker.move_selection(delta, &listing);
         }
         let entered = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-        let mut picked = entered.then(|| {
-            let row = picker.selected_row(&listing);
-            let row = row.map(|row| (row.feed_id.clone(), row.symbol.clone()));
-            // No row: one source alone is asked for what was typed.
-            let typed = picker.query().trim();
-            row.or_else(|| match sources.venues.as_slice() {
-                [only] if !typed.is_empty() => Some((only.feed_id.clone(), typed.to_owned())),
-                _ => None,
-            })
-        });
-        let (mut over, mut clicked) = (false, None);
+        let named_row = |row: &MarketRow| (row.feed_id.clone(), row.symbol.clone());
+        let mut picked = entered.then(|| picker.selected_row(&listing).map(named_row));
+        let (list, mut over, mut clicked) = (field.id.with("list"), false, None);
         if !listing.groups.is_empty() {
             let follow = !moves.is_empty();
-            (over, clicked) = draw_list(ui, &field, picker, &listing, follow);
+            (over, clicked) = draw_list(ui, list, field.rect, picker, &listing, follow);
         }
         if clicked.is_some() {
-            picked = Some(clicked);
+            picked = Some(clicked.as_ref().map(named_row));
         }
-        let escaped = ui.input(|input| input.key_pressed(Key::Escape));
+        // Claimed, so the chart under the list keeps what Esc would undo.
+        let escaped = crate::popup::take_escape(ui.ctx(), list);
         if picked.is_some() || escaped || !(field.has_focus() || over) {
             self.view.picker = None;
         }
@@ -102,50 +101,41 @@ impl BrowserPaint<'_, '_> {
     }
 }
 
-/// The list under the field, over the page: whether the pointer is on it, and
-/// the `(provider, symbol)` clicked.
+/// The list under the field, as wide as it, over the page: whether the
+/// pointer is on it, and the row clicked.
 fn draw_list(
     ui: &egui::Ui,
-    field: &egui::Response,
+    id: egui::Id,
+    field: egui::Rect,
     picker: &mut MarketPalette,
     listing: &MarketListing,
     follow: bool,
-) -> (bool, Option<(String, String)>) {
+) -> (bool, Option<MarketRow>) {
     let colors = theme::get(ui.ctx());
-    let moved = ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO);
-    let mut clicked = None;
-    let area = egui::Area::new(field.id.with("list"))
+    let mut hit = None;
+    let area = egui::Area::new(id)
         .order(egui::Order::Foreground)
-        .fixed_pos(field.rect.left_bottom())
+        .fixed_pos(field.left_bottom())
         .constrain(true);
     let shown = area.show(ui.ctx(), |ui| {
         let frame = egui::Frame::popup(ui.style()).fill(colors.chrome());
+        let margins = frame.total_margin().sum().x;
         frame.show(ui, |ui| {
-            ui.set_width(LIST_WIDTH_PX.max(field.rect.width()));
+            ui.set_width(field.width() - margins);
             // Else an area keeps the height of its first, shorter list.
             let scroll = egui::ScrollArea::vertical().max_height(LIST_MAX_PX);
             let scroll = scroll.min_scrolled_height(LIST_MAX_PX);
-            scroll.auto_shrink([false, true]).show(ui, |ui| {
-                for group in &listing.groups {
-                    let heading = egui::RichText::new(group.heading.to_uppercase()).small();
-                    ui.label(heading.color(colors.text_faint()));
-                    for row in &group.rows {
-                        let selected = picker.is_selected(listing, row);
-                        let response = paint_row(ui, row, selected);
-                        if follow && selected {
-                            response.scroll_to_me(None);
-                        }
-                        if response.hovered() && moved {
-                            picker.select(listing, row);
-                        }
-                        if response.clicked() {
-                            clicked = Some((row.feed_id.clone(), row.symbol.clone()));
-                        }
-                    }
-                }
-            });
+            let selected = |row: &MarketRow| picker.is_selected(listing, row);
+            hit = paint_list(ui, scroll, listing, follow, selected);
         });
     });
+    let mut clicked = None;
+    if let Some((index, submit)) = hit
+        && let Some(row) = listing.rows().nth(index)
+    {
+        picker.select(listing, row);
+        clicked = submit.then(|| row.clone());
+    }
     let pointer = ui.input(|input| input.pointer.latest_pos());
     let over = pointer.is_some_and(|at| shown.response.rect.contains(at));
     (over, clicked)

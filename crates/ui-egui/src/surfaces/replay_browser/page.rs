@@ -338,13 +338,15 @@ impl BrowserPaint<'_, '_> {
         muted(ui, "Downloaded");
         let panel = &self.view.io.get_data;
         let mut picked = None;
-        let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
+        let height = ui.spacing().interact_size.y;
+        let row = height + ui.spacing().item_spacing.y;
         egui::ScrollArea::vertical()
             .id_salt("replay_saved")
             .max_height(SAVED_ROWS * row)
             .auto_shrink([false, true])
-            .show(ui, |ui| {
-                for saved in &state.saved_days {
+            // Only the rows on screen are worded.
+            .show_rows(ui, height, state.saved_days.len(), |ui, shown_rows| {
+                for saved in &state.saved_days[shown_rows] {
                     let whose = Some(saved.provider.as_str()).filter(|one| !one.is_empty());
                     let whose = whose.unwrap_or(&panel.provider);
                     let shown = panel.provider == whose

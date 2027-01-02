@@ -254,6 +254,10 @@ impl GetDataPanel {
             self.job = None;
             self.phase = Phase::Idle;
         }
+        // A Play asked on another market does not outlive the move.
+        if self.provider != provider || self.symbol != symbol {
+            self.forget_play();
+        }
         // What one provider answered says nothing of another's.
         if self.provider != provider {
             self.provider = provider.to_string();

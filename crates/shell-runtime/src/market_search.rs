@@ -61,6 +61,8 @@ pub fn replay_sources(config: &AppConfig, query: &str) -> MarketSnapshot {
         if let Some(provider) = source(&venue.feed_id)
             && !sources.venues.iter().any(|held| held.feed_id == provider)
         {
+            // Named by what is asked, not by whichever feed came first.
+            venue.name = replay_provider(&provider).1;
             venue.feed_id = provider;
             sources.venues.push(venue);
         }

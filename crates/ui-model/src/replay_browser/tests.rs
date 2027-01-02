@@ -647,7 +647,11 @@ fn the_market_field_offers_each_market_with_its_source_and_keeps_saved_days() {
             "btc",
             &["gone BTCUSDT saved", "bin BTCUSDT "][..],
         ),
-        ("nothing is added", "SOL", &[][..]),
+        (
+            "text no market matches is asked of each source that downloads",
+            "SOL",
+            &["bin SOL ask bin"][..],
+        ),
     ] {
         let listing = market_list(&state, &sources, str::to_owned, query);
         let rows: Vec<String> = listing
