@@ -63,8 +63,11 @@ impl BrowserPaint<'_, '_> {
         let Some(field) = field else {
             return;
         };
-        // An emptied field with its list open, ready for another market.
+        // An emptied field with its list open, ready for another market. The
+        // market goes too: its name as the hint would read as not cleared.
         if wipe {
+            let provider = self.view.io.get_data.provider.clone();
+            self.choose_market(&provider, "");
             self.view.picker = Some(MarketPalette::default());
             self.view.picker_window = Some(ui.ctx().viewport_id());
             ui.memory_mut(|memory| memory.request_focus(id));

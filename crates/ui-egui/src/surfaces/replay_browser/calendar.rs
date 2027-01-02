@@ -34,6 +34,8 @@ struct PickedTape {
     recorded: Option<bool>,
     /// A downloaded file of the day is there too, or alone.
     downloaded: bool,
+    /// A recording of the day stands beside the file Play opens.
+    recorded_too: bool,
 }
 
 impl BrowserPaint<'_, '_> {
@@ -59,7 +61,7 @@ impl BrowserPaint<'_, '_> {
             block_head(ui, |ui| {
                 let palette = theme::get(ui.ctx());
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(symbol).monospace().strong());
+                    ui.label(egui::RichText::new(symbol).monospace());
                     if let Some(asset) = asset {
                         ui.label(egui::RichText::new(asset).small());
                     }
@@ -92,19 +94,24 @@ impl BrowserPaint<'_, '_> {
         // A download never writes over a recording, so only a downloaded file
         // of this day is downloaded again.
         let date = entry.date;
-        let downloaded = library.sessions.iter().any(|held| {
-            held.symbol == entry.symbol
-                && held.date == date
-                && held.is_of(&panel.provider)
-                && !is_recording(&held.path)
-        });
+        let of_day = |recording: bool| {
+            library.sessions.iter().any(|held| {
+                held.symbol == entry.symbol
+                    && held.date == date
+                    && held.is_of(&panel.provider)
+                    && is_recording(&held.path) == recording
+            })
+        };
+        let downloaded = of_day(false);
         let recorded = is_recording(&entry.path);
+        let recorded_too = !recorded && of_day(true);
         Some(PickedTape {
             path: entry.path.clone(),
             size: entry.size_label(),
             detail: entry.detail_line(),
             recorded: recorded.then(|| book_path(&entry.path).is_file()),
             downloaded,
+            recorded_too,
         })
     }
 
@@ -131,7 +138,10 @@ impl BrowserPaint<'_, '_> {
                     Some(false) => "Recorded",
                     None => "Saved",
                 };
-                let line = format!("{kind}, {}. Opens at once.", tape.size);
+                let mut line = format!("{kind}, {}. Opens at once.", tape.size);
+                if tape.recorded_too {
+                    line.push_str(" A recording is listed too.");
+                }
                 (line, Some(&tape.detail))
             }
             None if !one => (String::new(), None),

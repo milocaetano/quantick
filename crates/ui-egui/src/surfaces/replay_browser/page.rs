@@ -150,7 +150,7 @@ impl BrowserPaint<'_, '_> {
             if unserved {
                 muted(ui, &format!("No download for {symbol}."));
             } else if asking {
-                let words = format!("Asking {source} which days it has...");
+                let words = format!("Asking {source} which days it has");
                 crate::loading::inline(ui, &words);
                 cancel = ui.button("Cancel").clicked();
                 return;

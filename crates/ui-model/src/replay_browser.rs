@@ -547,6 +547,20 @@ pub fn market_list(
             }
         }
     }
+    // A narrow list cuts a source's name from the end: under a heading that
+    // already says its start, the row keeps the part that differs.
+    for group in &mut listing.groups {
+        for row in &mut group.rows {
+            if row.venue.is_empty() {
+                continue;
+            }
+            row.hover.get_or_insert_with(|| row.venue.clone());
+            let rest = row.venue.strip_prefix(&group.heading);
+            if let Some(rest) = rest.and_then(|rest| rest.strip_prefix(' ')) {
+                row.venue = rest.to_owned();
+            }
+        }
+    }
     groups.append(&mut listing.groups);
     if groups.is_empty() && !query.trim().is_empty() {
         groups.push(MarketGroup {
