@@ -65,6 +65,9 @@ impl BrowserPaint<'_, '_> {
                 egui::ScrollArea::vertical()
                     .id_salt("replay_saved")
                     .max_height(SCROLLED_ROWS * ROW_HEIGHT)
+                    // The page scrolls too: without a floor a short dock
+                    // squeezes the list to a line or two.
+                    .min_scrolled_height((count as f32).min(SCROLLED_ROWS) * ROW_HEIGHT)
                     .auto_shrink([false, true])
                     // Only the rows on screen are worded.
                     .show_rows(ui, ROW_HEIGHT, count, |ui, shown| {
@@ -154,15 +157,18 @@ fn saved_row(
     let rest = painter.with_clip_rect(rect.with_max_x(size_at.left() - GAP_PX));
     rest.text(left, middle, &saved.symbol, mono, ink);
     let date = day_title(&saved.day).unwrap_or_else(|| saved.day.clone());
-    let date_at = left + egui::vec2(DATE_AT, 0.0);
-    let dated = rest.text(date_at, middle, date, body, ink);
     let mut marks: Vec<&str> = named.into_iter().collect();
     for mark in saved.marks() {
         marks.push(mark);
     }
-    let marks_at = egui::pos2(dated.right() + GAP_PX, dated.center().y);
+    // Marks go under the date: beside it they are cut in a narrow dock.
+    let lift = if marks.is_empty() { 0.0 } else { MARKS_LIFT };
+    let date_at = left + egui::vec2(DATE_AT, -lift);
+    rest.text(date_at, middle, date, body, ink);
+    let marks_at = left + egui::vec2(DATE_AT, MARKS_LIFT + 2.0);
     rest.text(marks_at, middle, marks.join(" · "), small, faint);
     response.on_hover_text(line).clicked()
 }
 
 const GAP_PX: f32 = 6.0;
+const MARKS_LIFT: f32 = 5.0;
