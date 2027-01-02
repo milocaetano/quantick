@@ -47,6 +47,8 @@ pub enum Unavailable {
     LegacyIdentity,
     UnsupportedDrawing,
     OutsideTimeDomain,
+    /// The drawing stops before the observed bar and does not extend right.
+    DrawingEnded,
     InvalidGeometry,
     Hydrating,
     ReplayPaused,

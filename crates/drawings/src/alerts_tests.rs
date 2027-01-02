@@ -199,6 +199,33 @@ fn alert_line_family_fires_on_the_painted_line() {
     assert_eq!(fired(&segment, Operator::CrossingUp, &past), 0);
 }
 #[test]
+fn alert_channel_rings_both_ways_where_it_is_painted() {
+    // The band is `100 + bar ..= 110 + bar`.
+    let forward = [(0.0, 100.0), (10.0, 110.0), (5.0, 115.0)];
+    let backward = [(10.0, 110.0), (0.0, 100.0), (5.0, 115.0)];
+    let inside_span = [(1.0, 95.0), (2.0, 105.0), (3.0, 120.0)];
+    let past_right_end = [(12.0, 100.0), (13.0, 118.0), (14.0, 140.0)];
+    // "Right" is past the second anchor, as the channel is painted, so a
+    // channel drawn leftwards swaps the two flags.
+    for (row, anchors, extend_left, extend_right, later) in [
+        ("segment", forward, false, false, 0),
+        ("extended right", forward, false, true, 1),
+        ("drawn leftwards, extended left", backward, true, false, 1),
+        ("drawn leftwards, extended right", backward, false, true, 0),
+    ] {
+        let mut channel = drawing("parallel-channel", &anchors);
+        channel.payload = Box::new(crate::ChannelPayload {
+            midline: true,
+            extend_left,
+            extend_right,
+        });
+        for op in [Operator::Entering, Operator::Exiting] {
+            assert_eq!(fired(&channel, op, &inside_span), 1, "{row} {op:?}");
+            assert_eq!(fired(&channel, op, &past_right_end), later, "{row} {op:?}");
+        }
+    }
+}
+#[test]
 fn alert_target_kind_names_every_addressable_tool() {
     for tool in [
         "trend-line",
