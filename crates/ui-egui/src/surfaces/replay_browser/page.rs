@@ -61,73 +61,19 @@ impl BrowserPaint<'_, '_> {
 
     /// `provider`'s `symbol` becomes the page's market, opened on its latest
     /// saved month.
-    fn choose_market(&mut self, provider: &str, symbol: &str) {
+    pub(super) fn choose_market(&mut self, provider: &str, symbol: &str) {
         let library = self.session.state().library.as_ref();
         self.view.io.get_data.choose(provider, symbol, library);
     }
 
-    fn look_up(&mut self) {
+    pub(super) fn look_up(&mut self) {
         let folder = self.session.state().folder.clone();
         self.view.io.get_data.probe(&folder);
     }
 
     /// Whether the chosen market's provider downloads no days.
-    fn unserved(&self) -> bool {
+    pub(super) fn unserved(&self) -> bool {
         !replay_provider(&self.view.io.get_data.provider).0
-    }
-
-    fn draw_market(&mut self, ui: &mut egui::Ui) {
-        let mut typed = self.view.io.get_data.symbol.clone();
-        let shown = self.view.io.get_data.provider.clone();
-        let field = egui::TextEdit::singleline(&mut typed)
-            .hint_text("Market")
-            .desired_width(f32::INFINITY);
-        let response = ui.add(field);
-        if response.changed() {
-            self.choose_market(&shown, &typed);
-        }
-        let entered = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let mut picked = entered.then(|| (shown.clone(), typed.trim().to_owned(), true));
-        ui.horizontal_wrapped(|ui| {
-            let markets = &self.session.state().offered_markets;
-            let exact = markets.iter().any(|(_, symbol)| *symbol == typed);
-            let wanted = if exact {
-                String::new()
-            } else {
-                typed.to_uppercase()
-            };
-            let matching = markets.iter();
-            for (provider, symbol) in
-                matching.filter(|(_, symbol)| symbol.to_uppercase().contains(&wanted))
-            {
-                // A saved symbol no provider lists stays with the one shown,
-                // which is not asked for days it does not know.
-                let listed = !provider.is_empty();
-                let whose = Some(provider).filter(|one| !one.is_empty());
-                let whose = whose.unwrap_or(&shown);
-                let name = replay_provider(whose).1;
-                // Two providers' chips of one symbol are told apart by name.
-                let twice = markets.iter().filter(|one| one.1 == *symbol).count() > 1;
-                let label = if twice {
-                    format!("{symbol} · {name}")
-                } else {
-                    symbol.clone()
-                };
-                let selected = typed == *symbol && shown == *whose;
-                let chip =
-                    egui::Button::selectable(selected, egui::RichText::new(label).monospace());
-                if ui.add(chip).on_hover_text(name).clicked() {
-                    picked = Some((whose.clone(), symbol.clone(), listed));
-                }
-            }
-        });
-        if let Some((provider, symbol, listed)) = picked.filter(|(_, symbol, _)| !symbol.is_empty())
-        {
-            self.choose_market(&provider, &symbol);
-            if listed && !self.unserved() {
-                self.look_up();
-            }
-        }
     }
 
     fn draw_calendar(&mut self, ui: &mut egui::Ui) {

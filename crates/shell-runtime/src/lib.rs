@@ -36,7 +36,7 @@ pub mod launch_ops;
 pub mod layer_wiring;
 pub mod layout_adapter;
 pub mod lock_window;
-mod market_search;
+pub mod market_search;
 pub mod metrics;
 pub mod operator_home;
 pub mod orderflow_worker;

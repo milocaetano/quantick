@@ -117,7 +117,7 @@ fn dropdown(ui: &mut Ui, id: &str, shown: (&str, bool), options: &[&str]) -> Pic
     egui::InnerResponse::new(picked, button.response)
 }
 
-fn paint_row(ui: &mut Ui, row: &MarketRow, selected: bool) -> egui::Response {
+pub(super) fn paint_row(ui: &mut Ui, row: &MarketRow, selected: bool) -> egui::Response {
     let colors = theme::get(ui.ctx());
     let size = egui::vec2(ui.available_width(), ROW_PX);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());

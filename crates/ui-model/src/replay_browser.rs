@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 use quantick_control_wire::windows::{REPLAY_BROWSER, REPLAY_FORMAT_HELP};
 
 use quantick_replay::{Library, ProblemKind, SessionDate, SessionEntry};
+use quantick_workspace::market_list::{
+    CatalogMarket, MarketListing, MarketSnapshot, MarketStatus, Venue, VenueKind, list_markets,
+};
 
 #[derive(Debug, Default)]
 enum ScanSelection {
@@ -340,6 +343,78 @@ pub fn saved_days(library: &Library) -> Vec<SavedDay> {
             holed: entry.holed,
         };
     rows.into_iter().map(row).collect()
+}
+
+/// What the market field lists for `query`, through the New palette's own
+/// list: the chart's market and the saved ones first, each row with its
+/// source. `sources` holds the sources that download days, their markets and
+/// what the plugins answered, all keyed by provider; `named` names a source
+/// only the folder knows.
+#[must_use]
+pub fn market_list(
+    state: &State,
+    sources: &MarketSnapshot,
+    named: impl Fn(&str) -> String,
+    query: &str,
+) -> MarketListing {
+    let held = |provider: &str, symbol: &str| {
+        let mut saved = state.library.iter().flat_map(|library| &library.sessions);
+        saved.any(|entry| entry.symbol == symbol && entry.is_of(provider))
+    };
+    let chart = state.chart_market();
+    let mut world = sources.clone();
+    world.markets.clear();
+    world.extras.this_feed = chart.map_or_else(String::new, |chart| chart.0.to_owned());
+    for (provider, symbol) in &state.offered_markets {
+        let saved = held(provider, symbol);
+        if !world.venues.iter().any(|venue| venue.feed_id == *provider) {
+            // A source that downloads no days offers only what is saved.
+            if !saved {
+                continue;
+            }
+            let name = if provider.is_empty() {
+                "no source".to_owned()
+            } else {
+                named(provider)
+            };
+            world.venues.push(Venue {
+                feed_id: provider.clone(),
+                chip: name.chars().next().unwrap_or('?').to_ascii_uppercase(),
+                name,
+                kind: VenueKind::Live,
+                bar: None,
+                bridged: false,
+            });
+        }
+        let mut listed = sources.markets.iter();
+        let listed = listed.find(|one| one.feed_id == *provider && one.symbol == *symbol);
+        world.markets.push(listed.cloned().unwrap_or(CatalogMarket {
+            feed_id: provider.clone(),
+            symbol: symbol.clone(),
+            asset: symbol.clone(),
+            aliases: Vec::new(),
+            user_added: false,
+        }));
+        if saved || chart == Some((provider.as_str(), symbol.as_str())) {
+            let market = (provider.clone(), symbol.clone());
+            world.extras.opened.push(market);
+        }
+    }
+    let mut listing = list_markets(&world.world(), query);
+    listing.groups.retain_mut(|group| {
+        // Nothing is added to the config from here.
+        let had = group.rows.len();
+        group.rows.retain(|row| row.status != MarketStatus::Add);
+        for row in &mut group.rows {
+            if !matches!(row.status, MarketStatus::Found(_)) {
+                let saved = held(&row.feed_id, &row.symbol);
+                let note = if saved { "saved" } else { "" };
+                row.status = MarketStatus::Found(note.to_owned());
+            }
+        }
+        !group.rows.is_empty() || had == 0
+    });
+    listing
 }
 
 /// The intents the windows asked open of the browser, taking their asks.

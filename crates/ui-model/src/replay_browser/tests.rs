@@ -616,3 +616,44 @@ fn saved_days_are_one_row_per_source_symbol_and_day_newest_first() {
         ]
     );
 }
+
+#[test]
+fn the_market_field_offers_each_market_with_its_source_and_keeps_saved_days() {
+    let mut state = State::default();
+    let files = folder(&[("gone", "BTCUSDT", "20261231"), ("", "WINJ26", "20260313")]);
+    Model::update(&mut state, Intent::ScanCompleted(files));
+    // The chart's source downloads nothing and holds nothing: not offered.
+    state.observe_market(Some(("sim", "DEMO")), &[("bin", "BTCUSDT")]);
+    let venue = |id: &str| Venue {
+        feed_id: id.to_owned(),
+        name: id.to_owned(),
+        chip: 'B',
+        kind: VenueKind::Live,
+        bar: None,
+        bridged: false,
+    };
+    let sources = MarketSnapshot {
+        venues: vec![venue("bin")],
+        ..MarketSnapshot::default()
+    };
+    for (row, query, expected) in [
+        (
+            "saved first, then the sources' own",
+            "",
+            &["gone BTCUSDT saved", " WINJ26 saved", "bin BTCUSDT "][..],
+        ),
+        (
+            "every source of a typed market",
+            "btc",
+            &["gone BTCUSDT saved", "bin BTCUSDT "][..],
+        ),
+        ("nothing is added", "SOL", &[][..]),
+    ] {
+        let listing = market_list(&state, &sources, str::to_owned, query);
+        let rows: Vec<String> = listing
+            .rows()
+            .map(|one| format!("{} {} {}", one.feed_id, one.symbol, one.status.label()))
+            .collect();
+        assert_eq!(rows, expected, "{row}");
+    }
+}
