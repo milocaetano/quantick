@@ -99,7 +99,7 @@ impl BrowserPaint<'_, '_> {
                 cancel = ui.button("Cancel").clicked();
                 return;
             }
-            if !symbol.is_empty() && !panel.looked_up() && !panel.is_busy() {
+            if !unserved && !symbol.is_empty() && !panel.looked_up() && !panel.is_busy() {
                 look_up = ui.link(format!("Days from {source}")).clicked();
             }
             if !days && !symbol.is_empty() && !panel.is_busy() {
