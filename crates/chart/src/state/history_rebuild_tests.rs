@@ -1,4 +1,6 @@
 use super::*;
+use crate::pane_series::PaneSeriesRead;
+use crate::state::SpecSelector;
 use quantick_engine::Side;
 use quantick_engine::bar_registry::definitions::{TICK, TIME, VOLUME};
 use rust_decimal::Decimal;
@@ -55,4 +57,45 @@ fn cancellation_discards_a_partial_recut_without_touching_the_display() {
     );
     assert_eq!(displayed.trades().len(), 10);
     assert_eq!(displayed.trades()[0].agg_id, 10);
+}
+
+#[test]
+fn bars_made_beside_the_frame_are_the_ones_the_frame_would_make() {
+    let read = |state: &ChartState, made: Vec<_>| {
+        let spec = SpecSelector::new(*state.spec());
+        let series = PaneSeriesRead {
+            history_prefix: &[],
+            state,
+            spec: &spec,
+        };
+        (
+            series.closed_footprint_bars_after(made),
+            series.closed_footprint_bars(),
+        )
+    };
+    let mut displayed = ChartState::new(TICK.of(3));
+    displayed.set_footprint_enabled(true);
+    displayed.print_ranges_mut().want(true);
+    displayed
+        .print_ranges_mut()
+        .note_gaps(&[(4_500, 5_500)], None);
+    displayed.ingest_backfill(&(1..20).map(trade).collect::<Vec<_>>());
+    for (case, gap_moves) in [("unchanged", false), ("a gap since", true)] {
+        let rebuild = displayed.history_rebuild(Vec::new()).cut_by(TICK.of(2));
+        let mut recut = rebuild.run(|| false).unwrap();
+        if gap_moves {
+            displayed
+                .print_ranges_mut()
+                .note_gaps(&[(8_500, 9_500)], None);
+        }
+        recut.advance_history_revision(&displayed);
+        // A bar closed while the recut caught up.
+        recut.ingest_live(&trade(20));
+        recut.ingest_live(&trade(21));
+        let made = recut.take_replay();
+        assert_eq!(made.is_empty(), gap_moves, "{case}");
+        let (kept, fresh) = read(&recut, made);
+        assert_eq!(kept, fresh, "{case}");
+        assert!(recut.take_replay().is_empty(), "{case}: taken once");
+    }
 }

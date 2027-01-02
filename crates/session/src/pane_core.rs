@@ -493,8 +493,9 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// Replay the bars into the indicators alone: a ladder refold's need,
     /// and a script's that starts reading the book.
     pub(crate) fn replay_indicators(&mut self) {
+        let made = self.series.state.take_replay();
         self.indicator_worker.send(IndicatorCommand::Rebuild(
-            self.series_read().closed_footprint_bars(),
+            self.series_read().closed_footprint_bars_after(made),
             self.series_read().partial_footprint_bar(),
         ));
         self.publish_partial();

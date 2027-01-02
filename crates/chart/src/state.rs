@@ -80,6 +80,8 @@ pub struct ChartState {
     /// The venue's history of the first bar's bucket before its first print,
     /// merged into that bar (see [`venue_lead`]).
     venue_lead: venue_lead::VenueLead,
+    /// See [`Self::take_replay`]; with the series revision they were made on.
+    pub(crate) replay: Option<(u64, Vec<quantick_indicators::FootprintBar>)>,
 }
 
 impl ChartState {
@@ -103,6 +105,7 @@ impl ChartState {
             tape_reference_price: None,
             footprint_enabled: false,
             venue_lead: venue_lead::VenueLead::default(),
+            replay: None,
         }
     }
 
