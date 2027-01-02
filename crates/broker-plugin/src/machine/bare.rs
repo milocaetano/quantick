@@ -92,13 +92,13 @@ impl PluginCore {
                 .fold(Decimal::ZERO, Decimal::saturating_add);
             read != Some(contract.as_str()) && covered < net.abs()
         };
-        // The broker's last net there, with what filled since.
+        // The broker's last net there, alone and with what filled since: it may have them.
         let mut nets = self.open_on.clone();
         for (contract, filled) in &self.unnetted {
             let net = nets.entry(contract.clone()).or_default();
             *net = net.saturating_add(*filled);
         }
-        if let Some((contract, _)) = nets.iter().find(bare) {
+        if let Some((contract, _)) = self.open_on.iter().chain(&nets).find(bare) {
             return Some(format!("{contract}: {CLOSE_LAST_SEEN}"));
         }
         let apart = (self.protection.wants.keys()).find(|at| self.pair_is_apart_at(at));

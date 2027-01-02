@@ -502,6 +502,29 @@ fn limit_fills_away(side: Side, quantity: i64) -> Rig {
     rig
 }
 
+/// Long 4 with no stop, and 2 of it sold away by a limit. The net of 2 comes
+/// inferred after the fill, or stated before it.
+fn half_sold_away(inferred: bool) -> Rig {
+    let mut rig = holding(4);
+    let limit = OrderIntent::limit(Side::Sell, dec(2), dec(crate::rig::PRICE + 50));
+    let (_, placed) = rig.submit(limit);
+    rig.order(report(&placed, OrderStatus::Working, 0));
+    let mut rig = away(rig);
+    let net = PluginToHostMsg::PositionReport(PositionReport {
+        inferred,
+        ..position(2)
+    });
+    let fill = report(&placed, OrderStatus::Filled, 2);
+    if inferred {
+        rig.order(fill);
+        rig.say(net);
+    } else {
+        rig.say(net);
+        rig.order(fill);
+    }
+    rig
+}
+
 fn stop_fills_away() -> Rig {
     let (rig, set) = protected(2, stop_only());
     let mut rig = away(rig);
@@ -570,7 +593,17 @@ fn a_close_holds_for_a_fill_the_broker_said_no_net_for() {
             limit_fills_away(Side::Sell, 2),
             None,
         ),
-        ("the stop filled away", stop_fills_away(), None),
+        ("the stop filled away", stop_fills_away(), last_seen),
+        (
+            "inferred net after an exit",
+            half_sold_away(true),
+            last_seen,
+        ),
+        (
+            "stated net before the exit",
+            half_sold_away(false),
+            last_seen,
+        ),
         ("add already counted, shown", counted_add(), last_seen),
         ("net before the fill, left", net_first(false), last_seen),
         ("net before the fill, read since", net_first(true), None),
