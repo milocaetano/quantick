@@ -4,7 +4,6 @@ use eframe::egui;
 use quantick_appearance::Token;
 use quantick_appearance::panel_chrome::{self as chrome, BLOCK_PAD_PX};
 use quantick_engine::civil::parse_iso_date;
-use quantick_feed::replay_desk::Phase;
 use quantick_ui_model::replay_browser::{Intent, SavedDay, saved_list};
 
 use super::BrowserPaint;
@@ -110,9 +109,7 @@ impl BrowserPaint<'_, '_> {
         self.choose_market(&provider, &symbol);
         let panel = &mut self.view.io.get_data;
         // Choosing the market again stops its question: nobody refused it.
-        if !matches!(panel.phase, Phase::Probing) {
-            self.view.auto.withdrawn();
-        }
+        self.view.auto.withdrawn();
         if let Some(date) = parse_iso_date(&day) {
             panel.month = date.month_start();
         }

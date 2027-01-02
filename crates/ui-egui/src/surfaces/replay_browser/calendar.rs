@@ -83,7 +83,7 @@ impl BrowserPaint<'_, '_> {
         let day = panel.days.selection.only()?;
         let library = state.library.as_ref()?;
         let entry = library.day(&panel.provider, panel.symbol.trim(), day)?;
-        let tape = picked_tape(&state.saved_days, &entry.path)?;
+        let tape = picked_tape(&state.saved_days, &entry.path, &entry.size_label());
         Some((tape, entry.path.clone(), entry.detail_line()))
     }
 

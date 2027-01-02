@@ -354,10 +354,16 @@ pub struct PickedTape {
     pub again: bool,
 }
 
-/// `opens`, the file Play would open, among the saved rows.
+/// `opens`, the file Play would open, among the saved rows. A file the rows
+/// leave out, one naming no source, is a plain saved day of `size`.
 #[must_use]
-pub fn picked_tape(rows: &[SavedDay], opens: &Path) -> Option<PickedTape> {
-    let held = rows.iter().find(|row| row.path == opens)?;
+pub fn picked_tape(rows: &[SavedDay], opens: &Path, size: &str) -> PickedTape {
+    let Some(held) = rows.iter().find(|row| row.path == opens) else {
+        return PickedTape {
+            line: format!("Saved, {size}. Opens at once."),
+            again: false,
+        };
+    };
     let twin = |recorded: bool| {
         rows.iter().any(|row| {
             (&row.day, &row.symbol, &row.provider) == (&held.day, &held.symbol, &held.provider)
@@ -373,10 +379,10 @@ pub fn picked_tape(rows: &[SavedDay], opens: &Path) -> Option<PickedTape> {
     if !held.recorded && twin(true) {
         line.push_str(" A recording is listed too.");
     }
-    Some(PickedTape {
+    PickedTape {
         line,
         again: twin(false),
-    })
+    }
 }
 
 /// The folder's days, newest first: one row per source, symbol and day. A
