@@ -241,7 +241,11 @@ fn each_layer_switch_moves_exactly_one_owner() {
         );
     }
 
-    for layer in ChartLayer::ALL {
+    // Volume dots are always on, so they have no switch to flip.
+    for layer in ChartLayer::ALL
+        .into_iter()
+        .filter(|layer| *layer != ChartLayer::BubbleOverlapMerge)
+    {
         let before: Vec<bool> = ChartLayer::ALL
             .into_iter()
             .map(|other| window.layer_on(other))

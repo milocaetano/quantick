@@ -548,6 +548,8 @@ fn dragging_the_divider_resizes_the_lane_and_closes_at_the_edges() {
 #[test]
 fn zooming_the_lane_scales_its_window_and_stops_at_the_bounds() {
     let mut view = print_pane_on("BTCUSDT");
+    view.config.volume_dots.enabled = false;
+    view.commit_config_changes(HeatmapConfig::default());
     let bars = [bar(0, 8_000), bar(8_000, 16_000)];
     let unzoomed = view.live_lane_window_ms(&bars);
     assert_eq!(unzoomed, 8_000, "one typical bar of market time");
@@ -1108,6 +1110,8 @@ fn volume_dots_leave_the_live_strip_totals_alone() {
 #[test]
 fn volume_dots_draw_a_fixed_tape() {
     let mut view = print_pane_on("BTCUSDT");
+    view.config.volume_dots.enabled = false;
+    view.commit_config_changes(HeatmapConfig::default());
     let short = [bar(0, 1_000), bar(1_000, 2_000)];
     let long = [bar(0, 60_000), bar(60_000, 120_000)];
     let (off_short, off_long) = (

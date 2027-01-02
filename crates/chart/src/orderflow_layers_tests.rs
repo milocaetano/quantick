@@ -52,7 +52,9 @@ fn every_switch_reads_back_what_it_writes_and_nothing_else() {
             write_switch(&mut config, switch, !on);
             let before = config.clone();
             write_switch(&mut config, switch, on);
-            assert_eq!(switch_on(&config, switch), on, "{switch:?} written {on}");
+            // Volume dots read on whatever is written.
+            let reads = on || switch == S::OverlapMerge;
+            assert_eq!(switch_on(&config, switch), reads, "{switch:?} written {on}");
             for &other in switches.iter().filter(|other| **other != switch) {
                 assert_eq!(
                     switch_on(&config, other),

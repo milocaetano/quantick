@@ -287,7 +287,7 @@ fn the_chart_menu_leads_with_anchored_vwap_and_nests_display_controls() {
     assert!(
         ChartLayer::ALL
             .into_iter()
-            .filter(|layer| !layer.on_tape())
+            .filter(|layer| !layer.on_tape() && *layer != ChartLayer::BubbleOverlapMerge)
             .all(|layer| expanded_text.iter().any(|text| text == layer.label())),
         "opening chart layers exposes every existing chart toggle: {expanded_text:?}"
     );

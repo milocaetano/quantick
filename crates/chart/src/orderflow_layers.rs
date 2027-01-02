@@ -45,7 +45,8 @@ pub fn write_switch(config: &mut HeatmapConfig, switch: OrderflowSwitch, on: boo
         OrderflowSwitch::Bubbles => config.show_aggressions = on,
         OrderflowSwitch::Marks => config.live_lane.show_marks = on,
         OrderflowSwitch::Gaps => config.show_gaps = on,
-        OrderflowSwitch::OverlapMerge => config.volume_dots.enabled = on,
+        // Bubbles only draw as volume dots: a restored "off" reads as on.
+        OrderflowSwitch::OverlapMerge => config.volume_dots.enabled = true,
         OrderflowSwitch::TapeOnly => _ = config.live_lane.set_tape_only(on),
         OrderflowSwitch::NativeTape => config.live_lane.native_tape = on,
         OrderflowSwitch::BboLines => config.live_lane.bbo_lines = on,

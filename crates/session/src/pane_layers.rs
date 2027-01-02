@@ -13,7 +13,9 @@ use quantick_chart::style::ChartStyle;
 use quantick_chart::tick_membership::TickMembership;
 use quantick_chart_interaction::pane_menu::LayerFact;
 use quantick_drawings::{DrawingTool, Drawings};
-use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerEffect, LayerFacts, in_recipe};
+use quantick_layers::{
+    ChartLayer, LayerActions, LayerBlock, LayerEffect, LayerFacts, blocks, in_recipe,
+};
 use quantick_layers::{LayerSource, LayerState, LayerWrites, OrderflowSwitch, VisibilityWrite};
 use quantick_sources::config::FeedCapabilities;
 use quantick_stores::chart_layers::save_switches;
@@ -146,7 +148,7 @@ impl<F: FlowLayers> PaneLayerRead<'_, F> {
             .layers()
             .iter()
             .copied()
-            .filter(|layer| layer.on_tape() == on_tape)
+            .filter(|layer| layer.on_tape() == on_tape && blocks::held_on(layer.id()).is_none())
             .map(|layer| self.row(layer, capabilities, style))
             .collect()
     }

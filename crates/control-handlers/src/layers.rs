@@ -135,7 +135,8 @@ where
     ) -> Result<VisibilityResult, ControlError> {
         let (tab_id, pane_id) = (input.tab_id, input.pane_id);
         let before = chart_layer(host, tab_id, pane_id, &input.layer_id)?;
-        if let Some(blocked) = before.blocked {
+        let held = quantick_layers::blocks::held_on(&input.layer_id).filter(|_| !input.visible);
+        if let Some(blocked) = before.blocked.or(held) {
             let mut error =
                 ControlError::known(codes::CAPABILITY_UNAVAILABLE, blocked.explanation, false);
             error.context.details = Some(json!({ "reason": blocked.code }));

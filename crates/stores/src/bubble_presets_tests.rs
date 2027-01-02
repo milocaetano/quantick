@@ -260,10 +260,13 @@ fn tape_only_is_a_persisted_preset_mode_with_an_unchanged_default() {
     other.apply_to(&mut target);
     assert!(!target.live_lane.tape_only, "another look restores candles");
     plain_look().apply_to(&mut target);
-    assert!(!target.volume_dots.enabled, "a look without dots has none");
+    assert!(
+        target.volume_dots.enabled,
+        "the compiled defaults draw dots"
+    );
 }
 
-/// A look as the compiled defaults draw it: no dots, no tape of its own.
+/// A look as the compiled defaults draw it: no tape of its own.
 fn plain_look() -> BubblePreset {
     BubblePreset::capture("plain", &HeatmapConfig::default())
 }
@@ -519,7 +522,7 @@ fn a_save_writes_a_file_a_human_can_review() {
         cluster_ms: DEFAULT_BUBBLE_CLUSTER_MS,
         dust_merge_ms: DEFAULT_BUBBLE_DUST_MERGE_MS,
         candle_summary: false,
-        overlap_merge: false,
+        overlap_merge: true,
         volume_dot_full_quantity: quantick_orderflow::DEFAULT_VOLUME_DOT_FULL_QUANTITY,
         volume_dot_auto_full: true,
         volume_dot_ignore_opening_burst_in_scale: false,
@@ -562,4 +565,18 @@ fn a_save_writes_a_file_a_human_can_review() {
 fn a_malformed_file_is_reported_rather_than_parsed() {
     let error = parse("presets = [").expect_err("malformed");
     assert!(!error.to_string().is_empty());
+}
+
+#[test]
+fn a_saved_look_without_volume_dots_loads_as_volume_dots_and_keeps_the_rest() {
+    for switch in ["overlap_merge = false\n", ""] {
+        let text = format!(
+            "active = \"old\"\n\n[[presets]]\nname = \"old\"\ncluster_ms = 250\n\
+             candle_summary = true\n{switch}"
+        );
+        let file = parse(&text).expect("an existing file loads");
+        let look = &file.presets[0];
+        assert!(look.overlap_merge, "{switch:?}");
+        assert_eq!((look.cluster_ms, look.candle_summary), (250, true));
+    }
 }

@@ -402,12 +402,6 @@ const EDITS: &[Edit] = &[
         moves_win: true,
     },
     Edit {
-        name: "volume dots, by control call",
-        apply: |app, _| toggle_by_call(app, ChartLayer::BubbleOverlapMerge),
-        presets: Presets::Untouched,
-        moves_win: true,
-    },
-    Edit {
         name: "lane marks",
         apply: |app, _| toggle(app, ChartLayer::LaneMarks),
         presets: Presets::Untouched,
