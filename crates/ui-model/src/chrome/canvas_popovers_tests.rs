@@ -34,6 +34,7 @@ fn canvas_popovers_have_one_owner_across_toolbar_refresh() {
         capabilities: quantick_session::tab::test_support::shipped_capabilities(),
         dock_visible: false,
         lamps: Vec::new(),
+        record: None,
         paper: quantick_paper::desk::TradeBar {
             blocked: None,
             rule_locked: false,

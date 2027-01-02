@@ -267,6 +267,7 @@ fn the_toolbar_lays_out_against_a_real_context() {
                         dock_visible: true,
                         paper: flat_trade(true),
                         lamps: Vec::new(),
+                        record: None,
                     },
                 };
                 let actions = ctx.root_ui(|ui| draw(ui, &mut model));
@@ -316,6 +317,7 @@ fn a_quote_driven_feed_lays_the_toolbar_out_with_its_volume_widgets_disabled() {
                     // disabled state without asking anything of the app.
                     paper: flat_trade(false),
                     lamps: Vec::new(),
+                    record: None,
                 },
             };
             let actions = ctx.root_ui(|ui| draw(ui, &mut model));
@@ -418,6 +420,7 @@ fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::Clipp
                     dock_visible: true,
                     paper: paper.clone(),
                     lamps: Vec::new(),
+                    record: None,
                 },
             };
             let actions = ctx.root_ui(|ui| draw(ui, &mut model));
