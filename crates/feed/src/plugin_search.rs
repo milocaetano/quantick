@@ -96,16 +96,17 @@ fn remembered() -> MutexGuard<'static, Remembered> {
     last.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Whether a search may start this plugin: market data alone, with no terminal
-/// to wait on and nothing to log in with. A login is never spent on a search,
-/// and a program that sends orders is never started by one.
+/// Whether a search may start this plugin: market data alone, with nothing to
+/// log in with. A login is never spent on a search, and a program that sends
+/// orders is never started by one. One that bridges a desktop program is
+/// started too: the protocol bars its search from opening that program.
 #[must_use]
 pub fn startable(manifest: &PluginManifest) -> bool {
     let data_only = !manifest.capabilities.is_empty()
         && (manifest.capabilities.iter()).all(|one| *one == PluginCapabilityKind::MarketData);
     let logs_in = (manifest.settings.iter())
         .any(|setting| setting.required || setting.kind == SettingKind::Secret);
-    data_only && !manifest.bridged && !logs_in
+    data_only && !logs_in
 }
 
 /// What the plugins say of `query` now; never waits. Asks once typing pauses,

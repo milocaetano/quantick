@@ -237,7 +237,7 @@ On a market-data session the host drops a line it cannot read (also one over the
 | `unsubscribe_book` | `symbol: String` | Stop streaming L2 depth for `symbol`. |
 | `fetch_ohlcv` | `request_id: u64`, `symbol: String`, `interval_ms: i64`, `span_ms: i64`, `before_ms?: i64` | Request venue-native candle history, also for a symbol with no tape subscribed (quantick's daily exchange rates). Plugin answers with one or more `ohlcv_history` frames ending in `is_last: true`. |
 | `load_older` | `request_id: u64`, `symbol: String`, `before_ms: i64`, `count: usize` | Request up to `count` trades strictly older than `before_ms`. Plugin answers with `history_prepended`. |
-| `list_symbols` | `request_id: u64`, `query?: String` | Request available symbols matching optional `query`. Plugin answers with `symbols_list`. |
+| `list_symbols` | `request_id: u64`, `query?: String` | Request available symbols matching optional `query`. Plugin answers with `symbols_list`. A symbol search must not open another program. |
 | `shutdown` | *(none)* | Request graceful shutdown before the host closes the socket. |
 
 ### Plugin → Host (`PluginToHostMsg`)

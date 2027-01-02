@@ -293,6 +293,11 @@ def connect_terminal(symbol: str) -> None:
             hint="is the terminal running and logged in?",
         )
         raise BridgeExit
+    select_symbol(symbol)
+
+
+def select_symbol(symbol: str) -> None:
+    """Put `symbol` in Market Watch, on a terminal already attached."""
     info = mt5.symbol_info(symbol)
     if info is None:
         log(

@@ -214,11 +214,15 @@ def load_mt5():
         )
         raise SystemExit(2) from None
 
-    if not mt5.initialize():
-        code, message = mt5.last_error()
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
+    from quantick_bridge_attach import NOT_OPEN, attach
+
+    failed = attach(mt5)
+    if failed is not None:
+        code, message = failed
         refuse(
             "EXPORT_ATTACH_FAILED",
-            "quantick could not reach the MetaTrader 5 terminal",
+            NOT_OPEN if code is None else "quantick could not reach the MetaTrader 5 terminal",
             every_day=True,
             last_error_code=code,
             last_error_msg=message,

@@ -10,7 +10,8 @@ import json
 import time
 
 import quantick_bridge
-from quantick_bridge_core import BridgeExit, connect_terminal, log, mt5
+from quantick_bridge_attach import attach as attach_running
+from quantick_bridge_core import BridgeExit, log, mt5, select_symbol
 from quantick_bridge_rates import RatesMixin
 
 #: The timeframes quantick asks for: milliseconds and the package's constant.
@@ -29,8 +30,9 @@ def attach() -> None:
     if mt5 is None:
         log("BRIDGE_NO_MT5_PACKAGE", hint="pip install MetaTrader5")
         raise BridgeExit
-    if not mt5.initialize():
-        log("BRIDGE_TERMINAL_ATTACH_FAILED", mt5_error=str(mt5.last_error()))
+    failed = attach_running(mt5)
+    if failed is not None:
+        log("BRIDGE_TERMINAL_ATTACH_FAILED", mt5_error=str(failed))
         raise BridgeExit
 
 
@@ -57,7 +59,8 @@ def symbols(args: argparse.Namespace) -> dict:
 
 
 def candles(args: argparse.Namespace) -> dict:
-    connect_terminal(args.symbol)
+    attach()
+    select_symbol(args.symbol)
     quantick_bridge.set_clock_cache(args.clock_cache)
     offset_s = quantick_bridge.measure_utc_offset_s(args.symbol, None)
     # The asked interval, else the widest one that builds it, else M1.

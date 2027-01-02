@@ -1,0 +1,116 @@
+"""Reads attach only to a running terminal: `initialize` would launch one.
+
+Run: python plugins/metatrader/bridge/tests/test_attach.py
+"""
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+
+from harness import BRIDGE_DIR
+
+sys.path.insert(0, str(BRIDGE_DIR))
+sys.path.insert(0, str(BRIDGE_DIR.parent / "tools"))
+
+import export_session  # noqa: E402
+import quantick_bridge_attach as attaching  # noqa: E402
+import quantick_bridge_core  # noqa: E402
+import quantick_plugin_query as query  # noqa: E402
+import record_ticks  # noqa: E402
+
+
+class Package(types.SimpleNamespace):
+    """A `MetaTrader5` package that notes every `initialize`."""
+
+    def __init__(self, attaches=()):
+        super().__init__()
+        self.asked = []
+        self.attaches = attaches
+
+    def initialize(self, path=None):
+        self.asked.append(path)
+        return path in self.attaches
+
+    def last_error(self):
+        return (-10005, "IPC timeout")
+
+    def shutdown(self):
+        pass
+
+
+@contextlib.contextmanager
+def machine(package, running):
+    """`package` as `MetaTrader5`, on a machine running the terminals given."""
+    saved = (attaching.running_terminals, query.mt5, quantick_bridge_core.mt5,
+             sys.modules.get("MetaTrader5"), sys.argv)
+    attaching.running_terminals = lambda: list(running)
+    query.mt5 = quantick_bridge_core.mt5 = package
+    sys.modules["MetaTrader5"] = package
+    said = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(said), contextlib.redirect_stdout(io.StringIO()):
+            yield said
+    finally:
+        (attaching.running_terminals, query.mt5, quantick_bridge_core.mt5,
+         sys.modules["MetaTrader5"], sys.argv) = saved
+
+
+class AttachTests(unittest.TestCase):
+    def test_no_terminal_running_is_said_and_initialize_is_never_called(self):
+        candles = ["candles", "--symbol", "WING27", "--interval-ms", "60000", "--span-ms", "60000"]
+        with tempfile.TemporaryDirectory() as tmp:
+            ticks = ["record_ticks.py", "--out", str(Path(tmp) / "ticks.ndjson")]
+
+            def record():
+                sys.argv = ticks
+                return record_ticks.main()
+
+            def download():
+                with self.assertRaises(SystemExit) as stopped:
+                    export_session.load_mt5()
+                return stopped.exception.code
+
+            for row, read in [
+                ("symbols", lambda: query.main(["symbols"])),
+                ("candles", lambda: query.main(candles)),
+                ("past days", download),
+                ("recorded ticks", record),
+            ]:
+                package = Package()
+                with machine(package, []) as said:
+                    self.assertEqual(read(), 2, row)
+                self.assertEqual(package.asked, [], row)
+                self.assertIn(attaching.NOT_OPEN, said.getvalue(), row)
+            with machine(Package(), []) as said:
+                with self.assertRaises(SystemExit):
+                    export_session.load_mt5()
+            self.assertEqual(json.loads(said.getvalue())["headline"], attaching.NOT_OPEN)
+
+    def test_only_running_terminals_are_named_until_one_attaches(self):
+        running = ["C:/A/terminal64.exe", "C:/B/terminal64.exe", "C:/C/terminal64.exe"]
+        package = Package(attaches=running[1:])
+        with machine(package, running):
+            self.assertIsNone(attaching.attach(package))
+        self.assertEqual(package.asked, running[:2])
+
+        package = Package()
+        with machine(package, running[:1]):
+            self.assertEqual(attaching.attach(package), (-10005, "IPC timeout"))
+        self.assertEqual(package.asked, running[:1])
+
+    @unittest.skipUnless(os.name == "nt", "the package is Windows only")
+    def test_a_running_program_is_listed_with_its_path(self):
+        name = os.path.basename(sys.executable)
+        found = attaching.running_terminals(name)
+        self.assertTrue(found, name)
+        self.assertTrue(all(os.path.basename(path).lower() == name.lower() for path in found))
+        self.assertEqual(attaching.running_terminals("no-such-program.exe"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

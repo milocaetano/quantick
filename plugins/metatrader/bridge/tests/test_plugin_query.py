@@ -14,6 +14,7 @@ from harness import BRIDGE_DIR, FakeTerminal
 sys.path.insert(0, str(BRIDGE_DIR))
 
 import quantick_bridge  # noqa: E402
+import quantick_bridge_attach  # noqa: E402
 import quantick_bridge_core  # noqa: E402
 import quantick_bridge_rates  # noqa: E402
 import quantick_plugin_query as query  # noqa: E402
@@ -24,7 +25,7 @@ OFFSET_S = -10_800
 class Terminal(FakeTerminal):
     TIMEFRAME_M5 = 5
 
-    def initialize(self):
+    def initialize(self, _path):
         return True
 
     def shutdown(self):
@@ -37,7 +38,11 @@ class Terminal(FakeTerminal):
         return [types.SimpleNamespace(name="WIN$N", description="Mini index", trade_tick_size=5.0)]
 
 
-def run(terminal, argv):
+def run(terminal, argv, running=("terminal64.exe",)):
+    listed, quantick_bridge_attach.running_terminals = (
+        quantick_bridge_attach.running_terminals,
+        lambda: list(running),
+    )
     saved = []
     for module in (query, quantick_bridge_core, quantick_bridge_rates, quantick_bridge):
         saved.append((module, module.mt5))
@@ -54,6 +59,7 @@ def run(terminal, argv):
         quantick_bridge.measure_utc_offset_s = measured
         for module, mt5 in saved:
             module.mt5 = mt5
+        quantick_bridge_attach.running_terminals = listed
     return code, json.loads(out.getvalue()) if out.getvalue() else None
 
 
