@@ -65,6 +65,7 @@ impl Host {
                 kind: VenueKind::Live,
                 bar: Some("tick:50".to_owned()),
                 bridged: false,
+                missing: None,
             }],
             open: vec![OpenMarket {
                 tab_id: 5,

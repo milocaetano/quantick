@@ -119,7 +119,12 @@ impl MarketPalette {
     pub fn selected_row<'l>(&self, listing: &'l MarketListing) -> Option<&'l MarketRow> {
         (self.selected)
             .and_then(|index| listing.selectable().nth(index))
-            .or_else(|| listing.selectable().find(|row| !row.is_roll()))
+            .or_else(|| {
+                let usual = |row: &&MarketRow| row.missing.is_none() || !row.tabs.is_empty();
+                let plain = || listing.selectable().filter(|row| !row.is_roll());
+                // With every match blocked, Enter on one says what to do.
+                plain().find(usual).or_else(|| plain().next())
+            })
     }
 
     /// The selected row's index among the selectable rows.
@@ -287,11 +292,12 @@ impl MarketPalette {
             return PrimaryAction::Run.label();
         }
         let bar = self.bar(listing);
-        let chosen = self
-            .selected_row(listing)
-            .and_then(|row| self.action(row, &bar));
+        let row = self.selected_row(listing);
+        let blocked = row.is_some_and(|row| row.missing.is_some());
+        let chosen = row.and_then(|row| self.action(row, &bar));
         match (chosen, &self.switching) {
             (Some(action), _) => action.label(),
+            (None, _) if blocked => "Cannot open".to_owned(),
             (None, Some(_)) => "Switch".to_owned(),
             (None, None) => PrimaryAction::Open.label(),
         }

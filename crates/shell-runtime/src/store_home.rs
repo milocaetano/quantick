@@ -33,6 +33,9 @@ pub fn load_plugins(config: &mut AppConfig, home: Option<PathBuf>) {
     quantick_feed::plugin::configure_installed_plugins(
         config.load_installed_plugins_from_home(home),
     );
+    let feeds = config.feeds.iter();
+    let missing = feeds.filter_map(|feed| Some((feed.provider.clone(), feed.missing.clone()?)));
+    quantick_feed::plugin::configure_missing_plugins(missing);
 }
 
 pub fn resolve(file: &str, captured: impl Fn(&str) -> Option<OsString>) -> PathBuf {

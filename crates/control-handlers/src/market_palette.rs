@@ -26,7 +26,7 @@ use quantick_control_wire::market_palette::{
     CatalogRemoveInput, CatalogRemoveResult, MARKET_LIST, MARKET_OPEN, MARKET_PALETTE_OPEN,
     MAX_LISTED_MARKETS, MarketKind, MarketListGroup, MarketListInput, MarketListResult,
     MarketListRow, MarketListStatus, MarketOpenInput, MarketOpenResult, MarketPaletteOpenInput,
-    MarketPaletteOpenResult, OPEN_COMMAND, PALETTE_OPENED_EVENT_KIND,
+    MarketPaletteOpenResult, MarketPluginMissing, OPEN_COMMAND, PALETTE_OPENED_EVENT_KIND,
 };
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
 use quantick_operability::{Mapping, Source, UiBehaviour};
@@ -36,7 +36,7 @@ use quantick_stores::market_list::{
     tab_refusal,
 };
 use quantick_stores::symbol_catalog::{CatalogRefusal, SymbolCatalog};
-use quantick_workspace::market_list::SearchExtras;
+use quantick_workspace::market_list::{PluginMissing, SearchExtras};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
@@ -528,6 +528,8 @@ fn listed_row(row: &MarketRow) -> MarketListRow {
             MarketStatus::Closed(at) => MarketListStatus::Closed { at: at.clone() },
             MarketStatus::Replay => MarketListStatus::Replay,
             MarketStatus::ComingSoon => MarketListStatus::ComingSoon,
+            // `plugin_missing` says it; the states are a released contract.
+            MarketStatus::Missing(_) => MarketListStatus::Live,
             MarketStatus::Add | MarketStatus::Found(_) => MarketListStatus::Add,
             MarketStatus::ThisTab => MarketListStatus::ThisTab,
             MarketStatus::Roll { from, refused } => MarketListStatus::Roll {
@@ -535,6 +537,12 @@ fn listed_row(row: &MarketRow) -> MarketListRow {
                 refused: *refused,
             },
         },
+        plugin_missing: row.missing.as_ref().map(|missing| match missing.why {
+            PluginMissing::Off => MarketPluginMissing::PluginOff,
+            PluginMissing::NotInstalled | PluginMissing::Unreadable => {
+                MarketPluginMissing::NotInstalled
+            }
+        }),
         bar: row.bar.clone(),
         context_bars: row.context_bars.clone(),
         description: match &row.status {

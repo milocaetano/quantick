@@ -631,6 +631,7 @@ fn the_market_field_offers_each_market_with_its_source_and_keeps_saved_days() {
         kind: VenueKind::Live,
         bar: None,
         bridged: false,
+        missing: None,
     };
     let sources = MarketSnapshot {
         venues: vec![venue("bin"), venue("mt")],

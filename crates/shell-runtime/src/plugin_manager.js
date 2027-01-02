@@ -20,7 +20,13 @@ function wrap(words, width, unit) {
   return lines;
 }
 
-function notes(plugin, rows) {
+const PUT = "put its folder in the plugins folder of quantick's data folder and restart.";
+
+function notes(plugin, rows, unread) {
+  if (plugin.not_installed) {
+    const state = unread ? "Not installed, or its folder could not be read" : "Not installed";
+    return [[`${state}. To add it, ${PUT}`, "bad"]];
+  }
   const out = [[plugin.description || "", "dim"]];
   if (plugin.doors.includes("program")) out.push(["A program. It is set in the config file.", "dim"]);
   else if (!plugin.doors.includes("scripts") && !plugin.doors.includes("feed")) out.push(["Built into quantick.", "dim"]);
@@ -38,7 +44,10 @@ screen({
 
   drawer(view) {
     const { width, unit } = view;
-    const all = listOf(view);
+    const listed = listOf(view);
+    const all = listed.filter((p) => !p.not_installed);
+    const absent = listed.filter((p) => p.not_installed);
+    const unread = ((view.data[LIST] || {}).problems || []).length > 0;
     const active = all.filter((p) => p.on);
     const tab = (view.memo || {}).tab === "active" ? "active" : "installed";
     const rows = (view.data[ROWS] || {}).locks || [];
@@ -59,7 +68,7 @@ screen({
       shapes.push(["press", x, y, width / 2 - 4, line, `tab/${id}`, name]);
     });
     y += line + 8;
-    for (const plugin of tab === "active" ? active : all) {
+    for (const plugin of tab === "active" ? active : [...all, ...absent]) {
       if (typeof plugin.on === "boolean") {
         const word = plugin.on ? "off" : "on";
         shapes.push(["box", 0, y + 2, 30, unit, plugin.on ? "accent" : "panel"]);
@@ -71,14 +80,14 @@ screen({
         shapes.push(["press", width - 24, y, 24, line, `gear/${plugin.id}`, `Settings of ${plugin.name}`]);
       }
       text(40, `${plugin.name}  ${plugin.version}`, "text", plugin.settings ? width - 28 : width);
-      for (const [words, ink] of notes(plugin, rows)) text(40, words, ink);
+      for (const [words, ink] of notes(plugin, rows, unread)) text(40, words, ink);
       y += 8;
     }
     const read = view.data[LIST] || {};
     const problems = tab === "installed" ? read.problems || [] : [];
     for (const problem of read.error ? [read.error] : problems) text(0, problem, "bad");
     if (!all.some((p) => p.doors.includes("scripts") || p.doors.includes("program"))) {
-      text(0, "To add one, put its folder in the plugins folder of quantick's data folder and restart.", "dim");
+      text(0, `To add one, ${PUT}`, "dim");
     }
     return { height: y, shapes };
   },

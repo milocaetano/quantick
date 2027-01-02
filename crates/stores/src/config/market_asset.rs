@@ -204,6 +204,7 @@ impl AppConfig {
                 // takes the active tab's, as `adopt_tab` decides.
                 bar: (self.startup_spec_for(&feed.id)).map(|spec| spec.to_config_string()),
                 bridged: feed.manifest().bridged,
+                missing: feed.missing.clone(),
             })
             .collect();
         let markets = self

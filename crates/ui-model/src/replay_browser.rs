@@ -389,6 +389,8 @@ pub fn market_list(
                 kind: VenueKind::Live,
                 bar: None,
                 bridged: false,
+                // Only saved days of it are offered: they play without it.
+                missing: None,
             });
         }
         let mut listed = sources.markets.iter();

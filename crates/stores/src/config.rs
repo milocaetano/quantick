@@ -558,6 +558,7 @@ impl AppConfig {
             // What ships still loads, on, with nothing read or kept.
             let shipped = crate::plugins::PluginRegistry::shipped();
             self.register_installed_plugins(&shipped);
+            self.mark_missing_plugins(&shipped);
             return shipped.enabled_manifests();
         };
         let root = home.join("plugins");
@@ -566,11 +567,23 @@ impl AppConfig {
         let registry = crate::plugins::PluginRegistry::discover(&root);
         let declared = self.feeds.len();
         self.register_installed_plugins(&registry);
+        let named = self.feeds.iter();
+        crate::plugins::set_named_providers(
+            named.map(|feed| (feed.provider.as_str(), feed.name.as_str())),
+        );
         let (declared, said) = self.apply_switches(&registry, declared);
+        self.mark_missing_plugins(&registry);
         registry.report(said);
         let added = symbols_file::load(&home.join(symbols_file::SYMBOLS_FILE));
         self.merge_plugin_additions(declared, &added);
         registry.enabled_manifests()
+    }
+
+    /// Say on each feed that stays listed why it cannot stream.
+    fn mark_missing_plugins(&mut self, registry: &crate::plugins::PluginRegistry) {
+        for feed in &mut self.feeds {
+            feed.missing = registry.missing(&feed.provider);
+        }
     }
 
     /// How far behind feed `id` a chart may fall; defaults for an unknown feed.
