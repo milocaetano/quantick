@@ -537,13 +537,12 @@ fn listed_row(row: &MarketRow) -> MarketListRow {
                 refused: *refused,
             },
         },
-        plugin_missing: match row.status {
-            MarketStatus::Missing(PluginMissing::Off) => Some(MarketPluginMissing::PluginOff),
-            MarketStatus::Missing(PluginMissing::NotInstalled) => {
-                Some(MarketPluginMissing::NotInstalled)
+        plugin_missing: row.missing.as_ref().map(|missing| match missing.why {
+            PluginMissing::Off => MarketPluginMissing::PluginOff,
+            PluginMissing::NotInstalled | PluginMissing::Unreadable => {
+                MarketPluginMissing::NotInstalled
             }
-            _ => None,
-        },
+        }),
         bar: row.bar.clone(),
         context_bars: row.context_bars.clone(),
         description: match &row.status {

@@ -3,7 +3,9 @@
 //! query no market matches.
 
 use super::copy::{REPLAY_CHIP, REPLAY_VENUE};
-use super::world::{CatalogMarket, MarketWorld, OpenMarket, PluginMissing, Venue, VenueKind};
+use super::world::{
+    CatalogMarket, MarketWorld, MissingPlugin, OpenMarket, PluginMissing, Venue, VenueKind,
+};
 
 /// What a row says about its market.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,7 +18,7 @@ pub enum MarketStatus {
     Closed(String),
     Replay,
     ComingSoon,
-    /// The venue's plugin is off or not installed: Enter says what to do.
+    /// The venue's plugin is off or not installed, and no tab shows it.
     Missing(PluginMissing),
     /// A no-match row that adds the query to a venue.
     Add,
@@ -83,6 +85,8 @@ pub struct MarketRow {
     pub symbol: String,
     pub asset: String,
     pub user_added: bool,
+    /// Why no tab can be opened on it; an open one is still focused.
+    pub missing: Option<MissingPlugin>,
     /// The bar the market remembers, as [`market_bar`](super::market_bar)
     /// answers; `None` when a tab opened from here takes the active tab's.
     pub bar: Option<String>,
@@ -113,13 +117,10 @@ impl MarketRow {
         self.kind != VenueKind::ComingSoon && self.status != MarketStatus::ThisTab && !refused
     }
 
-    /// Why choosing this row would open a tab that cannot work, and what to
-    /// do; such a row is picked only to be told.
+    /// Why no tab can be opened on it, and what to do.
     #[must_use]
-    pub fn blocked(&self) -> Option<&str> {
-        matches!(self.status, MarketStatus::Missing(_))
-            .then_some(self.hover.as_deref())
-            .flatten()
+    pub fn blocked(&self) -> Option<String> {
+        self.missing.as_ref().map(MissingPlugin::advice)
     }
 
     /// The switch palette's roll row, which Enter never lands on by default.
@@ -190,6 +191,7 @@ pub(super) fn catalog_row(world: &MarketWorld<'_>, market: &CatalogMarket) -> Op
         symbol: market.symbol.clone(),
         asset: market.asset.clone(),
         user_added: market.user_added,
+        missing: venue.missing.clone(),
         bar: (tabs.first().map(|tab| tab.bar.clone()))
             .or_else(|| closed.map(|closed| closed.bar.clone()))
             .or_else(|| venue.bar.clone()),
@@ -203,13 +205,10 @@ pub(super) fn catalog_row(world: &MarketWorld<'_>, market: &CatalogMarket) -> Op
         tabs: Vec::new(),
         hover: None,
     };
-    if let Some((plugin, why)) = &venue.missing {
-        row.status = MarketStatus::Missing(*why);
-        row.hover = Some(why.advice(plugin));
-    } else if venue.kind == VenueKind::ComingSoon {
+    if venue.kind == VenueKind::ComingSoon {
         row.status = MarketStatus::ComingSoon;
     } else if let Some(tab) = tabs.first() {
-        if venue.bridged && !tab.streaming {
+        if venue.bridged && !tab.streaming && venue.missing.is_none() {
             row.status = MarketStatus::WaitingForBridge;
             row.hover = Some(format!(
                 "Waiting for bridge \u{b7} attach the Quantick EA to {} in MetaTrader",
@@ -220,6 +219,9 @@ pub(super) fn catalog_row(world: &MarketWorld<'_>, market: &CatalogMarket) -> Op
             row.price.clone_from(&tab.price);
             row.trades_per_s = tab.trades_per_s;
         }
+    } else if let Some(missing) = &venue.missing {
+        row.status = MarketStatus::Missing(missing.why);
+        row.hover = Some(missing.advice());
     } else if let Some(closed) = closed {
         row.status = MarketStatus::Closed(closed.at.clone());
         row.price.clone_from(&closed.price);
@@ -238,6 +240,7 @@ pub(super) fn replay_row(tab: &OpenMarket) -> MarketRow {
         symbol: tab.symbol.clone(),
         asset: tab.asset.clone(),
         user_added: false,
+        missing: None,
         bar: Some(tab.bar.clone()),
         context_bars: tab.context_bars.clone(),
         status: MarketStatus::Replay,
@@ -259,6 +262,7 @@ pub(super) fn add_row(venue: &Venue, symbol: &str) -> MarketRow {
         symbol: symbol.to_owned(),
         asset: symbol.to_owned(),
         user_added: false,
+        missing: None,
         bar: venue.bar.clone(),
         context_bars: Vec::new(),
         status: MarketStatus::Add,

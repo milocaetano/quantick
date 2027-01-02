@@ -22,8 +22,11 @@ function wrap(words, width, unit) {
 
 const PUT = "put its folder in the plugins folder of quantick's data folder and restart.";
 
-function notes(plugin, rows) {
-  if (plugin.not_installed) return [[`Not installed. To add it, ${PUT}`, "bad"]];
+function notes(plugin, rows, unread) {
+  if (plugin.not_installed) {
+    const state = unread ? "Not installed, or its folder could not be read" : "Not installed";
+    return [[`${state}. To add it, ${PUT}`, "bad"]];
+  }
   const out = [[plugin.description || "", "dim"]];
   if (plugin.doors.includes("program")) out.push(["A program. It is set in the config file.", "dim"]);
   else if (!plugin.doors.includes("scripts") && !plugin.doors.includes("feed")) out.push(["Built into quantick.", "dim"]);
@@ -44,6 +47,7 @@ screen({
     const listed = listOf(view);
     const all = listed.filter((p) => !p.not_installed);
     const absent = listed.filter((p) => p.not_installed);
+    const unread = ((view.data[LIST] || {}).problems || []).length > 0;
     const active = all.filter((p) => p.on);
     const tab = (view.memo || {}).tab === "active" ? "active" : "installed";
     const rows = (view.data[ROWS] || {}).locks || [];
@@ -76,7 +80,7 @@ screen({
         shapes.push(["press", width - 24, y, 24, line, `gear/${plugin.id}`, `Settings of ${plugin.name}`]);
       }
       text(40, `${plugin.name}  ${plugin.version}`, "text", plugin.settings ? width - 28 : width);
-      for (const [words, ink] of notes(plugin, rows)) text(40, words, ink);
+      for (const [words, ink] of notes(plugin, rows, unread)) text(40, words, ink);
       y += 8;
     }
     const read = view.data[LIST] || {};

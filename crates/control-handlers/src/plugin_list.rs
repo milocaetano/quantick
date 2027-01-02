@@ -86,9 +86,10 @@ fn not_installed<'a>(
     registry: &'a PluginRegistry,
     named: &'a [(String, String)],
 ) -> impl Iterator<Item = PluginView> + 'a {
-    let absent = named
-        .iter()
-        .filter(|(id, _)| registry.missing(id) == Some(PluginMissing::NotInstalled));
+    let absent = named.iter().filter(|(id, _)| {
+        let missing = registry.missing(id);
+        missing.is_some_and(|missing| missing.why != PluginMissing::Off)
+    });
     absent.map(|(id, name)| PluginView {
         id: id.clone(),
         name: name.clone(),

@@ -58,7 +58,7 @@ impl PrimaryAction {
 /// chosen there: the tab's own market, a coming-soon venue, a recording.
 #[must_use]
 pub fn switch_action(row: &MarketRow) -> Option<PrimaryAction> {
-    if !row.selectable() || row.blocked().is_some() || row.kind == VenueKind::Replay {
+    if !row.selectable() || row.missing.is_some() || row.kind == VenueKind::Replay {
         return None;
     }
     Some(match &row.status {
@@ -143,6 +143,7 @@ impl SwitchTarget {
             symbol: roll.target.clone(),
             asset,
             user_added: false,
+            missing: None,
             bar: None,
             context_bars: Vec::new(),
             status: MarketStatus::Roll {
@@ -218,14 +219,14 @@ pub struct SwitchChoice {
 /// `None` on a row that cannot be chosen.
 #[must_use]
 pub fn primary_action(row: &MarketRow, bar: &str, workspace: &str) -> Option<PrimaryAction> {
-    if !row.selectable() || row.blocked().is_some() {
+    if !row.selectable() {
         return None;
     }
     let focus = |tab: &OpenMarket| PrimaryAction::Focus {
         tab_id: tab.tab_id,
         position: tab.position,
     };
-    Some(match (&row.status, row.kind) {
+    let action = match (&row.status, row.kind) {
         (MarketStatus::Add | MarketStatus::Found(_), _) => PrimaryAction::AddAndOpen {
             symbol: row.symbol.clone(),
         },
@@ -235,7 +236,10 @@ pub fn primary_action(row: &MarketRow, bar: &str, workspace: &str) -> Option<Pri
             None if row.tabs.is_empty() => PrimaryAction::Open,
             None => PrimaryAction::OpenSecond,
         },
-    })
+    };
+    // Focusing opens nothing.
+    let opens = !matches!(action, PrimaryAction::Focus { .. });
+    (row.missing.is_none() || !opens).then_some(action)
 }
 
 /// A market, a bar and a workspace to open it on.
@@ -287,19 +291,20 @@ impl MarketSnapshot {
                 symbol: symbol.to_owned(),
                 feed_id: feed_id.to_owned(),
             })?;
-        if let Some(why) = row.blocked() {
-            return Err(OpenChoiceError::Blocked {
-                why: why.to_owned(),
-            });
-        }
         let workspace = workspace.unwrap_or_else(|| DEFAULT_WORKSPACE.to_owned());
         self.check_workspace(&workspace)?;
         let inherit_bar = bar.is_none() && row.bar.is_none();
         let bar = bar.or(row.bar).or_else(|| self.inherited_bar.clone());
+        let bar = bar.unwrap_or_default();
+        if let Some(why) = row.missing.as_ref()
+            && focus_target(&self.open, feed_id, symbol, &bar, &workspace).is_none()
+        {
+            return Err(OpenChoiceError::Blocked { why: why.advice() });
+        }
         Ok(OpenChoice {
             feed_id: feed_id.to_owned(),
             symbol: symbol.to_owned(),
-            bar: bar.unwrap_or_default(),
+            bar,
             context_bars: row.context_bars,
             inherit_bar,
             workspace,

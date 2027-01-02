@@ -47,12 +47,13 @@ impl MarketPalette {
         }
         self.refusal = None;
         let row = self.selected_row(listing)?;
-        if let Some(why) = row.blocked() {
-            self.refuse(why.to_owned());
-            return None;
-        }
         let bar = self.bar(listing);
-        let action = primary_action(row, &bar, &self.workspace)?;
+        let Some(action) = primary_action(row, &bar, &self.workspace) else {
+            if let Some(why) = row.blocked() {
+                self.refuse(why);
+            }
+            return None;
+        };
         let choice = OpenChoice {
             feed_id: row.feed_id.clone(),
             symbol: row.symbol.clone(),
@@ -79,11 +80,12 @@ impl MarketPalette {
         self.refusal = None;
         let target = self.switching.as_ref()?;
         let row = self.selected_row(listing)?;
-        if let Some(why) = row.blocked() {
-            self.refuse(why.to_owned());
+        let Some(action) = switch_action(row) else {
+            if let Some(why) = row.blocked() {
+                self.refuse(why);
+            }
             return None;
-        }
-        let action = switch_action(row)?;
+        };
         if let PrimaryAction::Roll { .. } = action {
             return Some(PaletteIntent::Roll {
                 tab_id: target.tab_id,

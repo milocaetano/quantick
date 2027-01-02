@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 
 use quantick_sources::config::built_in_providers;
 use quantick_sources::plugin::{PluginFeed, PluginManifest, validate_plugin_id};
-use quantick_workspace::market_list::PluginMissing;
+use quantick_workspace::market_list::{MissingPlugin, PluginMissing};
 use serde::{Deserialize, Serialize};
 
 /// Filename of each plugin's static manifest inside its install directory.
@@ -399,20 +399,38 @@ impl PluginRegistry {
     }
 
     /// Why no feed of `provider` can stream, from what is installed and
-    /// switched; `None` when one can. A built-in provider switched off has no
-    /// feeds left to ask for.
+    /// switched; `None` when an enabled plugin answers it. A built-in provider
+    /// switched off has no feeds left to ask for.
     #[must_use]
-    pub fn missing(&self, provider: &str) -> Option<PluginMissing> {
+    pub fn missing(&self, provider: &str) -> Option<MissingPlugin> {
         let installed = self.installed.iter();
-        let mut answers = installed
+        let answers: Vec<&InstalledPlugin> = installed
             .filter(|plugin| plugin.manifest.answers(provider))
-            .peekable();
-        if answers.peek().is_none() {
-            let built_in = built_in_providers().iter().any(|one| one.id == provider);
-            return (!built_in).then_some(PluginMissing::NotInstalled);
+            .collect();
+        if answers.iter().any(|one| self.is_on(&one.manifest.id)) {
+            return None;
         }
-        let on = self.is_on(provider) && answers.any(|one| self.is_on(&one.manifest.id));
-        (!on).then_some(PluginMissing::Off)
+        let own = answers.iter().find(|one| one.manifest.id == provider);
+        if let Some(off) = own.or_else(|| answers.first()) {
+            return Some(MissingPlugin {
+                plugin: off.manifest.name.clone(),
+                why: PluginMissing::Off,
+            });
+        }
+        if built_in_providers().iter().any(|one| one.id == provider) {
+            return None;
+        }
+        let mut problems = self.diagnostics.iter();
+        let unread = problems.any(|problem| {
+            !problem.path.ends_with(PLUGINS_STATE_FILE) && !self.loaded(&problem.path)
+        });
+        Some(MissingPlugin {
+            plugin: provider.to_owned(),
+            why: match unread {
+                true => PluginMissing::Unreadable,
+                false => PluginMissing::NotInstalled,
+            },
+        })
     }
 
     /// The built-in providers, each with whether it is on. An installed plugin

@@ -149,6 +149,7 @@ pub enum MarketKind {
 pub enum MarketPluginMissing {
     /// Its plugin is installed and switched off.
     PluginOff,
+    /// Not installed, or its folder could not be read.
     NotInstalled,
 }
 
@@ -192,7 +193,7 @@ pub struct MarketListRow {
     pub user_added: bool,
     pub status: MarketListStatus,
     /// Present when the venue's plugin is off or not installed: `market.open`
-    /// refuses the row, whatever `status` says.
+    /// opens no tab on the row, whatever `status` says; one open is focused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_missing: Option<MarketPluginMissing>,
     /// The bar `market.open` opens it on when none is named; absent when a

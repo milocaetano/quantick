@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use quantick_stores::config::AppConfig;
 use quantick_stores::home::CockpitStore;
 use quantick_ui_model::store_home::{StoreHome, store_path};
-use quantick_workspace::market_list::PluginMissing;
 
 use crate::operator_home::operator_paths;
 
@@ -34,9 +33,9 @@ pub fn load_plugins(config: &mut AppConfig, home: Option<PathBuf>) {
     quantick_feed::plugin::configure_installed_plugins(
         config.load_installed_plugins_from_home(home),
     );
-    let off = config.feeds.iter();
-    let off = off.filter(|feed| feed.missing == Some(PluginMissing::Off));
-    quantick_feed::plugin::configure_off_providers(off.map(|feed| feed.provider.clone()));
+    let feeds = config.feeds.iter();
+    let missing = feeds.filter_map(|feed| Some((feed.provider.clone(), feed.missing.clone()?)));
+    quantick_feed::plugin::configure_missing_plugins(missing);
 }
 
 pub fn resolve(file: &str, captured: impl Fn(&str) -> Option<OsString>) -> PathBuf {

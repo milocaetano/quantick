@@ -7,6 +7,7 @@
 //! plugin process, and automatically shuts it down when the last tab closes.
 
 use quantick_engine::invariant::Invariant;
+use quantick_workspace::market_list::{MissingPlugin, PluginMissing};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -363,33 +364,13 @@ pub fn spawn_with_hub(symbol: &str, hub: &PluginSessionHub) -> FeedHandle {
     }
 }
 
-/// The providers installed and switched off, as the launch read them.
-static OFF: OnceLock<Vec<String>> = OnceLock::new();
+/// The providers with no running plugin, as the launch read them.
+static MISSING: OnceLock<BTreeMap<String, MissingPlugin>> = OnceLock::new();
 
-/// Name the providers whose plugin is installed and off, for the notice of
+/// Say why each provider has no running plugin, for the notice of
 /// [`spawn_unconfigured`]; any other is said not to be installed.
-pub fn configure_off_providers(providers: impl IntoIterator<Item = String>) {
-    let _ = OFF.set(providers.into_iter().collect());
-}
-
-/// The headline and the next step for a provider with no running plugin.
-fn unconfigured_words(plugin_id: &str, symbol: &str, off: bool) -> (String, String) {
-    let (state, remedy) = if off {
-        ("off", "turn it on in the plugin list")
-    } else {
-        (
-            "not installed",
-            "put its folder in the plugins folder of quantick's data folder",
-        )
-    };
-    // The chart shows only the headline, so it says what to do.
-    (
-        format!("Plugin '{plugin_id}' for {symbol} is {state}: {remedy}, then restart"),
-        format!(
-            "Plugin '{plugin_id}' is {state}: {remedy}, then restart quantick; or pick another \
-             feed."
-        ),
-    )
+pub fn configure_missing_plugins(missing: impl IntoIterator<Item = (String, MissingPlugin)>) {
+    let _ = MISSING.set(missing.into_iter().collect());
 }
 
 /// Return an honest unconfigured [`FeedHandle`] carrying a
@@ -402,10 +383,18 @@ pub fn spawn_unconfigured(plugin_id: &str, symbol: &str) -> FeedHandle {
     let (notices_tx, notices) = mpsc::channel(4);
     let (commands, _commands_rx) = mpsc::channel(1);
 
-    let off = OFF
-        .get()
-        .is_some_and(|off| off.iter().any(|id| id == plugin_id));
-    let (headline, next_step) = unconfigured_words(plugin_id, symbol, off);
+    let told = MISSING.get().and_then(|missing| missing.get(plugin_id));
+    let advice = told.map_or_else(
+        || {
+            let plugin = plugin_id.to_owned();
+            let why = PluginMissing::NotInstalled;
+            MissingPlugin { plugin, why }.advice()
+        },
+        MissingPlugin::advice,
+    );
+    // The chart shows only the headline, so it says what to do.
+    let headline = format!("{symbol}: {advice}");
+    let next_step = format!("{advice}; or pick another feed.");
     let _ = notices_tx.try_send(FeedNotice::attention(headline, next_step));
 
     FeedHandle {

@@ -8,7 +8,7 @@ use crate::scratch::ScratchDir;
 use crate::ui_state::plan_opening;
 use quantick_sources::config::built_in_providers;
 use quantick_workspace::arrangement_document::SavedTab;
-use quantick_workspace::market_list::PluginMissing;
+use quantick_workspace::market_list::{MissingPlugin, PluginMissing};
 use quantick_workspace::workspace_document::Workspace;
 
 const EMBEDDED: &str = include_str!("../../../ui-egui/config/feeds.toml");
@@ -59,7 +59,9 @@ fn with_nothing_switched_off_the_config_loads_as_declared() {
     (expected.default_feed, expected.default_symbol) =
         ("metatrader-tickmill".to_owned(), "XAUUSD".to_owned());
     for feed in expected.feeds.iter_mut().filter(|feed| feed.is_plugin()) {
-        feed.missing = Some(PluginMissing::NotInstalled);
+        let plugin = feed.provider.clone();
+        let why = PluginMissing::NotInstalled;
+        feed.missing = Some(MissingPlugin { plugin, why });
     }
     assert_eq!(loaded, expected);
 }
@@ -263,6 +265,63 @@ fn a_provider_is_on_off_or_not_installed_by_what_answers_it() {
         ("built in", &on, "metatrader", None),
     ];
     for (row, registry, provider, expected) in rows {
-        assert_eq!(registry.missing(provider), expected, "{row}");
+        let why = registry.missing(provider).map(|missing| missing.why);
+        assert_eq!(why, expected, "{row}");
     }
+}
+
+/// A home with each `(folder, manifest)` of `plugins`, `off` switched off.
+fn plugins_home(plugins: &[(&str, String)], off: &[&str]) -> ScratchDir {
+    let home = ScratchDir::new("plugin-answers");
+    let root = home.join("plugins");
+    for (id, manifest) in plugins {
+        fs::create_dir_all(root.join(id)).expect("the plugin folder");
+        fs::write(root.join(id).join(PLUGIN_MANIFEST_FILE), manifest).expect("the manifest");
+        let on = !off.contains(id);
+        PluginRegistry::set_enabled(&root, id, on).expect("switched");
+    }
+    home
+}
+
+/// A market data plugin `id` that also offers the feed `offers`.
+fn answering(id: &str, name: &str, offers: &str) -> String {
+    format!(
+        "schema = 1\nid = \"{id}\"\nname = \"{name}\"\nshort_name = \"EX\"\nchip = \"E\"\n\
+         version = \"0.1.0\"\ndescription = \"Fake.\"\ncapabilities = [\"market_data\"]\n\
+         command = [\"example\"]\nsingle_connection = false\nbridged = false\n\
+         [[feeds]]\nid = \"{offers}\"\nname = \"{offers}\"\nsymbols = [\"X\"]\n"
+    )
+}
+
+#[test]
+fn one_plugin_off_is_named_for_each_provider_it_answers() {
+    let manifest = answering("binance", "Binance plugin", "binance-futures");
+    let home = plugins_home(&[("binance", manifest)], &["binance"]);
+    let mut loaded = config(false, false);
+    let _ = loaded.load_installed_plugins_from_home(Some(home.to_path_buf()));
+    let (venues, _) = loaded.market_catalog(&Default::default());
+    for feed in ["binance", "binance-futures"] {
+        let venue = venues.iter().find(|venue| venue.feed_id == feed);
+        let missing = venue.and_then(|venue| venue.missing.clone());
+        let named = missing.map(|missing| (missing.plugin, missing.why));
+        let expected = ("Binance plugin".to_owned(), PluginMissing::Off);
+        assert_eq!(named, Some(expected), "{feed}");
+    }
+}
+
+#[test]
+fn a_provider_another_enabled_plugin_offers_is_not_missing() {
+    let own = answering("x", "X", "x");
+    let other = answering("y", "Y", "x");
+    let home = plugins_home(&[("x", own), ("y", other)], &["x"]);
+    let registry = PluginRegistry::discover(&home.join("plugins"));
+    assert_eq!(registry.missing("x"), None);
+}
+
+#[test]
+fn a_plugin_folder_that_cannot_be_read_is_not_called_only_not_installed() {
+    let home = plugins_home(&[("broken", "not a manifest".to_owned())], &[]);
+    let registry = PluginRegistry::discover(&home.join("plugins"));
+    let why = registry.missing("binance").expect("missing");
+    assert!(why.advice().contains("could not be read"));
 }
