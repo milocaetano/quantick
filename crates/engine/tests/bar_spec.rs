@@ -5,7 +5,7 @@
 
 use quantick_engine::bar_registry::{
     BUILTIN_BARS, BarConfiguration, BarConfigurationError,
-    definitions::{DOLLAR, IMBALANCE, RENKO, TICK, TIME, TRADES, VOLUME},
+    definitions::{DOLLAR, IMBALANCE, RENKO, TICK, TIME, VOLUME},
 };
 use quantick_engine::test_support::dec;
 use quantick_engine::{
@@ -80,7 +80,6 @@ fn a_zero_parameter_is_floored_to_a_rule_that_closes_on_something() {
         ("dollar", "0.00000001"),
         ("time", "1"),
         ("imbalance", "1"),
-        ("trades", "1"),
         ("renko", "2"),
     ];
     assert_eq!(BUILTIN_BARS.definitions().len(), floors.len());
@@ -96,7 +95,6 @@ fn a_zero_parameter_is_floored_to_a_rule_that_closes_on_something() {
 fn every_bar_spec_survives_the_config_round_trip() {
     for spec in [
         TICK.of(50),
-        TRADES.of(2000),
         RENKO.of(6),
         IMBALANCE.of(100),
         imbalance("volume", 500),
@@ -117,12 +115,24 @@ fn every_bar_spec_survives_the_config_round_trip() {
     }
 }
 
+/// A saved file naming a removed or never-known kind opens on the tick bar, not on nothing.
+#[test]
+fn an_unknown_kind_is_replaced_by_the_default_tick_bar_and_nothing_else_is() {
+    let mut rule = "trades:5000".to_owned();
+    assert!(BUILTIN_BARS.replace_unknown(&mut rule));
+    assert_eq!(rule, TICK.default_config().to_config_string());
+    for kept in ["time:5m", "imbalance:trades:100", "tick:0", "nonsense"] {
+        let mut rule = kept.to_owned();
+        assert!(!BUILTIN_BARS.replace_unknown(&mut rule), "{kept}");
+        assert_eq!(rule, kept);
+    }
+}
+
 /// `default_bars`, a workspace and `--bars` speak one vocabulary; padding is tolerated.
 #[test]
 fn bar_specs_parse_in_the_config_vocabulary() {
     assert_eq!(BUILTIN_BARS.parse("tick:50"), Ok(TICK.of(50)));
     assert_eq!(BUILTIN_BARS.parse("renko:6"), Ok(RENKO.of(6)));
-    assert_eq!(BUILTIN_BARS.parse("trades:2000"), Ok(TRADES.of(2000)));
     assert_eq!(
         BUILTIN_BARS.parse("imbalance:100"),
         Ok(IMBALANCE.of(100)),
@@ -183,7 +193,6 @@ fn a_spec_no_control_could_produce_does_not_parse() {
         "tick:",
         "tick:0",
         "tick:-5",
-        "trades:0",
         "renko:1",
         "volume:0",
         "dollar:nope",
@@ -216,7 +225,7 @@ fn a_spec_no_control_could_produce_does_not_parse() {
 /// A non-person caller reads why a spec was refused from the variant, not from prose.
 #[test]
 fn a_refusal_names_its_reason_as_a_variant_and_keeps_its_sentence() {
-    const KINDS: &str = "tick, volume, dollar, time, imbalance, trades, renko";
+    const KINDS: &str = "tick, volume, dollar, time, imbalance, renko";
     let cases: [(&str, BarConfigurationError, &str); 8] = [
         (
             "tick",
@@ -231,7 +240,7 @@ fn a_refusal_names_its_reason_as_a_variant_and_keeps_its_sentence() {
                 kind: "candles".to_owned(),
                 known: KINDS.to_owned(),
             },
-            "unknown bar kind 'candles'; one of tick, volume, dollar, time, imbalance, trades, renko",
+            "unknown bar kind 'candles'; one of tick, volume, dollar, time, imbalance, renko",
         ),
         (
             "tick:0",
@@ -325,7 +334,6 @@ fn time_summaries_speak_the_chips_language() {
     assert_eq!(TIME.of(60_000).summary(), "time(1m)");
     assert_eq!(TIME.of(500).summary(), "time(500ms)");
     assert_eq!(TICK.of(100).summary(), "tick(100)");
-    assert_eq!(TRADES.of(2000).summary(), "trades(2000)");
     assert_eq!(imbalance("volume", 500).summary(), "imbalance(volume 500)");
 }
 
@@ -347,7 +355,6 @@ fn build_dispatches_every_kind() {
         IMBALANCE.of(1),
         imbalance("volume", 1),
         imbalance("dollar", 1),
-        TRADES.of(1),
         RENKO.of(2),
     ] {
         let id = spec.id();

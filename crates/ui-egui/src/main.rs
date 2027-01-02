@@ -30,7 +30,6 @@ mod candle_style_window;
 mod canvas_layout;
 mod chart_layers;
 mod control;
-mod deal_recording_ui;
 mod dock;
 mod drawings;
 mod feed_notice;

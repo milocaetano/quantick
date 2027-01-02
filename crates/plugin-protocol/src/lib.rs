@@ -169,7 +169,7 @@ pub struct PluginManifest {
     /// configured page.
     #[serde(default)]
     pub history_page_size: Option<usize>,
-    /// Whether a session may carry the venue's deal counter.
+    /// Accepted from plugin manifests; the host reads no deal counter.
     #[serde(default = "yes")]
     pub may_count_deals: bool,
     /// What the feed can do before `hello` says otherwise; transport is implied.

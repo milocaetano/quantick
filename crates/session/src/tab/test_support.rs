@@ -198,8 +198,8 @@ impl TabPane for TestPane {
     fn time(id: u64, interval_ms: i64) -> Self {
         open(id, TIME.of(interval_ms.max(1)), None)
     }
-    fn reset_series_with(&mut self, keep_readings: bool) {
-        self.0.reset_series_with(keep_readings);
+    fn reset_series(&mut self) {
+        self.0.reset_series();
     }
     fn visible_slots(&self) -> Option<(usize, usize)> {
         None

@@ -1,6 +1,6 @@
 //! A position without a stop, through the reference plugin and its broker.
 
-use quantick_broker_plugin::machine::{NO_STOP_NO_LINK, NO_STOP_ORDER};
+use quantick_broker_plugin::machine::{CLOSE_UNSETTLED, NO_STOP_NO_LINK, NO_STOP_ORDER};
 
 use super::*;
 
@@ -59,4 +59,17 @@ fn a_link_dropped_after_the_fill_says_no_stop_and_not_that_it_is_coming() {
         said(bench).starts_with(NO_STOP_NO_LINK)
     });
     assert_eq!(received(&mut bench), 2);
+}
+
+/// What the app does to hold a close is a read: nothing leaves, the session runs on,
+/// and the stop it owes still goes out.
+#[test]
+fn a_close_that_is_held_sends_nothing_and_the_owed_stop_still_goes() {
+    let mut bench = entered();
+    let said = bench.venue().close_warning().expect("the close is held");
+    assert!(said.ends_with(CLOSE_UNSETTLED), "{said}");
+    assert_eq!(received(&mut bench), 1, "nothing was sent");
+    assert!(bench.runs() && bench.ending().is_none());
+    fill_last(&mut bench, Decimal::ONE);
+    bench.until("the stop sent", |bench| received(bench) == 2);
 }

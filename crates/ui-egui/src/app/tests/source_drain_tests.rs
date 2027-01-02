@@ -44,7 +44,6 @@ fn source_drain_same_interpreter_early_publication_omits_the_actual_worker_previ
                     ReceiveAvailable,
                     LandGap,
                     SettleReanchors,
-                    TickDealRecording,
                 ],
             );
         } else {
@@ -78,20 +77,19 @@ fn source_drain_same_interpreter_early_publication_omits_the_actual_worker_previ
 
 /// #480 A3 on a dense drain, counted rather than timed: walking the
 /// validated source-drain plan allocates nothing, and a drain driven by the
-/// plan does exactly the heap work of the same six stages listed by hand, so
+/// plan does exactly the heap work of the same five stages listed by hand, so
 /// the stage adapter adds no work over the drain it replaced.
 #[test]
 fn the_source_drain_plan_adds_no_heap_work_to_a_dense_drain() {
     use quantick_chart_interaction::source_drain_plan::{
         SourceDrainPlan, SourceDrainStage, SourceDrainStage::*,
     };
-    const BY_HAND: [SourceDrainStage; 6] = [
+    const BY_HAND: [SourceDrainStage; 5] = [
         PrepareSymbol,
         ReceiveAvailable,
         PublishLatestPartial,
         LandGap,
         SettleReanchors,
-        TickDealRecording,
     ];
     let before = crate::work_meter::tally();
     for _ in 0..1_000 {

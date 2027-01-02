@@ -16,7 +16,6 @@ use quantick_control::envelope::ActorKind;
 use quantick_control_host::wire::CanvasLayoutDto;
 use quantick_drawings::DrawingId;
 use quantick_paper::report::chart_trades::ChartPick;
-use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecordingView};
 use quantick_session::pane_flow::OrderflowPane;
 use quantick_session::pane_layers::FlowLayers;
 use quantick_session::script_strategies::ScriptRuntime;
@@ -41,7 +40,6 @@ use crate::chart::tab_pane::PaneRead;
 use crate::chart::{ChartTab, ChartTabPane};
 use crate::chart_context::ArmedTab;
 use crate::contract_roll::AutoRoll;
-use crate::deal_recorder::DealRecorder;
 use crate::health::{HealthTab, PaneHealthRead};
 use crate::layout::{CanvasReading, LayoutTab};
 use crate::market_tab::{FeedSelection, MarketTab, RecoveredFeed};
@@ -173,29 +171,6 @@ where
                 },
             });
         }
-    }
-}
-
-impl<S: TabShell> DealRecorder for Tab<S> {
-    fn replaying(&self) -> bool {
-        self.link.replay.is_some()
-    }
-    fn recorded_symbol(&self) -> &str {
-        &self.core.symbol
-    }
-    fn recorder_view(&self) -> Option<RecordingView> {
-        self.deal_recording_view()
-    }
-    /// Through [`quantick_session::tab_core::deals::TabDeals::try_execute`]:
-    /// the outcome carried out as the button's is.
-    fn act_on_recorder(
-        &mut self,
-        action: DealRecordingAction,
-        now_ms: i64,
-    ) -> Result<(), DealRecordingError> {
-        let outcome = self.deals().try_execute(action, now_ms)?;
-        self.carry_out_deal(outcome);
-        Ok(())
     }
 }
 

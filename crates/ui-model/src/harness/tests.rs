@@ -167,7 +167,6 @@ fn one_shot_hooks_are_taken_once() {
         ("QUANTICK_WINDOW_MENU", "toolbar"),
         ("QUANTICK_BARS_MENU", "1"),
         ("QUANTICK_DISCIPLINE", "card"),
-        ("QUANTICK_DEAL_RECORDING", "menu"),
     ]);
     assert_eq!(
         values.take_layout_picker().as_deref(),
@@ -176,18 +175,14 @@ fn one_shot_hooks_are_taken_once() {
     assert!(values.take_window_menu_toolbar());
     assert!(values.take_bars_menu());
     assert!(values.take_discipline_card());
-    assert!(values.take_deal_recording_menu());
     assert_eq!(values.take_layout_picker(), None);
     assert!(!values.take_window_menu_toolbar());
     assert!(!values.take_bars_menu());
     assert!(!values.take_discipline_card());
-    assert!(!values.take_deal_recording_menu());
     for refused in ["0", ""] {
         let mut values = capture(&[("QUANTICK_LAYOUT_PICKER", refused)]);
         assert_eq!(values.take_layout_picker(), None, "{refused:?}");
     }
-    let values = capture(&[("QUANTICK_DEAL_RECORDING", "on")]);
-    assert_eq!(values.deal_recording_default(), Some(true));
 }
 
 /// The chart click lands high and left of the candles' segment, the tape's

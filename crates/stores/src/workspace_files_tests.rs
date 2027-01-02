@@ -3,6 +3,7 @@
 use std::time::Instant;
 
 use quantick_workspace::arrangement_document::{DeclaredLayout, SavedTab};
+use quantick_workspace::indicator_document::{SavedIndicator, SavedKind};
 use quantick_workspace::layout_document::{LayoutBook, LayoutId};
 use quantick_workspace::layout_store::LayoutStore;
 
@@ -11,6 +12,7 @@ use crate::scratch::ScratchDir;
 use crate::workspace_files::WorkspaceFiles;
 use crate::workspaces::WorkspaceBookStore;
 use quantick_workspace::workspace_document::{NamedArrangement, Workspace};
+use quantick_workspace::workspace_recipe::WorkspaceRecipe;
 
 /// Workspace files over a fresh scratch directory; nothing on disk yet.
 pub(crate) fn scratch_files(label: &str) -> (ScratchDir, WorkspaceFiles) {
@@ -27,6 +29,48 @@ pub(crate) fn scratch_files(label: &str) -> (ScratchDir, WorkspaceFiles) {
     let book = WorkspaceBookStore::open_at(dir.join("workspaces.toml"));
     let files = WorkspaceFiles::new(paths, layouts, book, dir.join("trades"));
     (dir, files)
+}
+
+/// Panes saved on a removed bar kind open on the default tick bar, keeping
+/// their indicators, and the trader is told.
+#[test]
+fn a_saved_pane_on_a_removed_bar_kind_opens_on_tick_and_says_so() {
+    let mut tab = SavedTab::new("mt5", "WINZ26", DeclaredLayout::Flow, "trades:5000");
+    let mut recipe = WorkspaceRecipe::default();
+    recipe.panes[0].bars = Some("trades:5000".to_owned());
+    recipe.panes[0].indicators.push(SavedIndicator {
+        kind: SavedKind::native("native.ema"),
+        hidden: false,
+        mouse_vertical_line: false,
+        inputs: Vec::new(),
+        plot_styles: Vec::new(),
+    });
+    tab.workspace_copy = Some(recipe.clone());
+    tab.workspace_settled = Some(recipe.clone());
+    let mut saved = Workspace::new(false, None, 0, vec![tab], None);
+    saved.parked.push(saved.tabs[0].clone());
+    let text = toml::to_string(&saved).unwrap();
+
+    let (_dir, mut files) = scratch_files("workspace-files-removed-bar");
+    std::fs::write(files.ui_state_path(), &text).unwrap();
+    let loaded = crate::ui_state::load(files.ui_state_path());
+
+    let tick = quantick_engine::bar_registry::definitions::TICK.default_config();
+    let tick = tick.to_config_string();
+    for tab in loaded.tabs.iter().chain(&loaded.parked) {
+        assert_eq!(tab.flow_bars, tick);
+        let copy = tab.workspace_copy.as_ref().expect("the copy is kept");
+        assert_eq!(copy.panes[0].bars.as_deref(), Some(tick.as_str()));
+        assert_eq!(copy.panes[0].indicators, recipe.panes[0].indicators);
+        let settled = tab
+            .workspace_settled
+            .as_ref()
+            .expect("kept beside the copy");
+        assert_eq!(settled.panes[0].bars.as_deref(), Some(tick.as_str()));
+    }
+    assert_eq!(loaded.tabs.len(), 1);
+    let said = files.adopt_saved_settings(&loaded).expect("a notice");
+    assert!(said.contains("it opens on tick"), "{said}");
 }
 
 /// The settings a restore hands the files: autosave to the book, the

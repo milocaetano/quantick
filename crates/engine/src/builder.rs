@@ -2,20 +2,12 @@
 
 use rust_decimal::Decimal;
 
-use crate::{Bar, DealSample, Trade};
+use crate::{Bar, Trade};
 
-/// Optional venue input (the deal counter), kept apart from the print-driven bar contract.
-pub trait DealCounterInput {
-    fn observe(&mut self, sample: DealSample);
-}
-
-/// What a builder could not do with its prints (uncounted, held, off-grid, late), counted rather than
+/// What a builder could not do with its prints (held, off-grid, late), counted rather than
 /// hidden. All zero when every print is cut on arrival, in stamp order.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BarBuilderDiagnostics {
-    /// Prints placed in no bar: the rule had nothing to count them against (deal bar before its
-    /// first reading).
-    pub uncounted_trades: u64,
     /// Prints held in the in-progress bar because the rule cannot measure them yet (Renko before
     /// its step is known). Prints still held when a tape ends were never cut.
     pub held_prints: u64,
@@ -122,12 +114,7 @@ pub trait BarBuilder: Send {
         None
     }
 
-    /// The optional deal-counter input port. `None` means the rule is driven entirely by prints.
-    fn deal_counter_input(&mut self) -> Option<&mut dyn DealCounterInput> {
-        None
-    }
-
-    /// Prints this builder could not place in any bar, held until measurable, off its frozen
+    /// Prints this builder held until measurable, off its frozen
     /// grid, or stamped out of order. Reported rather than hidden. All zero when every print is cut on arrival.
     fn diagnostics(&self) -> BarBuilderDiagnostics {
         BarBuilderDiagnostics::default()

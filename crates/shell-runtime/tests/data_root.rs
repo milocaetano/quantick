@@ -13,7 +13,7 @@ use quantick_ui_model::store_home::cockpit_stores;
 
 quantick_test_support::scratch!();
 
-/// Every cockpit store, the lock and its day, the journal, deals, indicator
+/// Every cockpit store, the lock and its day, the journal, indicator
 /// scripts and the replay folder resolve under the root, the journal even
 /// with a configured and a stored folder elsewhere; the rescue writes nothing.
 #[test]
@@ -51,8 +51,6 @@ fn a_data_root_holds_every_store_the_run_keeps() {
         imported.is_none(),
         "nothing is consolidated into a data root"
     );
-    let deals = quantick_replay::recorder::resolve_dir(None, None, store_home::home);
-    under(&deals, "deals");
     under(&paper_home::indicators_dir(), "indicators");
     under(Path::new(&replay_home::resolve(None, None)), "replay");
     under(&paper_home::logs_dir().unwrap(), "logs");

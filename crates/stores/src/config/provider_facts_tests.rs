@@ -31,7 +31,6 @@ struct Row {
     look: &'static str,
     /// Of a configured page of 2000.
     page: usize,
-    counts_deals: bool,
 }
 
 #[test]
@@ -46,7 +45,6 @@ fn each_provider_answers_its_own_facts() {
             recovery: TERMINAL,
             look: "mini index regions",
             page: 100_000,
-            counts_deals: true,
         },
         Row {
             feed: "plain",
@@ -57,7 +55,6 @@ fn each_provider_answers_its_own_facts() {
             recovery: PLUGIN,
             look: "mini index regions",
             page: 2_000,
-            counts_deals: true,
         },
     ];
     let home = ScratchDir::new("provider-facts");
@@ -98,7 +95,6 @@ fn each_provider_answers_its_own_facts() {
         assert_eq!(venue_look(Some(facts)), row.look, "{id}: look");
         let page = campaign_page_size(facts.history_page_size, 2_000);
         assert_eq!(page, row.page, "{id}: page");
-        assert_eq!(facts.may_count_deals, row.counts_deals, "{id}: deals");
     }
     let plain = config.feed("plain").expect("registered");
     assert_eq!(

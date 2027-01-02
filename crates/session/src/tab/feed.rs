@@ -98,14 +98,8 @@ impl<S: TabShell> DrainOwners for TabDrain<'_, S> {
     fn paper_seed(&mut self, trade: &Trade) {
         self.tab.paper.seed(trade);
     }
-    fn observe_deal_counter(&mut self, sample: quantick_engine::DealSample) {
-        self.tab.observe_deal_counter(sample);
-    }
-    fn tick_deal_recording(&mut self) {
-        self.tab.tick_deal_recording();
-    }
     fn reset_market_state(&mut self) {
-        self.tab.reset_market_state(true);
+        self.tab.reset_market_state();
     }
     fn history_rebuild_failed(&mut self) {
         self.tab

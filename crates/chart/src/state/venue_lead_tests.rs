@@ -81,7 +81,7 @@ fn the_closed_first_bar_keeps_the_lead_and_a_rebuild_reapplies_it() {
     assert_eq!(chart.venue_lead(), Some(&lead()));
 
     let shown = chart.bars().to_vec();
-    chart.rebuild_bars();
+    chart.rebuild();
     assert_eq!(chart.bars(), shown.as_slice(), "deterministic");
 
     // A new lead replaces the old one rather than piling onto it.

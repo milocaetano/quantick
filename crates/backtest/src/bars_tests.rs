@@ -1,19 +1,4 @@
 use super::*;
-use quantick_engine::bar_registry::definitions::TRADES;
-
-#[test]
-fn trades_is_refused_for_the_reading_it_lacks_not_as_unknown() {
-    let refusal = parse_configuration("trades:2000").unwrap_err();
-    assert_eq!(
-        refusal,
-        RunnableConfigurationError::NeedsDealCounter(TRADES.of(2000))
-    );
-    let message = refusal.to_string();
-    assert!(message.contains("deal counter"), "{message}");
-    assert!(message.starts_with("trades:2000"), "{message}");
-    assert!(!message.contains("unknown"), "{message}");
-}
-
 #[test]
 fn every_other_kind_runs_as_the_chart_parses_it() {
     for text in [
@@ -64,6 +49,6 @@ fn a_nonsense_spec_carries_the_vocabulary_message() {
     );
     assert_eq!(
         refusal.to_string(),
-        "unknown bar kind 'candles'; one of tick, volume, dollar, time, imbalance, trades, renko"
+        "unknown bar kind 'candles'; one of tick, volume, dollar, time, imbalance, renko"
     );
 }

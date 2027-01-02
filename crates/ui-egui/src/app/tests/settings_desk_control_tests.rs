@@ -46,8 +46,8 @@ fn settings_open_needs_a_grant_shows_each_section_and_the_scene_says_which() {
 
     let (shown, _) = unkeyed_call(&mut app, &mut client, CAPABILITY, json!({}));
     assert_eq!(success_result(&shown)["section"], "display");
-    let section = SettingsSection::Recording;
-    let input = json!({ "section": "recording" });
+    let section = SettingsSection::Data;
+    let input = json!({ "section": "data" });
     unkeyed_call(&mut app, &mut client, CAPABILITY, input);
     let shown = app.surfaces.settings_window.model_state.shown();
     assert_eq!(shown, Some(section));
@@ -326,15 +326,6 @@ fn the_agent_access_section_opens_by_hand_with_agent_access_off() {
     crate::app::menu_bar::apply_menu_command_on(&mut app, &egui::Context::default(), ask);
     let shown = app.surfaces.settings_window.model_state.shown();
     assert_eq!(shown, Some(SettingsSection::AgentAccess));
-}
-
-#[test]
-fn record_deals_by_default_flips_by_hand_with_agent_access_off() {
-    let (mut app, _, _, _) = test_app();
-    assert_agent_access_off(&app);
-    let record = app.chrome.record_deals != Some(true);
-    press_settings(&mut app, Action::Row(SettingsAct::RecordDeals(record)));
-    assert_eq!(app.chrome.record_deals, Some(record));
 }
 
 #[test]

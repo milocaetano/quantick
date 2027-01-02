@@ -7,7 +7,6 @@ pub(crate) struct View {
     pub capsule: toolbar::capsule::CapsuleRects,
     pub door: Option<egui::Rect>,
     pub history: Option<egui::Rect>,
-    pub recording_menu: bool,
     pub popovers: Option<quantick_ui_model::canvas_popovers::Projection>,
 }
 impl crate::surfaces::View<Model> for View {
@@ -39,7 +38,6 @@ impl crate::surfaces::View<Model> for View {
             },
             capsule_rects: &mut self.capsule,
             snapshot: state,
-            deal_recording_menu: std::mem::take(&mut self.recording_menu),
             history_menu_rect: &mut self.history,
         };
         let actions = toolbar::draw(target.ui.as_deref_mut()?, &mut model);

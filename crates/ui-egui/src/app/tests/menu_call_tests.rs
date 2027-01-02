@@ -167,16 +167,14 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
     assert_eq!(refused(|a| a.apply_tab_action(TabAction::New)), None);
 }
 
-/// The menu's acts, the dock's bell, the recording, older candles, an indicator
+/// The menu's acts, the dock's bell, older candles, an indicator
 /// add and a canvas act do tell the trader, in the refusal's own words.
 #[test]
 fn acts_that_toast_a_refusal_say_its_words() {
     use crate::surfaces::{HostEffect::PaperPanel, PaperPanelEffects, SurfaceResponse};
     use MenuCommand::{SwitchLayoutIndex, ToggleContextCharts, ToggleLayer};
-    use ToolbarAction::{AddNative, DealRecording, LoadOlderCandles};
-    use quantick_control_wire::settings_sections::SettingsAct::RecordDeals;
-    use quantick_replay::recorder::DealRecordingAction::Start;
-    use quantick_ui_model::settings_window::Action::{OpenAgentAccess, Row};
+    use ToolbarAction::{AddNative, LoadOlderCandles};
+    use quantick_ui_model::settings_window::Action::OpenAgentAccess;
     let words = Some("control access is not installed");
     let ctx = egui::Context::default();
     let preset = LAYOUT_PRESETS[2].id;
@@ -188,15 +186,12 @@ fn acts_that_toast_a_refusal_say_its_words() {
         let toast = refused(|a| apply_menu_command_on(a, &ctx, ask));
         assert_eq!(toast.as_deref(), words, "menu ask {row}");
     }
-    let presses = [DealRecording(Start), AddNative("native.ema")];
-    for action in presses.into_iter().chain([LoadOlderCandles]) {
+    for action in [AddNative("native.ema"), LoadOlderCandles] {
         let toast = refused(|a| a.apply_toolbar_action(action));
         assert_eq!(toast.as_deref(), words, "{action:?}");
     }
-    for row in [Row(RecordDeals(true)), OpenAgentAccess] {
-        let toast = refused(|a| press_settings(a, row));
-        assert_eq!(toast.as_deref(), words, "{row:?}");
-    }
+    let toast = refused(|a| press_settings(a, OpenAgentAccess));
+    assert_eq!(toast.as_deref(), words, "agent access");
     let toast = refused(|a| {
         a.active_tab_mut().ui.menus.opens.push(0);
         crate::app::canvas_wiring::settle_canvas(a, &ctx);

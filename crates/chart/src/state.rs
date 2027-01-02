@@ -7,15 +7,13 @@
 
 use crate::bar_progress::BarProgressReading;
 use quantick_engine::trade_tape::TradeTape;
-use quantick_engine::{
-    Bar, BarBuilder, BarBuilderDiagnostics, BarFootprint, DealSample, PriceGrid, Trade,
-};
+use quantick_engine::{Bar, BarBuilder, BarBuilderDiagnostics, BarFootprint, PriceGrid, Trade};
 /// The bar vocabulary lives in the engine, one definition for the chart, the
 /// backtest and the bot.
 pub use quantick_engine::{MAX_TIME_INTERVAL_MS, MIN_TIME_INTERVAL_MS};
 use rust_decimal::Decimal;
 
-use crate::footprint_series::{self, FootprintSeries, fold_print, seed_deal_counter};
+use crate::footprint_series::{self, FootprintSeries, fold_print};
 mod history_rebuild;
 pub use history_rebuild::HistoryRebuild;
 mod venue_lead;
@@ -79,13 +77,6 @@ pub struct ChartState {
     /// Whether the ladders are accumulated at all. Off (the default) costs
     /// nothing per trade; enabling refolds the retained trades, losing nothing.
     footprint_enabled: bool,
-    /// Every reading of the venue's deal counter this chart has seen,
-    /// ascending by time, retained so a rebuild replays them with the trades.
-    deal_samples: Vec<DealSample>,
-    /// Readings that landed in the series behind the newest without reaching
-    /// the live builder: until the next rebuild, anything replaying the series
-    /// (the footprint refold) leaves them out too, and cuts where the bars are.
-    readings_held: bool,
     /// The venue's history of the first bar's bucket before its first print,
     /// merged into that bar (see [`venue_lead`]).
     venue_lead: venue_lead::VenueLead,
@@ -111,120 +102,19 @@ impl ChartState {
             price_grid: PriceGrid::new(),
             tape_reference_price: None,
             footprint_enabled: false,
-            deal_samples: Vec::new(),
-            readings_held: false,
             venue_lead: venue_lead::VenueLead::default(),
         }
     }
 
-    /// Hand the chart one reading of the venue's deal counter. Retained and
-    /// fed to the builder in one motion, so a later rebuild replays the same
-    /// join. Live samples append in time order; an older one (a recorded day
-    /// loaded behind the live tape) lands at its place in the series and
-    /// reaches the bars at the next rebuild. A reading already held is not
-    /// held twice.
-    pub fn observe_deals(&mut self, sample: DealSample) {
-        match self.deal_samples.last() {
-            Some(last) if sample.time_ms < last.time_ms => {
-                // Older than the newest held (a bridge restarted with another
-                // clock offset). The engine drops a sample going back in time,
-                // and the live edge is not re-cut for it: a backwards clock can
-                // deliver one per poll for an hour, and a rebuild per reading
-                // would freeze the chart. It lands after every reading of its
-                // millisecond (the series is ordered by time alone, a run of one
-                // millisecond keeps arrival order) unless the run already holds
-                // it, and the next rebuild replays it in order. A lower reading
-                // at the newest millisecond is fed as any other: the builder
-                // reads a small dip as a late poll.
-                let at = self
-                    .deal_samples
-                    .partition_point(|held| held.time_ms <= sample.time_ms);
-                let same_ms = self.deal_samples[..at]
-                    .iter()
-                    .rev()
-                    .take_while(|held| held.time_ms == sample.time_ms);
-                if !same_ms.into_iter().any(|held| *held == sample) {
-                    self.deal_samples.insert(at, sample);
-                    self.readings_held = true;
-                }
-            }
-            Some(last) if *last == sample => {}
-            _ => {
-                self.deal_samples.push(sample);
-                if let Some(input) = self.builder.deal_counter_input() {
-                    input.observe(sample);
-                }
-            }
-        }
-    }
-
-    /// Hand the chart a whole series of readings at once (a recorded day, a
-    /// resumed file): one sort and one dedup over the union, never an insert
-    /// per reading. The builder is not fed here: a pane cutting by deals is
-    /// rebuilt by the caller straight after, and every other rule replays the
-    /// retained series on its next switch.
-    pub fn observe_deals_batch(&mut self, samples: &[DealSample]) {
-        if samples.is_empty() {
-            return;
-        }
-        self.deal_samples.extend_from_slice(samples);
-        // By time, and stable: readings sharing a millisecond must replay in
-        // the arrival order the live builder saw (a lower one after a higher
-        // one is a late poll it ignored); sorted by reading as well, a rebuild
-        // would cut where the live edge did not.
-        self.deal_samples.sort_by_key(|sample| sample.time_ms);
-        // A reading the union holds twice is held once, wherever inside its
-        // millisecond's run the repeat landed; the order of the run stays.
-        let mut kept: Vec<DealSample> = Vec::with_capacity(self.deal_samples.len());
-        for sample in self.deal_samples.drain(..) {
-            let repeat = kept
-                .iter()
-                .rev()
-                .take_while(|held| held.time_ms == sample.time_ms)
-                .any(|held| *held == sample);
-            if !repeat {
-                kept.push(sample);
-            }
-        }
-        self.deal_samples = kept;
-    }
-
-    /// Start the series over under `spec`, keeping the counter readings: they
-    /// are the venue's history, and a reload or replay seek replays prints
-    /// that join to the same readings, which nothing on disk may hold.
+    /// Start the series over under `spec`.
     pub fn reset_series(&mut self, spec: impl Into<BarConfiguration>) {
-        let readings = std::mem::take(&mut self.deal_samples);
         let revision = self.series_revision.saturating_add(1);
         *self = Self::new(spec);
         self.series_revision = revision;
-        // Into the fresh builder too, ahead of the prints that will come:
-        // the retained series is what a rebuild replays, and the live path
-        // feeds the builder as each reading arrives.
-        seed_deal_counter(&mut *self.builder, &readings);
-        self.deal_samples = readings;
     }
 
-    /// Cut the bars again from the retained prints and readings — after a
-    /// recorded day's readings were loaded under prints already folded.
-    pub fn rebuild_bars(&mut self) {
-        self.rebuild();
-    }
-
-    /// The counter readings this chart holds, ascending by time.
-    #[must_use]
-    pub fn deal_samples(&self) -> &[DealSample] {
-        &self.deal_samples
-    }
-
-    /// Prints the current rule could place in no bar — a deal bar's prints
-    /// before its first counter reading. Zero for every other rule.
-    #[must_use]
-    pub fn uncounted_trades(&self) -> u64 {
-        self.builder.diagnostics().uncounted_trades
-    }
-
-    /// Prints the current rule left uncounted, holds while it reads its
-    /// price step, or found off the step it froze.
+    /// Prints the current rule holds while it reads its price step, or
+    /// found off the step it froze.
     #[must_use]
     pub fn rule_diagnostics(&self) -> BarBuilderDiagnostics {
         self.builder.diagnostics()
@@ -480,12 +370,7 @@ impl ChartState {
     fn refold_footprints(&mut self, group: Decimal) {
         self.bump_series_revision();
         self.footprints.reset(group);
-        if self.readings_held {
-            self.rebuild();
-            return;
-        }
-        self.footprints
-            .refold(self.spec, &self.trades, &self.deal_samples);
+        self.footprints.refold(self.spec, &self.trades);
     }
 
     /// Which of [`Self::trades`] each bar holds, and the feed gaps in them.

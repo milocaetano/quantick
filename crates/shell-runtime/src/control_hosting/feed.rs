@@ -24,6 +24,8 @@ pub fn snapshot<S: TabShell>(
             .map(|(tab_id, tab)| {
                 let capabilities = tab.capabilities(config);
                 let replay = tab.link.replay.is_some();
+                // `deal_recording` is retired: published, always null.
+                #[allow(deprecated)]
                 FeedTabSnapshot {
                     tab_id: WireU64::new(tab_id),
                     requested_feed_id: tab.core.feed_id.clone(),
@@ -61,10 +63,7 @@ pub fn snapshot<S: TabShell>(
                         .map(|stall| FeedStallSnapshot::new(stall.primary, stall.needs_attention)),
                     tape_gaps: tab.link.seams.gaps().iter().map(Into::into).collect(),
                     tape_backfill: tab.link.feed_integrity.last_refill.map(Into::into),
-                    deal_recording: tab
-                        .deal_recording_view()
-                        .as_ref()
-                        .map(quantick_control_handlers::deal_recording::snapshot),
+                    deal_recording: None,
                     connection: Some(quantick_control_handlers::connection::snapshot(
                         &tab.core.connection,
                         tab.paper.trade_gate(),

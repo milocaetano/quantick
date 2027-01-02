@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use quantick_engine::{DealSample, Side};
+use quantick_engine::Side;
 use quantick_orderbook::{DepthEvent, DepthStatus};
 use quantick_plugin_host::{
     PluginNotice, PluginSessionHub, SubscriberCommand, connect_accepted_stream, generate_secret_hex,
@@ -45,7 +45,7 @@ async fn cedro_winfut_full_pipeline_over_plugin_session_hub() {
     // QuoteReference emits PriceDecimals(0) and DayReference(Some(..)).
     let mut saw_backfill = false;
     let mut saw_live = false;
-    let mut readings = Vec::new();
+    // The peer stamps its prints with `deal_count`; the host accepts and ignores it.
     while !(saw_backfill && saw_live) {
         let ev = timeout(Duration::from_secs(2), sub.events.recv())
             .await
@@ -63,8 +63,6 @@ async fn cedro_winfut_full_pipeline_over_plugin_session_hub() {
                 assert_eq!(trade.side, Side::Buy);
                 saw_live = true;
             }
-            // The live print opens a new tape second: the deals before it arrive first.
-            FeedEvent::DealCounter(sample) if !saw_live => readings.push(sample),
             FeedEvent::PriceDecimals(d) => assert_eq!(d, 0),
             FeedEvent::DayReference(Some(_)) => {}
             FeedEvent::VenueLast { price, .. } => {
@@ -74,13 +72,6 @@ async fn cedro_winfut_full_pipeline_over_plugin_session_hub() {
             _ => panic!("unexpected FeedEvent before book/ohlcv"),
         }
     }
-    assert_eq!(
-        readings,
-        [DealSample {
-            time_ms: 1_700_000_000_100,
-            session_deals: 1
-        }]
-    );
 
     // Enable book capture and verify Snapshot (with price_step = 5) + Update.
     sub.commands

@@ -75,39 +75,51 @@ fn a_new_number_moves_the_highlight_back_to_the_top() {
 }
 #[test]
 fn enter_takes_the_first_reading_and_the_arrow_the_next() {
-    for (query, first, next) in [
-        ("2000t", "tick:2000", "trades:2000"),
-        ("1d", "time:1d", "dollar:1"),
-    ] {
-        assert_eq!(
-            finish(&mut open(query), true, false)
-                .unwrap()
-                .config
-                .to_config_string(),
-            first
-        );
-        let mut state = open(query);
-        edit(&mut state, query, true, false);
-        assert_eq!(
-            finish(&mut state, true, false)
-                .unwrap()
-                .config
-                .to_config_string(),
-            next
-        );
-    }
+    let (query, first, next) = ("1d", "time:1d", "dollar:1");
+    assert_eq!(
+        finish(&mut open(query), true, false)
+            .unwrap()
+            .config
+            .to_config_string(),
+        first
+    );
+    let mut state = open(query);
+    edit(&mut state, query, true, false);
+    assert_eq!(
+        finish(&mut state, true, false)
+            .unwrap()
+            .config
+            .to_config_string(),
+        next
+    );
 }
 #[test]
 fn a_letter_after_the_number_lists_the_kind_that_declares_it() {
     let mut state = open("123456789T");
     for (text, query, listed) in [
         ("50R", "50R", &[("renko:50", "50 Ticks (Renko)")][..]),
-        ("123456789TR", "123456789R", &[("renko:123456789", "123456789 Ticks (Renko)")]),
-        ("123456789R5", "123456789R", &[("renko:123456789", "123456789 Ticks (Renko)")]),
-        ("123456789Rr", "123456789r", &[("renko:123456789", "123456789 Ticks (Renko)")]),
+        (
+            "123456789TR",
+            "123456789R",
+            &[("renko:123456789", "123456789 Ticks (Renko)")],
+        ),
+        (
+            "123456789R5",
+            "123456789R",
+            &[("renko:123456789", "123456789 Ticks (Renko)")],
+        ),
+        (
+            "123456789Rr",
+            "123456789r",
+            &[("renko:123456789", "123456789 Ticks (Renko)")],
+        ),
         ("1m", "1m", &[("time:1m", "1 Minute")]),
         ("1mo", "1mo", &[("time:1mo", "1 Month")]),
-        ("2d", "2d", &[("time:2d", "2 Days"), ("dollar:2", "2 Dollars")]),
+        (
+            "2d",
+            "2d",
+            &[("time:2d", "2 Days"), ("dollar:2", "2 Dollars")],
+        ),
         ("1w", "1w", &[("time:1w", "1 Week")]),
         ("0", "0", &[]),
         ("", "", &[]),

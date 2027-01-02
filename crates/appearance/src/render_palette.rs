@@ -272,9 +272,6 @@ impl<T: Copy> RenderPalette<T> {
     pub fn warn(&self) -> T {
         *self.get(Token::Warn)
     }
-    pub fn rec(&self) -> T {
-        *self.get(Token::Rec)
-    }
     pub fn gap_line(&self) -> T {
         *self.get(Token::GapLine)
     }

@@ -38,7 +38,6 @@ use quantick_chart::geometry::PixelRect;
 use quantick_chart_interaction::scripted_menu::ScriptedMenu;
 use quantick_control_wire::windows::{self, WINDOWS, Window};
 use quantick_operability::hooks::{Budgeted, CapturedInputs, HookFrame, flag, spend};
-use quantick_replay::recorder::RecordingHook;
 use quantick_session::window_act::WindowAct;
 use quantick_sources::history_reach::CampaignEnd;
 
@@ -215,9 +214,6 @@ pub struct HookValues {
     layout_picker: Option<String>,
     /// `QUANTICK_WINDOW_MENU=toolbar`: hang the window menu from `≡` once.
     window_menu_toolbar: bool,
-    /// `QUANTICK_DEAL_RECORDING`: `on`/`off` override the default a tab's
-    /// deal recorder opens on; `menu` opens the REC popover once.
-    deal_recording: Option<RecordingHook>,
     /// `QUANTICK_BARS_MENU`: open the focused pane's bars menu on the first frame,
     /// once, for a capture of the entries a source cannot offer.
     bars_menu: bool,
@@ -335,7 +331,6 @@ impl HookValues {
             layout_picker: read("QUANTICK_LAYOUT_PICKER")
                 .filter(|hook| !["", "0"].contains(&hook.as_str())),
             window_menu_toolbar: read("QUANTICK_WINDOW_MENU").as_deref() == Some("toolbar"),
-            deal_recording: RecordingHook::parse(read("QUANTICK_DEAL_RECORDING").as_deref()),
             bars_menu: flag("QUANTICK_BARS_MENU"),
             discipline_card: read("QUANTICK_DISCIPLINE").as_deref() == Some("card"),
             windows: window_hook(
@@ -412,13 +407,6 @@ impl HookValues {
         std::mem::take(&mut self.window_menu_toolbar)
     }
 
-    /// The recording default the launch imposed, if it imposed one.
-    #[must_use]
-    pub fn deal_recording_default(&self) -> Option<bool> {
-        self.deal_recording
-            .and_then(RecordingHook::default_override)
-    }
-
     /// The launch's one-shot request for the focused pane's bars menu.
     pub fn take_bars_menu(&mut self) -> bool {
         std::mem::take(&mut self.bars_menu)
@@ -432,16 +420,6 @@ impl HookValues {
     /// The windows the launch asked open, once.
     pub fn take_windows(&mut self) -> Vec<WindowAct> {
         std::mem::take(&mut self.windows)
-    }
-
-    /// Whether the launch asked for the REC popover, once.
-    pub fn take_deal_recording_menu(&mut self) -> bool {
-        if self.deal_recording == Some(RecordingHook::Menu) {
-            self.deal_recording = None;
-            true
-        } else {
-            false
-        }
     }
 
     /// Whether every tab — including one opened later by a replay autostart —
@@ -845,9 +823,6 @@ quantick_operability::declare_hooks![
     /// `raw_input_hook`; `indicator` targets the first non-price pane, and unavailable or unknown
     /// targets open nothing.
     "QUANTICK_CONTEXT_MENU",
-    /// `=on|off|menu`: a default build takes REC from the feed config. drives the REC control; pair
-    /// with `QUANTICK_DEALS_DIR`
-    "QUANTICK_DEAL_RECORDING",
     /// `=card|window`: the day card or the Discipline window, once; needs a rule on
     /// (`QUANTICK_TRADING_LOCK`)
     "QUANTICK_DISCIPLINE",

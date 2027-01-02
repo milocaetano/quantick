@@ -4,7 +4,6 @@
 
 use quantick_control_wire::settings_sections::SettingSwitch;
 use quantick_feed::timing::ReplayFigures;
-use quantick_replay::recorder::RecState;
 use quantick_session::tab_shell::TabShell;
 use quantick_sources::timing::FeedLatency;
 use quantick_stores::config::AppConfig;
@@ -38,11 +37,6 @@ pub struct StatusModel {
     /// the hover: a trader mid-session needs one word to know whether to look
     /// at their terminal or at this chart, and the breakdown only when they ask.
     pub feed_latency: Option<FeedLatency>,
-    /// The deal recorder's cell — `REC 2 301 455 · 09:00:00 · file`, `REC
-    /// off`, `RECORDED · day` — or none where the feed has no counter.
-    pub deal_recording: Option<DealCell>,
-    /// What the recorder has to say about the flow pane, beside that cell.
-    pub deal_chip: Option<quantick_replay::recorder::DealChip>,
     /// Data-honesty label such as `side: inferred (tick rule)`, when the
     /// aggressor side is not venue truth.
     ///
@@ -75,27 +69,6 @@ pub struct StatusModel {
     pub saves_off: Option<String>,
 }
 
-/// The recording cell, with the state that colours it — red while the
-/// counter is being written, amber while it is stale, quiet otherwise.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DealCell {
-    pub text: String,
-    pub tone: RecState,
-}
-
-impl DealCell {
-    /// The cell for the recorder the chrome sees, or none where the view
-    /// has no cell to show.
-    #[must_use]
-    pub fn of(view: Option<quantick_replay::recorder::RecordingView>) -> Option<Self> {
-        let view = view?;
-        Some(Self {
-            text: view.status_cell()?,
-            tone: view.state,
-        })
-    }
-}
-
 /// Everything the status bar reports this frame.
 ///
 /// Provenance (venue, symbol, transport, side honesty) is the market's and
@@ -121,8 +94,6 @@ pub fn status_model<S: TabShell>(
         feed_arrival_ms: tab.link.trade_arrival_ms(),
         feed_latency: tab.link.latency_split(),
         tape_age_ms: tab.tape_age_at(metrics::wall_clock_ms()),
-        deal_recording: DealCell::of(tab.deal_recording_view()),
-        deal_chip: tab.deal_chip(),
         side_note: note.clone().map(|(label, _)| label),
         side_detail: note.and_then(|(_, detail)| detail),
         // Provenance follows the active tab (§11), and so does the

@@ -36,8 +36,6 @@ struct Active {
     result: Option<ChartState>,
     caught_up: usize,
     ready: bool,
-    samples: usize,
-    last_sample: Option<quantick_engine::DealSample>,
 }
 
 #[derive(Default)]
@@ -166,8 +164,6 @@ impl<R: HistoryRunner> HistoryPublication<R> {
             result: None,
             caught_up: displayed.trades().len(),
             ready: false,
-            samples: displayed.deal_samples().len(),
-            last_sample: displayed.deal_samples().last().copied(),
         });
     }
 
@@ -180,19 +176,7 @@ impl<R: HistoryRunner> HistoryPublication<R> {
         let Some(active) = self.active.as_mut() else {
             return self.queued.is_empty();
         };
-        let readings_changed = active.samples > displayed.deal_samples().len()
-            || (active.samples > 0
-                && displayed.deal_samples().get(active.samples - 1).copied() != active.last_sample)
-            || displayed
-                .deal_samples()
-                .get(active.samples)
-                .is_some_and(|sample| {
-                    displayed
-                        .trades()
-                        .get(active.source_len.saturating_sub(1))
-                        .is_some_and(|trade| sample.time_ms <= trade.timestamp_ms)
-                });
-        if active.series_revision != displayed.series_revision() || readings_changed {
+        if active.series_revision != displayed.series_revision() {
             self.abandon();
             self.start(displayed);
             return false;
@@ -221,13 +205,6 @@ impl<R: HistoryRunner> HistoryPublication<R> {
         }
         active.ready = false;
         let candidate = recut(active.result.as_mut());
-        // Samples may arrive while the worker runs. Readings are ingested
-        // before their tail, as on the ordinary chart path, builder included.
-        for sample in &displayed.deal_samples()[active.samples..] {
-            candidate.observe_deals(*sample);
-        }
-        active.samples = displayed.deal_samples().len();
-        active.last_sample = displayed.deal_samples().last().copied();
         let end = (active.caught_up + LIVE_CATCHUP_TRADES).min(displayed.trades().len());
         for trade in displayed.trades().range(active.caught_up..end) {
             candidate.ingest_live(trade);

@@ -31,7 +31,6 @@ fn config() -> AppConfig {
         broker: Default::default(),
         metatrader: Default::default(),
         paper: Default::default(),
-        deals: Default::default(),
         history: Default::default(),
         heat_profiles: Default::default(),
         declared_market: None,

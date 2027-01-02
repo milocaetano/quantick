@@ -35,7 +35,12 @@
 //! the main thread runs them and the process exits without that, leaving one
 //! directory per label behind.
 //!
-//! **Named for its crate.** Every path opens with the declaring crate's
+//! **Its parent is its own too.** The directory handed out sits one level
+//! inside the one that is removed, so what the code under test derives beside
+//! it (the broker journal beside the trades folder) is never shared through
+//! the temp folder and goes with it.
+//!
+//! **Named for its crate.** Every folder opens with the declaring crate's
 //! package name, so one `ls` finds a crate's leftovers. The macro expands
 //! `env!("CARGO_PKG_NAME")` inside that crate and carries it here as a
 //! [`Package`] type, so the names a crate reaches are this module's, fixed to
@@ -109,20 +114,25 @@ pub fn run_token() -> &'static str {
 /// A directory tree removed with everything under it when the value drops:
 /// the one owner of removal, which [`thread_dir`]'s thread-local can hold
 /// without naming a [`Package`].
-struct Owned(PathBuf);
+struct Owned {
+    /// What is removed: the directory handed out and whatever sits beside it.
+    root: PathBuf,
+    dir: PathBuf,
+}
 
 impl Owned {
-    /// A fresh directory named `<package>-<pid>-<nanos>-<counter>-<label>`,
+    /// A fresh directory `<package>-<pid>-<nanos>-<counter>-<label>/d`,
     /// created so a caller can write into it at once.
     fn new(package: &str, label: &str) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
+        let root = std::env::temp_dir().join(format!(
             "{package}-{}-{}-{label}",
             run_token(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
+        let dir = root.join("d");
         fs::create_dir_all(&dir).expect("a scratch directory is creatable");
-        Self(dir)
+        Self { root, dir }
     }
 }
 
@@ -131,7 +141,7 @@ impl Drop for Owned {
         // Best-effort: a file something the test spawned still holds open is
         // not worth failing a green test over, and the run token means no
         // later run can inherit it.
-        let _ = fs::remove_dir_all(&self.0);
+        let _ = fs::remove_dir_all(&self.root);
     }
 }
 
@@ -146,7 +156,7 @@ pub struct ScratchDir<P: Package> {
 }
 
 impl<P: Package> ScratchDir<P> {
-    /// A fresh directory named `<package>-<pid>-<nanos>-<counter>-<label>`,
+    /// A fresh directory `<package>-<pid>-<nanos>-<counter>-<label>/d`,
     /// created so a caller can write into it at once.
     pub fn new(label: &str) -> Self {
         Self {
@@ -157,13 +167,13 @@ impl<P: Package> ScratchDir<P> {
 
     /// The directory itself.
     pub fn path(&self) -> &Path {
-        &self.dir.0
+        &self.dir.dir
     }
 
     /// A path inside it. The file need not exist — a test asking what happens
     /// to a missing file wants exactly this.
     pub fn join(&self, relative: impl AsRef<Path>) -> PathBuf {
-        self.dir.0.join(relative)
+        self.dir.dir.join(relative)
     }
 
     /// Write `contents` at `relative`, creating parent folders as needed.
@@ -181,13 +191,13 @@ impl<P: Package> std::ops::Deref for ScratchDir<P> {
     type Target = Path;
 
     fn deref(&self) -> &Path {
-        &self.dir.0
+        &self.dir.dir
     }
 }
 
 impl<P: Package> AsRef<Path> for ScratchDir<P> {
     fn as_ref(&self) -> &Path {
-        &self.dir.0
+        &self.dir.dir
     }
 }
 
@@ -253,11 +263,11 @@ pub fn thread_dir<P: Package>(label: &str) -> PathBuf {
         if let Some((_, _, dir)) = known {
             // Re-created if a test removed it, so a later caller on this
             // thread still gets a directory that exists.
-            let _ = fs::create_dir_all(&dir.0);
-            return dir.0.clone();
+            let _ = fs::create_dir_all(&dir.dir);
+            return dir.dir.clone();
         }
         let dir = Owned::new(P::NAME, label);
-        let path = dir.0.clone();
+        let path = dir.dir.clone();
         dirs.push((P::NAME, label.to_owned(), dir));
         path
     })

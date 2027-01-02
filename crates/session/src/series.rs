@@ -16,7 +16,7 @@ use quantick_chart::venue_history::VenueHistory;
 use quantick_chart::viewport::Viewport;
 use quantick_chart_interaction::pane_history::{HistoryState, PrefixChange, PrefixInstallEffect};
 use quantick_engine::trade_tape::TradeTape;
-use quantick_engine::{Bar, DealSample, Trade};
+use quantick_engine::{Bar, Trade};
 use rust_decimal::Decimal;
 
 use crate::SeamTrace;
@@ -141,12 +141,11 @@ impl PaneSeries {
         self.history_prefix.len() + self.state.bars().len()
     }
 
-    /// Throw the bars away for a market that changed underneath, keeping
-    /// the deal-counter readings when `keep_readings` rebuilds the same one.
+    /// Throw the bars away for a market that changed underneath.
     ///
     /// The drawings survive it: their re-anchor waits for bars to exist
     /// ([`Self::settle_reanchor`]), because an empty series answers nothing.
-    pub fn reset(&mut self, history: &mut HistoryState, spec: &SpecSelector, keep_readings: bool) {
+    pub fn reset(&mut self, history: &mut HistoryState, spec: &SpecSelector) {
         // A second reset before the first settled must not overwrite the
         // baseline with the empty series it is looking at now.
         history.defer_reanchor(self.read(spec).slots());
@@ -154,11 +153,7 @@ impl PaneSeries {
         // and its seam was trimmed against a first bar that is gone. A replay
         // never has one today; the invariant must not depend on that.
         self.history_prefix.clear();
-        if keep_readings {
-            self.state.reset_series(spec.spec());
-        } else {
-            self.state = ChartState::new(spec.spec());
-        }
+        self.state.reset_series(spec.spec());
         history.changed();
     }
 
@@ -182,12 +177,10 @@ impl PaneSeries {
         history: &mut HistoryState,
         trades: &TradeTape,
         backfill_count: usize,
-        deal_samples: &[DealSample],
     ) -> Vec<SeriesEffect> {
         if !trades.is_empty() {
             history.changed();
         }
-        self.state.observe_deals_batch(deal_samples);
         let split = backfill_count.min(trades.len());
         self.state.ingest_backfill(trades.range(..split));
         for trade in trades.since(split) {
