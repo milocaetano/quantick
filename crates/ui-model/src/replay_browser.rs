@@ -12,7 +12,8 @@ use quantick_replay::{Library, ProblemKind, SessionDate, SessionEntry};
 #[path = "replay_browser/page.rs"]
 mod page;
 pub use page::{
-    AutoLookUp, HeldEnter, LookUpFacts, SavedList, is_ask, saved_list, while_searching,
+    AutoLookUp, HeldEnter, LookUpFacts, NO_SOURCE_LISTS, SavedList, is_ask, saved_list,
+    while_searching,
 };
 
 use quantick_workspace::market_list::{
@@ -426,18 +427,19 @@ pub fn saved_days(library: &Library) -> Vec<SavedDay> {
 
 /// What the market field lists for `query`, through the New palette's own
 /// list: the saved markets first, then each source's, the chart's
-/// among them. `sources` holds the sources that download days, their markets and
-/// what the plugins answered, all keyed by provider; `named` names a source
-/// only the folder knows. Text no market matches is asked of `shown`, the
-/// page's source, first, and only of a source `taken` says takes it, in the
-/// case it reads it.
+/// among them. `sources` holds every configured source, their markets and what
+/// the plugins answered, all keyed by provider; `named` names a source only the
+/// folder knows. A source with a missing plugin, or one `served` says downloads
+/// no days, says so on its rows, which are never chosen; its saved days stay.
+/// Text no market matches is asked only of a source `taken` says takes it, in
+/// the case it reads it.
 #[must_use]
 pub fn market_list(
     state: &State,
     sources: &MarketSnapshot,
     named: impl Fn(&str) -> String,
     query: &str,
-    shown: &str,
+    served: impl Fn(&str) -> bool,
     taken: impl Fn(&str, &str) -> Option<String>,
 ) -> MarketListing {
     let held = |provider: &str, symbol: &str| {
@@ -445,8 +447,13 @@ pub fn market_list(
         saved.any(|entry| entry.symbol == symbol && entry.is_of(provider))
     };
     let chart = state.chart_market();
+    let cannot = cannot_serve(sources, served);
     let mut world = sources.clone();
     world.markets.clear();
+    // Said by the rows below, as a saved day of such a source still plays.
+    for venue in &mut world.venues {
+        venue.missing = None;
+    }
     world.extras.this_feed = chart.map_or_else(String::new, |chart| chart.0.to_owned());
     for (provider, symbol) in &state.offered_markets {
         let saved = held(provider, symbol);
@@ -485,6 +492,14 @@ pub fn market_list(
             world.extras.opened.push(market);
         }
     }
+    // The page's one-click catalogue leaves these out; the list does not.
+    for market in &sources.markets {
+        let offered = (state.offered_markets.iter())
+            .any(|(provider, symbol)| (provider, symbol) == (&market.feed_id, &market.symbol));
+        if !offered && cannot.contains_key(market.feed_id.as_str()) {
+            world.markets.push(market.clone());
+        }
+    }
     let days = |provider: &str, symbol: &str| {
         let saved = state.library.iter().flat_map(|library| &library.sessions);
         let own = saved.filter(|entry| entry.symbol == symbol && entry.is_of(provider));
@@ -494,31 +509,33 @@ pub fn market_list(
     };
     let mut catalogue: Vec<(bool, MarketRow)> = Vec::new();
     let mut listing = list_markets(&world.world(), query);
-    let asks = |row: &MarketRow| sources.venues.iter().any(|one| one.feed_id == row.feed_id);
     let unmatched = no_match_heading(query.trim());
     listing.groups.retain_mut(|group| {
         let had = group.rows.len();
-        // Text no market matches is asked of a source that downloads, and of
-        // no other. Nothing is added to the config from here.
+        // Text no market matches is asked of a configured source, and of no
+        // other. Nothing is added to the config from here.
         group.rows.retain_mut(|row| {
-            if row.status != MarketStatus::Add {
+            let add = row.status == MarketStatus::Add;
+            if !add && !matches!(row.status, MarketStatus::Found(_)) {
                 return true;
             }
-            let symbol = asks(row).then(|| taken(&row.feed_id, &row.symbol));
-            let Some(symbol) = symbol.flatten() else {
-                return false;
-            };
-            row.symbol = symbol;
+            if !(sources.venues.iter()).any(|one| one.feed_id == row.feed_id) {
+                return !add;
+            }
+            if let Some((why, advice)) = cannot.get(row.feed_id.as_str()) {
+                row.status = MarketStatus::Unserved(why);
+                row.hover = Some(advice.clone());
+            } else if add {
+                let Some(symbol) = taken(&row.feed_id, &row.symbol) else {
+                    return false;
+                };
+                row.symbol = symbol;
+            }
             true
         });
-        // Enter takes the first row: the page's own source, not another's.
-        group
-            .rows
-            .sort_by_key(|row| row.status == MarketStatus::Add && row.feed_id != shown);
         for row in &mut group.rows {
             if row.status == MarketStatus::Add {
-                row.status = MarketStatus::Found(format!("ask {}", row.venue));
-                row.venue.clear();
+                row.status = MarketStatus::Ask(std::mem::take(&mut row.venue));
                 // Under a plugin's answers the heading speaks of adding.
                 if group.heading != unmatched {
                     group.heading = format!("Or ask for \u{201c}{}\u{201d}", query.trim());
@@ -527,7 +544,10 @@ pub fn market_list(
         }
         // Markets move to the page's own groups; asks and answers stay.
         group.rows.retain(|row| {
-            if matches!(row.status, MarketStatus::Found(_)) {
+            if matches!(
+                row.status,
+                MarketStatus::Found(_) | MarketStatus::Ask(_) | MarketStatus::Unserved(_)
+            ) {
                 return true;
             }
             let (provider, symbol) = (&row.feed_id, &row.symbol);
@@ -539,6 +559,10 @@ pub fn market_list(
                 1 => "1 day saved".to_owned(),
                 days => format!("{days} days saved"),
             });
+            if !saved && let Some((why, advice)) = cannot.get(provider.as_str()) {
+                row.status = MarketStatus::Unserved(why);
+                row.hover = Some(advice.clone());
+            }
             let listed = |(_, one): &(bool, MarketRow)| {
                 (&one.feed_id, &one.symbol) == (&row.feed_id, &row.symbol)
             };
@@ -548,9 +572,11 @@ pub fn market_list(
             false
         });
         if group.heading == unmatched {
-            group.heading = "No market with this name.".to_owned();
+            group.heading = NO_SOURCE_LISTS.to_owned();
         }
-        !group.rows.is_empty() || had == 0 && catalogue.is_empty()
+        // A source's status line stays under any match.
+        let status_line = group.heading != NO_SOURCE_LISTS || catalogue.is_empty();
+        !group.rows.is_empty() || had == 0 && status_line
     });
     // A symbol two sources list names its source on each row.
     let twice: BTreeSet<String> = catalogue
@@ -602,14 +628,34 @@ pub fn market_list(
         }
     }
     groups.append(&mut listing.groups);
-    if groups.is_empty() && !query.trim().is_empty() {
+    let said = |group: &MarketGroup| !group.rows.is_empty() || group.heading == NO_SOURCE_LISTS;
+    if !groups.iter().any(said) && !query.trim().is_empty() {
         groups.push(MarketGroup {
-            heading: "No market with this name.".to_owned(),
+            heading: NO_SOURCE_LISTS.to_owned(),
             rows: Vec::new(),
         });
     }
     listing.groups = groups;
     listing
+}
+
+/// Each source that cannot serve days: its reason, and the line on hover.
+fn cannot_serve(
+    sources: &MarketSnapshot,
+    served: impl Fn(&str) -> bool,
+) -> BTreeMap<&str, (&'static str, String)> {
+    let reason = |venue: &Venue| match &venue.missing {
+        Some(missing) => Some((missing.why.label(), missing.advice())),
+        None if served(&venue.feed_id) => None,
+        None => {
+            let advice = format!("{} has no days to download", venue.name);
+            Some(("no days to download", advice))
+        }
+    };
+    let venues = sources.venues.iter();
+    venues
+        .filter_map(|venue| Some((venue.feed_id.as_str(), reason(venue)?)))
+        .collect()
 }
 
 /// The intents the windows asked open of the browser, taking their asks.

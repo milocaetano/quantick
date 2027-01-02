@@ -661,10 +661,9 @@ fn the_market_field_offers_each_market_with_its_source_and_keeps_saved_days() {
         venues: vec![venue("bin"), venue("mt")],
         ..MarketSnapshot::default()
     };
-    for (row, query, shown, expected) in [
+    for (row, query, expected) in [
         (
             "saved first, then the sources' own",
-            "",
             "",
             &[
                 "gone BTCUSDT 1 day saved",
@@ -675,29 +674,119 @@ fn the_market_field_offers_each_market_with_its_source_and_keeps_saved_days() {
         (
             "every source of a typed market",
             "btc",
-            "",
             &["gone BTCUSDT 1 day saved", "bin BTCUSDT nothing saved yet"][..],
         ),
         (
             "text no market matches is asked of each source that downloads",
             "SOL",
-            "",
             &["bin SOL ask bin", "mt SOL ask mt"][..],
-        ),
-        (
-            "the source the page shows is asked first",
-            "SOL",
-            "mt",
-            &["mt SOL ask mt", "bin SOL ask bin"][..],
         ),
     ] {
         let taken = |_: &str, symbol: &str| Some(symbol.to_owned());
-        let listing = market_list(&state, &sources, str::to_owned, query, shown, taken);
+        let listing = market_list(&state, &sources, str::to_owned, query, |_| true, taken);
         let rows: Vec<String> = listing
             .rows()
             .map(|one| format!("{} {} {}", one.feed_id, one.symbol, one.status.label()))
             .collect();
         assert_eq!(rows, expected, "{row}");
+    }
+}
+
+/// A source that cannot serve is listed with its reason and never chosen; its
+/// saved days stay, and a status line stays under any match.
+#[test]
+fn the_market_field_names_why_a_source_cannot_serve() {
+    use quantick_workspace::market_list::{
+        MissingPlugin, PluginMissing, SearchAnswer, SearchState,
+    };
+    let mut state = State::default();
+    let files = folder(&[("off", "WINJ26", "20260313")]);
+    Model::update(&mut state, Intent::ScanCompleted(files));
+    state.observe_market(None, &[("bin", "BTCUSDT"), ("web", "ETHUSDT")]);
+    let venue = |id: &str, why: Option<PluginMissing>| Venue {
+        feed_id: id.to_owned(),
+        name: id.to_owned(),
+        chip: 'B',
+        kind: VenueKind::Live,
+        bar: None,
+        bridged: false,
+        missing: why.map(|why| MissingPlugin {
+            plugin: id.to_owned(),
+            why,
+        }),
+    };
+    let market = |feed: &str, symbol: &str| CatalogMarket {
+        feed_id: feed.to_owned(),
+        symbol: symbol.to_owned(),
+        asset: symbol.to_owned(),
+        aliases: Vec::new(),
+        user_added: false,
+    };
+    let mut sources = MarketSnapshot {
+        venues: vec![
+            venue("bin", None),
+            venue("off", Some(PluginMissing::Off)),
+            venue("gone", Some(PluginMissing::NotInstalled)),
+            venue("web", None),
+        ],
+        markets: vec![
+            market("bin", "BTCUSDT"),
+            market("off", "WINJ26"),
+            market("off", "WINM26"),
+            market("web", "ETHUSDT"),
+        ],
+        ..MarketSnapshot::default()
+    };
+    sources.extras.answers = vec![SearchAnswer {
+        plugin: "Bridge".to_owned(),
+        state: SearchState::NotRunning,
+        markets: Vec::new(),
+    }];
+    let down = "Bridge is not running: the config's list only";
+    for (case, query, expected) in [
+        (
+            "a saved day of a source that is off still plays",
+            "winj",
+            &["+off WINJ26 1 day saved", down][..],
+        ),
+        (
+            "its other markets say why",
+            "winm",
+            &["-off WINM26 plugin off", down][..],
+        ),
+        (
+            "a source with no days says so",
+            "eth",
+            &["-web ETHUSDT no days to download", down][..],
+        ),
+        (
+            "text no source lists",
+            "WING27",
+            &[
+                down,
+                "No configured source lists this market.",
+                "+bin WING27 ask bin",
+                "-off WING27 plugin off",
+                "-gone WING27 not installed",
+                "-web WING27 no days to download",
+            ][..],
+        ),
+    ] {
+        let taken = |_: &str, symbol: &str| Some(symbol.to_owned());
+        let served = |provider: &str| provider != "web";
+        let listing = market_list(&state, &sources, str::to_owned, query, served, taken);
+        let mut said = Vec::new();
+        for group in &listing.groups {
+            if group.rows.is_empty() || group.heading == NO_SOURCE_LISTS {
+                said.push(group.heading.clone());
+            }
+            said.extend(group.rows.iter().map(|row| {
+                let mark = if row.selectable() { '+' } else { '-' };
+                let label = row.status.label();
+                format!("{mark}{} {} {label}", row.feed_id, row.symbol)
+            }));
+        }
+        assert_eq!(said, expected, "{case}");
     }
 }
 

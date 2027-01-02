@@ -257,7 +257,7 @@ fn no_match_heads_the_query_and_offers_one_add_row_per_venue_that_could_list_it(
     let listing = Fixture::new().list("  SOLUSDT ");
     assert_eq!(
         headings(&listing),
-        ["No market matches \u{201c}SOLUSDT\u{201d}"]
+        ["No configured source lists \u{201c}SOLUSDT\u{201d}"]
     );
     let rows = &listing.groups[0].rows;
     assert_eq!(
@@ -289,6 +289,7 @@ fn an_add_row_keeps_the_symbol_exactly_as_typed() {
     );
     let mut palette = MarketPalette::default();
     palette.set_query(" SolUsdt ");
+    palette.move_selection(1, &listing);
     assert_eq!(palette.primary_label(&listing), "Add SolUsdt and open");
     let Some(PaletteIntent::Add(choice)) = palette.submit(&listing, false) else {
         panic!("an add row adds");
@@ -870,6 +871,7 @@ mod palette_tests {
         let listing = fixture.list("SOLUSDT");
         let mut palette = MarketPalette::default();
         palette.set_query("SOLUSDT");
+        palette.move_selection(1, &listing);
         let Some(PaletteIntent::Add(choice)) = palette.submit(&listing, false) else {
             panic!("an add row adds");
         };
@@ -1169,4 +1171,113 @@ fn an_open_tab_of_a_missing_plugin_is_still_focused_and_only_opening_is_refused(
     };
     assert!(choose("tick:50").is_ok(), "the tab it focuses");
     assert!(choose("tick:10").is_err(), "a second tab");
+}
+
+/// Text no market matches is never handed to one of several sources, and a
+/// source that cannot serve it is named rather than left out.
+#[test]
+fn unmatched_text_preselects_only_when_one_source_could_take_it() {
+    let off = |fixture: &mut Fixture, ids: &[&str]| {
+        for venue in &mut fixture.venues {
+            if ids.contains(&venue.feed_id.as_str()) {
+                let (plugin, why) = (venue.name.clone(), PluginMissing::Off);
+                venue.missing = Some(MissingPlugin { plugin, why });
+            }
+        }
+    };
+    for (case, gone, missing, preselected) in [
+        ("none of several has it", &[][..], &[][..], None),
+        ("one off, two left", &[][..], &["b3"][..], None),
+        (
+            "one off, one left",
+            &["acme"][..],
+            &["b3"][..],
+            Some("binance"),
+        ),
+        ("one source", &["acme", "b3"][..], &[][..], Some("binance")),
+        (
+            "none can serve",
+            &[][..],
+            &["binance", "acme", "b3"][..],
+            None,
+        ),
+    ] {
+        let mut fixture = Fixture::new();
+        fixture
+            .venues
+            .retain(|venue| !gone.contains(&venue.feed_id.as_str()));
+        off(&mut fixture, missing);
+        let listing = fixture.list("WING27");
+        assert_eq!(
+            headings(&listing),
+            ["No configured source lists \u{201c}WING27\u{201d}"],
+            "{case}"
+        );
+        for row in listing.rows() {
+            let blocked = missing.contains(&row.feed_id.as_str());
+            assert_eq!(row.selectable(), !blocked, "{case}: {}", row.feed_id);
+            let label = row.status.label();
+            assert_eq!(label == "plugin off", blocked, "{case}: {label}");
+        }
+        let mut palette = MarketPalette::default();
+        palette.set_query("WING27");
+        let row = palette.selected_row(&listing);
+        assert_eq!(row.map(|row| row.feed_id.as_str()), preselected, "{case}");
+        let intent = palette.submit(&listing, false);
+        assert_eq!(intent.is_some(), preselected.is_some(), "{case}");
+        let several = listing.selectable().count() > 1;
+        assert_eq!(palette.needs_pick(&listing), several, "{case}");
+        assert_eq!(palette.refusal().is_some(), several, "{case}");
+    }
+}
+
+/// Several plugins share the list; one alone keeps its answers.
+#[test]
+fn answers_are_cut_short_only_when_several_sources_are_asked() {
+    let answer = |plugin: &str, state: SearchState, markets: usize| SearchAnswer {
+        plugin: plugin.to_owned(),
+        state,
+        markets: (0..markets)
+            .map(|n| FoundMarket {
+                feed_id: "binance".to_owned(),
+                symbol: format!("ZZ{n}"),
+                description: String::new(),
+            })
+            .collect(),
+    };
+    let many = || answer("Big", SearchState::Answered, 60);
+    let down = || answer("Down", SearchState::NotRunning, 0);
+    for (case, answers, expected) in [
+        (
+            "one source",
+            vec![many()],
+            vec![("Big \u{b7} first 50, type more", 50)],
+        ),
+        (
+            "one answering, one not running: its line comes first",
+            vec![many(), down()],
+            vec![
+                ("Down is not running: the config's list only", 0),
+                ("Big \u{b7} first 8, type more", SHARED_FOUND_ROWS),
+            ],
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let extras = SearchExtras {
+            answers,
+            ..SearchExtras::NONE
+        };
+        let world = MarketWorld {
+            extras: &extras,
+            ..fixture.world()
+        };
+        let listing = list_markets(&world, "ZZ");
+        let groups: Vec<(&str, usize)> = listing
+            .groups
+            .iter()
+            .take(expected.len())
+            .map(|group| (group.heading.as_str(), group.rows.len()))
+            .collect();
+        assert_eq!(groups, expected, "{case}");
+    }
 }

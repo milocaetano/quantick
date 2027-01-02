@@ -321,6 +321,8 @@ fn enter_on_the_roll_row_rolls_from_the_tab_s_contract() {
 fn a_no_match_row_adds_then_switches() {
     let (snapshot, mut palette) = palette(None);
     let shown = listing(&snapshot, &mut palette, "SOLUSDT");
+    assert_eq!(palette.primary_label(&shown), "Pick a source");
+    palette.move_selection(1, &shown);
     assert_eq!(palette.primary_label(&shown), "Add SOLUSDT and switch");
     let Some(PaletteIntent::Switch(choice)) = palette.submit(&shown, false) else {
         panic!("a switch");

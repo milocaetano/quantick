@@ -85,7 +85,14 @@ fn a_symbol_is_asked_only_of_a_source_that_takes_it() {
     ] {
         let sources = replay_sources(&config, Some(typed));
         let state = State::default();
-        let listing = market_list(&state, &sources, str::to_owned, typed, "", taken_symbol);
+        let listing = market_list(
+            &state,
+            &sources,
+            str::to_owned,
+            typed,
+            |_| true,
+            taken_symbol,
+        );
         let asked: Vec<String> = listing
             .rows()
             .map(|row| format!("{} {}", row.feed_id, row.symbol))

@@ -61,8 +61,17 @@ fn list_groups(world: &MarketWorld<'_>, query: &str) -> Vec<MarketGroup> {
         let adds = world
             .venues
             .iter()
-            .filter(|venue| venue.kind == VenueKind::Live && venue.missing.is_none())
-            .map(|venue| add_row(venue, query))
+            .filter(|venue| venue.kind == VenueKind::Live)
+            .map(|venue| {
+                let mut row = add_row(venue, query);
+                // Named rather than left out, and never chosen.
+                if let Some(missing) = &venue.missing {
+                    row.status = MarketStatus::Unserved(missing.why.label());
+                    row.missing = Some(missing.clone());
+                    row.hover = Some(missing.advice());
+                }
+                row
+            })
             .collect();
         // What the venues answered comes before adding the text blind.
         let heading = if answers.iter().any(|answer| !answer.rows.is_empty()) {

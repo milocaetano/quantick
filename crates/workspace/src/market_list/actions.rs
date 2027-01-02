@@ -65,9 +65,11 @@ pub fn switch_action(row: &MarketRow) -> Option<PrimaryAction> {
         MarketStatus::Roll { .. } => PrimaryAction::Roll {
             target: row.symbol.clone(),
         },
-        MarketStatus::Add | MarketStatus::Found(_) => PrimaryAction::AddAndSwitch {
-            symbol: row.symbol.clone(),
-        },
+        MarketStatus::Add | MarketStatus::Found(_) | MarketStatus::Ask(_) => {
+            PrimaryAction::AddAndSwitch {
+                symbol: row.symbol.clone(),
+            }
+        }
         _ => PrimaryAction::Switch {
             symbol: row.symbol.clone(),
             venue: row.venue.clone(),
@@ -227,9 +229,11 @@ pub fn primary_action(row: &MarketRow, bar: &str, workspace: &str) -> Option<Pri
         position: tab.position,
     };
     let action = match (&row.status, row.kind) {
-        (MarketStatus::Add | MarketStatus::Found(_), _) => PrimaryAction::AddAndOpen {
-            symbol: row.symbol.clone(),
-        },
+        (MarketStatus::Add | MarketStatus::Found(_) | MarketStatus::Ask(_), _) => {
+            PrimaryAction::AddAndOpen {
+                symbol: row.symbol.clone(),
+            }
+        }
         (_, VenueKind::Replay) => row.tabs.first().map_or(PrimaryAction::OpenReplay, focus),
         _ => match focus_target(&row.tabs, &row.feed_id, &row.symbol, bar, workspace) {
             Some(tab) => focus(tab),

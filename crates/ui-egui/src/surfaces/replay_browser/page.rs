@@ -75,7 +75,7 @@ impl BrowserPaint<'_, '_> {
     fn ask_if_due(&mut self) {
         let panel = &self.view.io.get_data;
         let provider = panel.provider.as_str();
-        // A source that is off or gone is not among the venues.
+        // A source nothing configures is not among the venues.
         let mut venues = self.view.sources.venues.iter();
         let folder = !self.session.state().folder.trim().is_empty();
         let served = !self.unserved() && venues.any(|venue| venue.feed_id == provider);
@@ -127,9 +127,13 @@ impl BrowserPaint<'_, '_> {
         }
     }
 
-    /// Whether the chosen market's provider downloads no days.
+    /// Whether the chosen market's provider downloads no days, or its plugin
+    /// is missing.
     pub(super) fn unserved(&self) -> bool {
-        !replay_provider(&self.view.io.get_data.provider).0
+        let provider = &self.view.io.get_data.provider;
+        let mut venues = self.view.sources.venues.iter();
+        !replay_provider(provider).0
+            || venues.any(|venue| venue.feed_id == *provider && venue.missing.is_some())
     }
 
     pub(super) fn draw_calendar(&mut self, ui: &mut egui::Ui) {
