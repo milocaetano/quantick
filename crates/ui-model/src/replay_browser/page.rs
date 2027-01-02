@@ -41,6 +41,11 @@ impl AutoLookUp {
         self.put = Some(market);
     }
 
+    /// The page stopped its own question, which is no answer.
+    pub fn withdrawn(&mut self) {
+        self.put = None;
+    }
+
     /// Whether to ask now.
     pub fn step(&mut self, facts: LookUpFacts<'_>) -> bool {
         let same = |market: &Market| market.0 == facts.provider && market.1 == facts.symbol;

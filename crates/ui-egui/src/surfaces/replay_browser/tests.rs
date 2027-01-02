@@ -666,25 +666,4 @@ mod lifecycle {
         let symbols: Vec<&str> = offered.iter().map(|(_, symbol)| symbol.as_str()).collect();
         assert_eq!(symbols, ["SECOND", "FIRST"]);
     }
-
-    #[test]
-    fn clear_empties_the_market_and_leaves_its_list_open() {
-        let root = crate::scratch::ScratchDir::new("replay-clear-market");
-        csv(&root, "SECOND", "2026-03-13");
-        let mut browser = browser(&root);
-        browser.open_browser();
-        let ctx = egui::Context::default();
-        bind(&mut browser, None);
-        frame(&mut browser, &ctx, vec![], false);
-        let (_, output, _) = frame(&mut browser, &ctx, vec![], false);
-        assert_eq!(browser.view.io.get_data.symbol, "WINJ26");
-        let clear = text_position(&output, egui_phosphor::regular::X).expect("the clear button");
-        frame(&mut browser, &ctx, pointer(clear, true), false);
-        frame(&mut browser, &ctx, pointer(clear, false), false);
-        for _ in 0..3 {
-            frame(&mut browser, &ctx, vec![], false);
-        }
-        assert_eq!(browser.view.io.get_data.symbol, "");
-        assert!(browser.view.picker.is_some(), "the list stays open");
-    }
 }

@@ -77,11 +77,13 @@ impl BrowserPaint<'_, '_> {
         let provider = panel.provider.as_str();
         // A source that is off or gone is not among the venues.
         let mut venues = self.view.sources.venues.iter();
+        let folder = !self.session.state().folder.trim().is_empty();
         let served = !self.unserved() && venues.any(|venue| venue.feed_id == provider);
         let facts = LookUpFacts {
             provider,
             symbol: panel.symbol.trim(),
             may_ask: served
+                && folder
                 && !self.view.background
                 && self.view.picker.is_none()
                 && !panel.is_busy()
@@ -190,6 +192,10 @@ impl BrowserPaint<'_, '_> {
     /// Progress, the source's question and what went wrong.
     fn draw_status(&mut self, ui: &mut egui::Ui) {
         let palette = theme::get(ui.ctx());
+        // Whatever the card shows: a file that failed to open says why.
+        if let Some(error) = &self.session.state().error {
+            ui.colored_label(palette.warn(), error);
+        }
         let panel = &mut self.view.io.get_data;
         let mut cancel = false;
         // A download left running for another market says whose it is.

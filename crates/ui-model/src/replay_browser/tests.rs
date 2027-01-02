@@ -615,6 +615,12 @@ fn saved_days_are_one_row_per_source_symbol_and_day_newest_first() {
             "3.csv WINJ26 · no source · 2026-03-13 · 50 B",
         ]
     );
+    // A recording beside a download is named, and never offered again.
+    let mut rows = saved_days(&files);
+    rows[1].recorded = true;
+    let card = picked_tape(&rows, &rows[1].path).expect("a held day");
+    assert_eq!(card.line, "Recorded, 50 B. Opens at once.");
+    assert!(!card.again);
 }
 
 #[test]

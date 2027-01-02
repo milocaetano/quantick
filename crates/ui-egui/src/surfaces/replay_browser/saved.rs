@@ -4,6 +4,7 @@ use eframe::egui;
 use quantick_appearance::Token;
 use quantick_appearance::panel_chrome::{self as chrome, BLOCK_PAD_PX};
 use quantick_engine::civil::parse_iso_date;
+use quantick_feed::replay_desk::Phase;
 use quantick_ui_model::replay_browser::{Intent, SavedDay, saved_list};
 
 use super::BrowserPaint;
@@ -108,6 +109,10 @@ impl BrowserPaint<'_, '_> {
         // A click opens the day, playing or paused as the footer says.
         self.choose_market(&provider, &symbol);
         let panel = &mut self.view.io.get_data;
+        // Choosing the market again stops its question: nobody refused it.
+        if !matches!(panel.phase, Phase::Probing) {
+            self.view.auto.withdrawn();
+        }
         if let Some(date) = parse_iso_date(&day) {
             panel.month = date.month_start();
         }
@@ -155,7 +160,9 @@ fn saved_row(
     );
     // What follows the date stops short of the size.
     let rest = painter.with_clip_rect(rect.with_max_x(size_at.left() - GAP_PX));
-    rest.text(left, middle, &saved.symbol, mono, ink);
+    let name = rest.text(left, middle, &saved.symbol, mono, ink);
+    // A long name pushes what follows.
+    let date_x = DATE_AT.max(name.right() - left.x + GAP_PX);
     let date = day_title(&saved.day).unwrap_or_else(|| saved.day.clone());
     let mut marks: Vec<&str> = named.into_iter().collect();
     for mark in saved.marks() {
@@ -163,9 +170,9 @@ fn saved_row(
     }
     // Marks go under the date: beside it they are cut in a narrow dock.
     let lift = if marks.is_empty() { 0.0 } else { MARKS_LIFT };
-    let date_at = left + egui::vec2(DATE_AT, -lift);
+    let date_at = left + egui::vec2(date_x, -lift);
     rest.text(date_at, middle, date, body, ink);
-    let marks_at = left + egui::vec2(DATE_AT, MARKS_LIFT + 2.0);
+    let marks_at = left + egui::vec2(date_x, MARKS_LIFT + 2.0);
     rest.text(marks_at, middle, marks.join(" · "), small, faint);
     response.on_hover_text(line).clicked()
 }

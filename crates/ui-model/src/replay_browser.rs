@@ -298,7 +298,7 @@ impl State {
     }
 }
 
-/// One row of the Downloaded list.
+/// One row of the saved-days list.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SavedDay {
     pub path: PathBuf,
@@ -345,6 +345,40 @@ impl SavedDay {
     }
 }
 
+/// What the card says of a picked day the folder holds.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PickedTape {
+    pub line: String,
+    /// A downloaded file is there, which Download replaces. A recording is
+    /// never written over.
+    pub again: bool,
+}
+
+/// `opens`, the file Play would open, among the saved rows.
+#[must_use]
+pub fn picked_tape(rows: &[SavedDay], opens: &Path) -> Option<PickedTape> {
+    let held = rows.iter().find(|row| row.path == opens)?;
+    let twin = |recorded: bool| {
+        rows.iter().any(|row| {
+            (&row.day, &row.symbol, &row.provider) == (&held.day, &held.symbol, &held.provider)
+                && row.recorded == recorded
+        })
+    };
+    let kind = match (held.recorded, held.book) {
+        (true, true) => "Recorded with book",
+        (true, false) => "Recorded",
+        (false, _) => "Saved",
+    };
+    let mut line = format!("{kind}, {}. Opens at once.", held.size);
+    if !held.recorded && twin(true) {
+        line.push_str(" A recording is listed too.");
+    }
+    Some(PickedTape {
+        line,
+        again: twin(false),
+    })
+}
+
 /// The folder's days, newest first: one row per source, symbol and day. A
 /// day's other files stay out, as does a file naming no source beside one
 /// that does, which a source's Play would pass over.
@@ -385,8 +419,8 @@ pub fn saved_days(library: &Library) -> Vec<SavedDay> {
 }
 
 /// What the market field lists for `query`, through the New palette's own
-/// list: the chart's market and the saved ones first, each row with its
-/// source. `sources` holds the sources that download days, their markets and
+/// list: the saved markets first, then each source's, the chart's
+/// among them. `sources` holds the sources that download days, their markets and
 /// what the plugins answered, all keyed by provider; `named` names a source
 /// only the folder knows. Text no market matches is asked of `shown`, the
 /// page's source, first, and only of a source `taken` says takes it, in the
@@ -528,7 +562,7 @@ pub fn market_list(
         for (_, row) in catalogue.iter().filter(|(saved, _)| *saved == downloaded) {
             let mut row = row.clone();
             let heading = if downloaded {
-                "Downloaded".to_owned()
+                "Saved".to_owned()
             } else {
                 format!("At {}", row.venue)
             };

@@ -11,9 +11,8 @@ use quantick_appearance::panel_chrome::{self as chrome, BAND_STATE_SIZE, BLOCK_P
 use quantick_engine::civil::{CivilDate, parse_iso_date, weekday_abbr};
 use quantick_feed::replay_desk::GetDataPanel;
 use quantick_paper::report::calendar::month_name;
-use quantick_replay::recording::{book_path, is_recording};
 use quantick_replay::{Library, clock::SPEEDS};
-use quantick_ui_model::replay_browser::Intent;
+use quantick_ui_model::replay_browser::{Intent, PickedTape, picked_tape};
 
 use super::BrowserPaint;
 use super::page::muted;
@@ -25,23 +24,14 @@ const CELL_HEIGHT: f32 = 26.0;
 const BUTTON_HEIGHT: f32 = 30.0;
 const FOOT_LABEL: f32 = 84.0;
 
-/// What the folder holds of the picked day.
-struct PickedTape {
-    path: PathBuf,
-    size: String,
-    detail: String,
-    /// A recording, and whether its book is there.
-    recorded: Option<bool>,
-    /// A downloaded file of the day is there too, or alone.
-    downloaded: bool,
-    /// A recording of the day stands beside the file Play opens.
-    recorded_too: bool,
-}
-
 impl BrowserPaint<'_, '_> {
     /// The chosen market's card.
     pub(super) fn draw_card(&mut self, ui: &mut egui::Ui) {
         if self.view.io.get_data.symbol.trim().is_empty() {
+            // A file opened from the list still says it is loading.
+            if let Some(loading) = &self.session.state().loading {
+                ui.horizontal(|ui| crate::loading::inline(ui, &format!("loading {loading}")));
+            }
             return;
         }
         block(ui, |ui| {
@@ -85,34 +75,16 @@ impl BrowserPaint<'_, '_> {
         });
     }
 
-    /// The picked day's tape, when the folder holds it.
-    fn picked_tape(&self) -> Option<PickedTape> {
+    /// The picked day's file, when the folder holds it: what the card says,
+    /// the file Play opens and its detail.
+    fn held_day(&self) -> Option<(PickedTape, PathBuf, String)> {
         let panel = &self.view.io.get_data;
-        let library = self.session.state().library.as_ref()?;
+        let state = self.session.state();
         let day = panel.days.selection.only()?;
+        let library = state.library.as_ref()?;
         let entry = library.day(&panel.provider, panel.symbol.trim(), day)?;
-        // A download never writes over a recording, so only a downloaded file
-        // of this day is downloaded again.
-        let date = entry.date;
-        let of_day = |recording: bool| {
-            library.sessions.iter().any(|held| {
-                held.symbol == entry.symbol
-                    && held.date == date
-                    && held.is_of(&panel.provider)
-                    && is_recording(&held.path) == recording
-            })
-        };
-        let downloaded = of_day(false);
-        let recorded = is_recording(&entry.path);
-        let recorded_too = !recorded && of_day(true);
-        Some(PickedTape {
-            path: entry.path.clone(),
-            size: entry.size_label(),
-            detail: entry.detail_line(),
-            recorded: recorded.then(|| book_path(&entry.path).is_file()),
-            downloaded,
-            recorded_too,
-        })
+        let tape = picked_tape(&state.saved_days, &entry.path)?;
+        Some((tape, entry.path.clone(), entry.detail_line()))
     }
 
     fn draw_actions(&mut self, ui: &mut egui::Ui) {
@@ -121,7 +93,7 @@ impl BrowserPaint<'_, '_> {
             ui.horizontal(|ui| crate::loading::inline(ui, &format!("loading {loading}")));
             return;
         }
-        let tape = self.picked_tape();
+        let tape = self.held_day();
         let blocked = if self.unserved() {
             Some("No download")
         } else {
@@ -132,18 +104,7 @@ impl BrowserPaint<'_, '_> {
         let one = day.is_some();
         let title = day.and_then(day_title);
         let (line, detail) = match &tape {
-            Some(tape) => {
-                let kind = match tape.recorded {
-                    Some(true) => "Recorded with book",
-                    Some(false) => "Recorded",
-                    None => "Saved",
-                };
-                let mut line = format!("{kind}, {}. Opens at once.", tape.size);
-                if tape.recorded_too {
-                    line.push_str(" A recording is listed too.");
-                }
-                (line, Some(&tape.detail))
-            }
+            Some((tape, _, detail)) => (tape.line.clone(), Some(detail)),
             None if !one => (String::new(), None),
             None if blocked.is_some() => ("Not saved yet.".to_owned(), None),
             None => ("Not saved yet. Play downloads it first.".to_owned(), None),
@@ -172,7 +133,7 @@ impl BrowserPaint<'_, '_> {
                 .add_enabled(tape.is_some() || (one && blocked.is_none()), button)
                 .on_disabled_hover_text(blocked.unwrap_or("Pick one day"))
                 .clicked();
-            let again = tape.as_ref().is_some_and(|tape| tape.downloaded);
+            let again = tape.as_ref().is_some_and(|(tape, ..)| tape.again);
             let words = if again { "Download again" } else { "Download" };
             let button = egui::Button::new(words).min_size(size);
             let mut button = ui.add_enabled(blocked.is_none(), button);
@@ -183,12 +144,9 @@ impl BrowserPaint<'_, '_> {
                 .on_disabled_hover_text(blocked.unwrap_or_default())
                 .clicked();
         });
-        if let Some(error) = &self.session.state().error {
-            ui.colored_label(palette.warn(), error);
-        }
         let folder = self.session.state().folder.clone();
         match tape {
-            Some(tape) if play => self.dispatch(Intent::Play(tape.path)),
+            Some((_, path, _)) if play => self.dispatch(Intent::Play(path)),
             _ if play => {
                 self.view.io.get_data.download_and_play(&folder);
                 self.dispatch(Intent::WantPlay(paused));
