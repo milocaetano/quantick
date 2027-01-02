@@ -40,7 +40,7 @@ fn a_source_takes_its_plugins_name_only_when_several_feeds_share_it() {
     )
     .expect("feeds");
 
-    let sources = replay_sources(&config, "");
+    let sources = replay_sources(&config, Some(""));
     let named: Vec<(&str, &str)> = sources
         .venues
         .iter()
@@ -83,7 +83,7 @@ fn a_symbol_is_asked_only_of_a_source_that_takes_it() {
         ("SOLUSDT.p", &["binance-futures SOLUSDT.p"][..]),
         ("solusdt.P", &["binance-futures SOLUSDT.p"][..]),
     ] {
-        let sources = replay_sources(&config, typed);
+        let sources = replay_sources(&config, Some(typed));
         let state = State::default();
         let listing = market_list(&state, &sources, str::to_owned, typed, "", taken_symbol);
         let asked: Vec<String> = listing

@@ -554,7 +554,7 @@ fn a_landed_day_plays_only_where_play_was_pressed() {
         for before_landing in [true, false] {
             let mut state = State::default();
             observe(&mut state, SAME);
-            Model::update(&mut state, Intent::WantPlay);
+            Model::update(&mut state, Intent::WantPlay(false));
             if before_landing {
                 observe(&mut state, change);
             }
@@ -615,6 +615,30 @@ fn saved_days_are_one_row_per_source_symbol_and_day_newest_first() {
             "3.csv WINJ26 · no source · 2026-03-13 · 50 B",
         ]
     );
+    // A recording beside a download is named, and never offered again.
+    let mut rows = saved_days(&files);
+    rows[1].recorded = true;
+    let card = picked_tape(&rows, &rows[1].path, "50 B");
+    assert_eq!(card.line, "Recorded, 50 B. Opens at once.");
+    assert!(!card.again);
+}
+
+#[test]
+fn a_paused_choice_governs_the_hands_play_and_never_a_calls() {
+    let mut state = State {
+        folder: "replay".into(),
+        ..State::default()
+    };
+    Model::update(&mut state, Intent::ScanCompleted(library(&["20260313"])));
+    let path = state.library.as_ref().unwrap().sessions[0].path.clone();
+    Model::update(&mut state, Intent::SetOpensPaused(true));
+    Model::update(&mut state, Intent::Play(path.clone()));
+    assert!(!state.autoplay, "the page's Play opens paused");
+    for paused in [false, true] {
+        Model::update(&mut state, Intent::WantPlay(paused));
+        Model::update(&mut state, Intent::Landed(path.clone()));
+        assert_eq!(state.autoplay, !paused, "the press carries its choice");
+    }
 }
 
 #[test]
@@ -642,13 +666,17 @@ fn the_market_field_offers_each_market_with_its_source_and_keeps_saved_days() {
             "saved first, then the sources' own",
             "",
             "",
-            &["gone BTCUSDT saved", " WINJ26 saved", "bin BTCUSDT "][..],
+            &[
+                "gone BTCUSDT 1 day saved",
+                " WINJ26 1 day saved",
+                "bin BTCUSDT nothing saved yet",
+            ][..],
         ),
         (
             "every source of a typed market",
             "btc",
             "",
-            &["gone BTCUSDT saved", "bin BTCUSDT "][..],
+            &["gone BTCUSDT 1 day saved", "bin BTCUSDT nothing saved yet"][..],
         ),
         (
             "text no market matches is asked of each source that downloads",
@@ -671,4 +699,50 @@ fn the_market_field_offers_each_market_with_its_source_and_keeps_saved_days() {
             .collect();
         assert_eq!(rows, expected, "{row}");
     }
+}
+
+#[test]
+fn the_page_asks_once_a_choice_and_never_again_by_itself_after_a_failure() {
+    let mut auto = AutoLookUp::default();
+    let facts = |symbol, asking, answered| LookUpFacts {
+        provider: "bin",
+        symbol,
+        may_ask: true,
+        asking,
+        answered,
+    };
+    assert!(auto.step(facts("ONE", false, false)), "a chosen market");
+    assert!(!auto.step(facts("ONE", true, false)), "while it is out");
+    for _ in 0..3 {
+        assert!(
+            !auto.step(facts("ONE", false, false)),
+            "failed or cancelled"
+        );
+    }
+    assert!(auto.step(facts("TWO", false, false)), "another choice");
+    // Left for a third market before any answer: no failure of the second.
+    assert!(auto.step(facts("SIX", false, false)));
+    assert!(auto.step(facts("TWO", false, false)));
+    assert!(!auto.step(facts("ONE", false, false)), "still unanswered");
+}
+
+#[test]
+fn an_enter_waits_for_the_search_and_asks_the_raw_text_only_when_it_found_nothing() {
+    let mut held = HeldEnter::default();
+    // (entered, query, a listed row is selected, searching) -> pick now
+    assert!(!held.step(true, "avax", false, true), "still searching");
+    assert!(!held.step(false, "avax", false, true));
+    assert!(held.step(false, "avax", true, false), "the answer landed");
+    assert!(!held.step(false, "avax", true, false), "taken once");
+    assert!(!held.step(true, "zzzq", false, true));
+    assert!(
+        held.step(false, "zzzq", false, false),
+        "nothing: the ask row"
+    );
+    assert!(held.step(true, "win", true, true), "already listed");
+    assert!(!held.step(true, "so", false, true));
+    assert!(!held.step(false, "sol", true, false), "the text changed");
+    assert!(!held.step(true, "avax", false, true));
+    held.clear();
+    assert!(!held.step(false, "avax", true, false), "the field was left");
 }

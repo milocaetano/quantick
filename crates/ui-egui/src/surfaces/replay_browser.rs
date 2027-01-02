@@ -17,14 +17,18 @@ use quantick_shell_runtime::replay_desk::{self, NextDay};
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::{
     UpdateSession,
-    replay_browser::{Effects, Intent, Model, State},
+    replay_browser::{AutoLookUp, Effects, HeldEnter, Intent, Model, State},
 };
 use quantick_workspace::market_list::{MarketPalette, MarketSnapshot};
 use std::sync::Arc;
+#[path = "replay_browser/calendar.rs"]
+mod calendar;
 #[path = "replay_browser/market_field.rs"]
 mod market_field;
 #[path = "replay_browser/page.rs"]
 mod page;
+#[path = "replay_browser/saved.rs"]
+mod saved;
 
 pub(crate) type ReplayBrowser = Adapter<Model, View>;
 #[derive(Default)]
@@ -48,6 +52,15 @@ pub(crate) struct View {
     picker_window: Option<egui::ViewportId>,
     /// What that list is told of the sources.
     pub(crate) sources: MarketSnapshot,
+    /// The text `sources` answered, and whether its search is still to run.
+    pub(crate) answers_for: Option<(String, bool)>,
+    /// An Enter waiting for that search.
+    held_enter: HeldEnter,
+    /// When the page asks a source by itself.
+    auto: AutoLookUp,
+    /// Saved days: every asset's, and every row of them.
+    all_assets: bool,
+    every_row: bool,
 }
 /// Every ordinary intent executes one local operation, then settles its terminal receipt.
 pub(crate) fn dispatch(session: &mut UpdateSession<'_, Model>, io: &mut ReplayIo, intent: Intent) {
@@ -60,6 +73,11 @@ pub(crate) fn dispatch(session: &mut UpdateSession<'_, Model>, io: &mut ReplayIo
     );
 }
 impl View {
+    /// Whether the page is on screen or its list open: both name the sources.
+    pub(crate) fn listens(&self) -> bool {
+        self.was_shown || self.picker.is_some()
+    }
+
     fn pump(&mut self, session: &mut UpdateSession<'_, Model>, ctx: &egui::Context) {
         // A day that lands opens on the focused window's chart, never another.
         if self.background {

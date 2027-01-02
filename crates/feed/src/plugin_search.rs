@@ -118,6 +118,13 @@ pub fn poll(query: &str, plugins: &[SearchPlugin], is_on: IsOn) -> Vec<PluginRep
     search.replies(now)
 }
 
+/// Whether the text last typed is still to be asked, once typing pauses.
+#[must_use]
+pub fn waiting() -> bool {
+    let search = search();
+    search.typed.chars().count() >= MIN_QUERY_CHARS && search.asked != search.typed
+}
+
 /// As [`poll`] for a named call: asked at once, and kept a while with no
 /// palette open.
 pub fn call(query: &str, plugins: &[SearchPlugin], is_on: IsOn) -> Vec<PluginReply> {

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::replay::wire::{DayFetchInput, DayFetchResult, MAX_LISTED_DAYS};
 use quantick_control_handlers::trade::TradeDesk;
+use quantick_feed::plugin::taken_symbol;
 use quantick_feed::replay_desk::{DayBeforeStage, GetDataPanel, Phase, SessionLoader};
 use quantick_platform::dialog::{self, DialogAnswer, DialogKind, DialogRequest, DialogSlot};
 use quantick_replay::{Session, download_selection::held_days, library};
@@ -154,6 +155,7 @@ pub fn day_end(
         provider: provider.clone(),
         symbol: symbol.to_owned(),
         play: day.is_some(),
+        paused: state.opens_paused,
         day,
     };
     let ours = page && panel.provider == provider;
@@ -251,7 +253,12 @@ pub fn fetch(
     let panel = &io.get_data;
     let same = panel.provider == provider && panel.symbol.trim().eq_ignore_ascii_case(asked);
     // The source's own spelling, once it has answered.
-    let symbol = if same { panel.symbol.trim() } else { asked }.to_owned();
+    let typed = || taken_symbol(provider, asked).unwrap_or_else(|| asked.to_owned());
+    let symbol = if same {
+        panel.symbol.trim().to_owned()
+    } else {
+        typed()
+    };
     if state.library.is_none() || ask.day.is_some() {
         apply(state, io, Intent::Rescan);
     }
@@ -297,7 +304,7 @@ pub fn fetch(
     }
     if let Some(day) = ask.day.as_deref() {
         if let Some(path) = play_now {
-            apply(state, io, Intent::WantPlay);
+            apply(state, io, Intent::WantPlay(ask.paused));
             apply(state, io, Intent::Landed(path));
         } else {
             let picked = BTreeSet::from([day.to_owned()]);
@@ -305,7 +312,7 @@ pub fn fetch(
             selection.press(day, &picked, false, false);
             if ask.play {
                 io.get_data.download_and_play(&state.folder);
-                apply(state, io, Intent::WantPlay);
+                apply(state, io, Intent::WantPlay(ask.paused));
             } else {
                 io.get_data.download(&state.folder);
             }

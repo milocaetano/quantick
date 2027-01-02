@@ -7,10 +7,17 @@ use std::path::{Path, PathBuf};
 
 use quantick_control_wire::windows::{REPLAY_BROWSER, REPLAY_FORMAT_HELP};
 
+use quantick_replay::recording::{book_path, is_recording};
 use quantick_replay::{Library, ProblemKind, SessionDate, SessionEntry};
+#[path = "replay_browser/page.rs"]
+mod page;
+pub use page::{
+    AutoLookUp, HeldEnter, LookUpFacts, SavedList, is_ask, saved_list, while_searching,
+};
+
 use quantick_workspace::market_list::{
-    CatalogMarket, MarketListing, MarketRow, MarketSnapshot, MarketStatus, Venue, VenueKind,
-    list_markets, no_match_heading,
+    CatalogMarket, MarketGroup, MarketListing, MarketRow, MarketSnapshot, MarketStatus, Venue,
+    VenueKind, list_markets, no_match_heading,
 };
 
 #[derive(Debug, Default)]
@@ -32,6 +39,8 @@ pub struct State {
     pub show_format: bool,
     pub speed: f32,
     pub autoplay: bool,
+    /// A Play by hand opens the recording paused.
+    pub opens_paused: bool,
     pub day_before: bool,
     pub day_before_stored: Option<bool>,
     pub stored: Option<String>,
@@ -46,6 +55,7 @@ pub struct State {
     stand: Stand,
     /// The tab a download's Play was pressed in, then the one its file loads for.
     wanted: Option<Stand>,
+    wanted_paused: bool,
     landed: Option<Stand>,
 }
 
@@ -88,6 +98,7 @@ impl Default for State {
             show_format: false,
             speed: 1.0,
             autoplay: false,
+            opens_paused: false,
             day_before: true,
             day_before_stored: None,
             stored: None,
@@ -98,6 +109,7 @@ impl Default for State {
             scan_selection: ScanSelection::First,
             stand: Stand::default(),
             wanted: None,
+            wanted_paused: false,
             landed: None,
         }
     }
@@ -263,9 +275,9 @@ impl State {
     }
 
     /// Open `path`, listed by the last scan or not.
-    fn play(&mut self, path: PathBuf) -> Effects {
+    fn play(&mut self, path: PathBuf, paused: bool) -> Effects {
         self.select_path(&path);
-        self.autoplay = true;
+        self.autoplay = !paused;
         let listed = self.selected_entry().map(SessionEntry::label);
         let label = listed.unwrap_or_else(|| path.display().to_string());
         self.load(path, label)
@@ -286,7 +298,7 @@ impl State {
     }
 }
 
-/// One row of the Downloaded list.
+/// One row of the saved-days list.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SavedDay {
     pub path: PathBuf,
@@ -297,6 +309,10 @@ pub struct SavedDay {
     pub day: String,
     pub size: String,
     pub holed: bool,
+    /// Written by recording a live feed: never called complete.
+    pub recorded: bool,
+    /// The recording's book sits beside it.
+    pub book: bool,
 }
 
 impl SavedDay {
@@ -308,9 +324,64 @@ impl SavedDay {
         } else {
             source
         };
-        let holes = if self.holed { " · with holes" } else { "" };
         let (symbol, day, size) = (&self.symbol, &self.day, &self.size);
-        format!("{symbol} · {source} · {day} · {size}{holes}")
+        let marks = self.marks().map(|mark| format!(" · {mark}"));
+        format!(
+            "{symbol} · {source} · {day} · {size}{}",
+            marks.collect::<String>()
+        )
+    }
+
+    /// What the row says beyond its day and size.
+    pub fn marks(&self) -> impl Iterator<Item = &'static str> {
+        let marks = [
+            (self.holed, "with holes"),
+            (self.recorded, "recorded"),
+            (self.book, "with book"),
+        ];
+        marks
+            .into_iter()
+            .filter_map(|(held, mark)| held.then_some(mark))
+    }
+}
+
+/// What the card says of a picked day the folder holds.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PickedTape {
+    pub line: String,
+    /// A downloaded file is there, which Download replaces. A recording is
+    /// never written over.
+    pub again: bool,
+}
+
+/// `opens`, the file Play would open, among the saved rows. A file the rows
+/// leave out, one naming no source, is a plain saved day of `size`.
+#[must_use]
+pub fn picked_tape(rows: &[SavedDay], opens: &Path, size: &str) -> PickedTape {
+    let Some(held) = rows.iter().find(|row| row.path == opens) else {
+        return PickedTape {
+            line: format!("Saved, {size}. Opens at once."),
+            again: false,
+        };
+    };
+    let twin = |recorded: bool| {
+        rows.iter().any(|row| {
+            (&row.day, &row.symbol, &row.provider) == (&held.day, &held.symbol, &held.provider)
+                && row.recorded == recorded
+        })
+    };
+    let kind = match (held.recorded, held.book) {
+        (true, true) => "Recorded with book",
+        (true, false) => "Recorded",
+        (false, _) => "Saved",
+    };
+    let mut line = format!("{kind}, {}. Opens at once.", held.size);
+    if !held.recorded && twin(true) {
+        line.push_str(" A recording is listed too.");
+    }
+    PickedTape {
+        line,
+        again: twin(false),
     }
 }
 
@@ -330,25 +401,32 @@ pub fn saved_days(library: &Library) -> Vec<SavedDay> {
     let mut rows = BTreeMap::new();
     for (entry, date) in dated() {
         if entry.provider.is_some() || !named.contains(&(&entry.symbol, date)) {
-            let key = (Reverse(date), &entry.symbol, &entry.provider);
+            // A recorded day and a downloaded one are two rows.
+            let recorded = is_recording(&entry.path);
+            let key = (Reverse(date), &entry.symbol, &entry.provider, recorded);
             rows.entry(key).or_insert(entry);
         }
     }
-    let row =
-        |((Reverse(date), ..), entry): ((Reverse<SessionDate>, _, _), &SessionEntry)| SavedDay {
-            path: entry.path.clone(),
-            provider: entry.provider.clone().unwrap_or_default(),
-            symbol: entry.symbol.clone(),
-            day: date.label(),
-            size: entry.size_label(),
-            holed: entry.holed,
-        };
+    let row = |((Reverse(date), _, _, recorded), entry): (
+        (Reverse<SessionDate>, _, _, bool),
+        &SessionEntry,
+    )| SavedDay {
+        path: entry.path.clone(),
+        provider: entry.provider.clone().unwrap_or_default(),
+        symbol: entry.symbol.clone(),
+        day: date.label(),
+        size: entry.size_label(),
+        holed: entry.holed,
+        recorded,
+        // Looked at once per scan, as the rows are read once.
+        book: recorded && book_path(&entry.path).is_file(),
+    };
     rows.into_iter().map(row).collect()
 }
 
 /// What the market field lists for `query`, through the New palette's own
-/// list: the chart's market and the saved ones first, each row with its
-/// source. `sources` holds the sources that download days, their markets and
+/// list: the saved markets first, then each source's, the chart's
+/// among them. `sources` holds the sources that download days, their markets and
 /// what the plugins answered, all keyed by provider; `named` names a source
 /// only the folder knows. Text no market matches is asked of `shown`, the
 /// page's source, first, and only of a source `taken` says takes it, in the
@@ -407,6 +485,14 @@ pub fn market_list(
             world.extras.opened.push(market);
         }
     }
+    let days = |provider: &str, symbol: &str| {
+        let saved = state.library.iter().flat_map(|library| &library.sessions);
+        let own = saved.filter(|entry| entry.symbol == symbol && entry.is_of(provider));
+        own.filter_map(|entry| entry.date)
+            .collect::<BTreeSet<_>>()
+            .len()
+    };
+    let mut catalogue: Vec<(bool, MarketRow)> = Vec::new();
     let mut listing = list_markets(&world.world(), query);
     let asks = |row: &MarketRow| sources.venues.iter().any(|one| one.feed_id == row.feed_id);
     let unmatched = no_match_heading(query.trim());
@@ -437,14 +523,92 @@ pub fn market_list(
                 if group.heading != unmatched {
                     group.heading = format!("Or ask for \u{201c}{}\u{201d}", query.trim());
                 }
-            } else if !matches!(row.status, MarketStatus::Found(_)) {
-                let saved = held(&row.feed_id, &row.symbol);
-                let note = if saved { "saved" } else { "" };
-                row.status = MarketStatus::Found(note.to_owned());
             }
         }
-        !group.rows.is_empty() || had == 0
+        // Markets move to the page's own groups; asks and answers stay.
+        group.rows.retain(|row| {
+            if matches!(row.status, MarketStatus::Found(_)) {
+                return true;
+            }
+            let (provider, symbol) = (&row.feed_id, &row.symbol);
+            let mut row = row.clone();
+            let saved = held(provider, symbol);
+            row.status = MarketStatus::Found(match days(provider, symbol) {
+                0 if saved => "saved".to_owned(),
+                0 => "nothing saved yet".to_owned(),
+                1 => "1 day saved".to_owned(),
+                days => format!("{days} days saved"),
+            });
+            let listed = |(_, one): &(bool, MarketRow)| {
+                (&one.feed_id, &one.symbol) == (&row.feed_id, &row.symbol)
+            };
+            if !catalogue.iter().any(listed) {
+                catalogue.push((saved, row));
+            }
+            false
+        });
+        if group.heading == unmatched {
+            group.heading = "No market with this name.".to_owned();
+        }
+        !group.rows.is_empty() || had == 0 && catalogue.is_empty()
     });
+    // A symbol two sources list names its source on each row.
+    let twice: BTreeSet<String> = catalogue
+        .iter()
+        .filter(|(_, row)| {
+            let other = |(_, one): &&(bool, MarketRow)| {
+                one.symbol == row.symbol && one.feed_id != row.feed_id
+            };
+            catalogue.iter().any(|held| other(&held))
+        })
+        .map(|(_, row)| row.symbol.clone())
+        .collect();
+    let mut groups: Vec<MarketGroup> = Vec::new();
+    for downloaded in [true, false] {
+        for (_, row) in catalogue.iter().filter(|(saved, _)| *saved == downloaded) {
+            let mut row = row.clone();
+            let heading = if downloaded {
+                "Saved".to_owned()
+            } else {
+                format!("At {}", row.venue)
+            };
+            if !twice.contains(&row.symbol) {
+                row.venue.clear();
+            } else if row.hover.is_none() {
+                // A narrow list cuts the source's name.
+                row.hover = Some(row.venue.clone());
+            }
+            match groups.iter_mut().find(|group| group.heading == heading) {
+                Some(group) => group.rows.push(row),
+                None => groups.push(MarketGroup {
+                    heading,
+                    rows: vec![row],
+                }),
+            }
+        }
+    }
+    // A narrow list cuts a source's name from the end: under a heading that
+    // already says its start, the row keeps the part that differs.
+    for group in &mut listing.groups {
+        for row in &mut group.rows {
+            if row.venue.is_empty() {
+                continue;
+            }
+            row.hover.get_or_insert_with(|| row.venue.clone());
+            let rest = row.venue.strip_prefix(&group.heading);
+            if let Some(rest) = rest.and_then(|rest| rest.strip_prefix(' ')) {
+                row.venue = rest.to_owned();
+            }
+        }
+    }
+    groups.append(&mut listing.groups);
+    if groups.is_empty() && !query.trim().is_empty() {
+        groups.push(MarketGroup {
+            heading: "No market with this name.".to_owned(),
+            rows: Vec::new(),
+        });
+    }
+    listing.groups = groups;
     listing
 }
 
@@ -486,12 +650,14 @@ pub enum Intent {
     LookUp(String),
     /// Play this recording now.
     Play(PathBuf),
-    /// Play was pressed on a day still to be downloaded.
-    WantPlay,
+    /// Play was pressed on a day still to be downloaded; `true` to open it
+    /// paused.
+    WantPlay(bool),
     /// That day is on disk: play it if the tab still stands as it did.
     Landed(PathBuf),
     SetSpeed(f32),
     SetAutoplay(bool),
+    SetOpensPaused(bool),
     SetShowFormat(bool),
     PickFolder,
     PickerCompleted(Option<String>),
@@ -628,8 +794,11 @@ impl crate::Model for Model {
                     symbol,
                 });
             }
-            Intent::Play(path) => return state.play(path),
-            Intent::WantPlay => state.wanted = Some(state.stand.clone()),
+            Intent::Play(path) => return state.play(path, state.opens_paused),
+            Intent::WantPlay(paused) => {
+                state.wanted = Some(state.stand.clone());
+                state.wanted_paused = paused;
+            }
             Intent::Landed(path) => {
                 let Some(pressed) = state.wanted.take() else {
                     return Effects::default();
@@ -637,13 +806,14 @@ impl crate::Model for Model {
                 if let Some(why) = pressed.refusal(&state.stand) {
                     state.keep_unplayed(why);
                 } else {
-                    let effects = state.play(path);
+                    let effects = state.play(path, state.wanted_paused);
                     state.landed = Some(pressed);
                     return effects;
                 }
             }
             Intent::SetSpeed(speed) => state.speed = speed,
             Intent::SetAutoplay(autoplay) => state.autoplay = autoplay,
+            Intent::SetOpensPaused(paused) => state.opens_paused = paused,
             Intent::SetShowFormat(show) => state.show_format = show,
             Intent::PickFolder => {
                 if !state.picker_pending {

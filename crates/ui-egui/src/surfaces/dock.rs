@@ -109,7 +109,7 @@ fn draw(
             .default_size(dock.state().width(tab))
             .size_range(DOCK_MIN_WIDTH..=DOCK_MAX_WIDTH)
             .frame(crate::panel_chrome::line_inside(
-                if tab == DockTab::Trades {
+                if plated(tab) {
                     crate::panel_chrome::ground(ctx)
                 } else {
                     egui::Frame::NONE
@@ -197,9 +197,14 @@ fn draw(
     response
 }
 
+/// The tabs that wear the settings panels' ground and title plate.
+fn plated(tab: DockTab) -> bool {
+    matches!(tab, DockTab::Trades | DockTab::Session)
+}
+
 /// Title row shared by every tab, with the collapse affordance and one
 /// optional action slot left of it (the Trades tab's export lives there).
-/// The Trades tab writes it on the settings panels' title plate.
+/// A [`plated`] tab writes it on the settings panels' title plate.
 fn draw_tab_header(
     ui: &mut egui::Ui,
     (tab, route, plugin, help): (
@@ -239,7 +244,7 @@ fn draw_tab_header(
             actions(ui);
         });
     };
-    if tab == DockTab::Trades {
+    if plated(tab) {
         crate::panel_chrome::title_plate(ui, |ui| ui.horizontal(row));
     } else {
         ui.horizontal(row);

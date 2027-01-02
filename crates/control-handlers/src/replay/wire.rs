@@ -196,6 +196,9 @@ pub struct DayFetchInput {
     /// Play `day`: at once when saved, else once it lands.
     #[serde(default)]
     pub play: bool,
+    /// With `play`, open it paused.
+    #[serde(default)]
+    pub paused: bool,
 }
 
 /// What the page knows of one market.

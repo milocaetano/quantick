@@ -180,6 +180,8 @@ pub struct GetDataPanel {
     sizes: BTreeMap<String, u64>,
     /// Bytes downloaded, and of how many, as the source last said.
     coming: Option<(u64, Option<u64>)>,
+    /// Whether the look-up under way leaves the calendar on its month.
+    keep_month: bool,
     /// The day Play asked for, while that is still what the user wants.
     play: Option<String>,
 }
@@ -220,6 +222,7 @@ impl GetDataPanel {
             asked_of: String::new(),
             sizes: BTreeMap::new(),
             coming: None,
+            keep_month: false,
             play: None,
         }
     }
@@ -470,7 +473,8 @@ impl GetDataPanel {
         }
         match event {
             ReplayAnswer::Days { symbol, days } => {
-                if let Some((year, month, _)) = days.last().and_then(|d| parse_day(&d.day)) {
+                let newest = days.last().filter(|_| !self.keep_month);
+                if let Some((year, month, _)) = newest.and_then(|d| parse_day(&d.day)) {
                     self.month = CivilDate::from_ymd(year, i64::from(month), 1);
                 }
                 // A source may answer `solusdt` as `SOLUSDT`: its spelling.
@@ -697,15 +701,25 @@ impl GetDataPanel {
     /// Refused while busy: [`Self::start`] clears the tape held for the day
     /// before, so a probe mid-chain would strand a day already on disk.
     pub fn probe(&mut self, out_dir: &str) {
-        if self.symbol.trim().is_empty() || self.is_busy() {
-            return;
+        if self.probe_keeping(out_dir) {
+            self.days.selection.clear();
+            self.keep_month = false;
         }
+    }
+
+    /// [`Self::probe`] that keeps the pick, and the month of a calendar that
+    /// already shows saved days. Whether it asked.
+    pub fn probe_keeping(&mut self, out_dir: &str) -> bool {
+        if self.symbol.trim().is_empty() || self.is_busy() {
+            return false;
+        }
+        self.keep_month = !self.days.held.tapes().is_empty();
         self.available = None;
-        self.days.selection.clear();
         self.start(
             self.request(None, 0, PathBuf::from(out_dir)),
             Phase::Probing,
         );
+        true
     }
 
     /// A request for the typed symbol, in the broker clock the trader stated,

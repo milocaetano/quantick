@@ -56,8 +56,11 @@ pub(super) fn draw_replay_browser(
         .collect();
     let provider = config.provider_of(&tab.core.feed_id).unwrap_or_default();
     let page = &mut surfaces.replay_browser.view;
-    if let Some(picker) = &page.picker {
-        page.sources = market_search::replay_sources(config, picker.query());
+    if page.listens() {
+        let query = page.picker.as_ref().map(|picker| picker.query());
+        page.sources = market_search::replay_sources(config, query);
+        let waiting = quantick_feed::plugin_search::waiting();
+        page.answers_for = query.map(|query| (query.to_owned(), waiting));
     }
     let market = crate::replay_view::MarketMenu {
         current: Some((provider, tab.core.symbol.as_str())),

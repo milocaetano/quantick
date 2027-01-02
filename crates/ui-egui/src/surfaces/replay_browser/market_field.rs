@@ -2,9 +2,10 @@
 //! list and row painter, whose pick is a market and its source together.
 
 use eframe::egui::{self, Key, Modifiers};
+use egui_phosphor::regular as icons;
 use quantick_feed::plugin::{replay_provider, taken_symbol};
-use quantick_ui_model::replay_browser::market_list;
-use quantick_workspace::market_list::{MarketListing, MarketPalette, MarketRow};
+use quantick_ui_model::replay_browser::{is_ask, market_list, while_searching};
+use quantick_workspace::market_list::{MarketListing, MarketPalette, MarketRow, SearchState};
 
 use super::BrowserPaint;
 use crate::surfaces::market_palette::{LIST_MAX_PX, paint_list};
@@ -17,6 +18,8 @@ const LOCKED: egui::EventFilter = egui::EventFilter {
     vertical_arrows: true,
     escape: false,
 };
+
+const REPAINT_WHILE_SEARCHING: std::time::Duration = std::time::Duration::from_millis(100);
 
 impl BrowserPaint<'_, '_> {
     pub(super) fn draw_market(&mut self, ui: &mut egui::Ui) {
@@ -46,11 +49,30 @@ impl BrowserPaint<'_, '_> {
             None => market.clone(),
         };
         let hint = if market.is_empty() { "Market" } else { &market };
-        let field = egui::TextEdit::singleline(&mut text)
-            .id(id)
-            .hint_text(hint)
-            .desired_width(f32::INFINITY);
-        let field = ui.add(field);
+        let (mut wipe, mut field) = (false, None);
+        let right = egui::Layout::right_to_left(egui::Align::Center);
+        let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+        ui.allocate_ui_with_layout(row, right, |ui| {
+            wipe = ui.button(icons::X).on_hover_text("Clear").clicked();
+            let edit = egui::TextEdit::singleline(&mut text)
+                .id(id)
+                .hint_text(hint)
+                .desired_width(ui.available_width());
+            field = Some(ui.add(edit));
+        });
+        let Some(field) = field else {
+            return;
+        };
+        // An emptied field with its list open, ready for another market. The
+        // market goes too: its name as the hint would read as not cleared.
+        if wipe {
+            let provider = self.view.io.get_data.provider.clone();
+            self.choose_market(&provider, "");
+            self.view.picker = Some(MarketPalette::default());
+            self.view.picker_window = Some(ui.ctx().viewport_id());
+            ui.memory_mut(|memory| memory.request_focus(id));
+            return;
+        }
         ui.memory_mut(|memory| memory.set_focus_lock_filter(id, LOCKED));
         // It opens empty, as the New palette does, whenever the field holds
         // the keyboard: a window that was away hands it back with no list.
@@ -63,11 +85,12 @@ impl BrowserPaint<'_, '_> {
             picker.set_query(&text);
         }
         let Some(picker) = self.view.picker.as_mut() else {
+            self.view.held_enter.clear();
             return;
         };
         let named = |provider: &str| replay_provider(provider).1;
         let (state, sources) = (self.session.state(), &self.view.sources);
-        let listing = market_list(
+        let mut listing = market_list(
             state,
             sources,
             named,
@@ -75,12 +98,30 @@ impl BrowserPaint<'_, '_> {
             &self.view.io.get_data.provider,
             taken_symbol,
         );
+        // Answers to an older text, or a search not over: both are waiting.
+        let answers = self.view.answers_for.as_ref();
+        let stale = answers.is_some_and(|(asked, _)| asked != picker.query());
+        let mut states = sources.extras.answers.iter().map(|answer| &answer.state);
+        let searching = stale
+            || answers.is_some_and(|(_, waiting)| *waiting)
+            || states.any(|state| *state == SearchState::Searching);
+        if searching {
+            while_searching(&mut listing, picker.query());
+            ui.ctx().request_repaint_after(REPAINT_WHILE_SEARCHING);
+        }
         for &delta in &moves {
             picker.move_selection(delta, &listing);
         }
         let entered = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
         let named_row = |row: &MarketRow| (row.feed_id.clone(), row.symbol.clone());
-        let mut picked = entered.then(|| picker.selected_row(&listing).map(named_row));
+        let row = picker.selected_row(&listing);
+        let listed = !stale && row.is_some_and(|row| !is_ask(row));
+        let take = (self.view.held_enter).step(entered, picker.query(), listed, searching);
+        let mut picked = take.then(|| row.map(named_row));
+        // The field keeps the keyboard while its Enter waits.
+        if entered && !take {
+            ui.memory_mut(|memory| memory.request_focus(id));
+        }
         let (list, mut over, mut clicked) = (field.id.with("list"), false, None);
         if !listing.groups.is_empty() {
             let follow = !moves.is_empty();
@@ -96,6 +137,7 @@ impl BrowserPaint<'_, '_> {
         let held = ui.memory(|memory| memory.has_focus(id));
         if picked.is_some() || escaped || !(held || over) {
             self.view.picker = None;
+            self.view.held_enter.clear();
         }
         let Some((provider, symbol)) = picked.flatten() else {
             return;

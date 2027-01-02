@@ -46,7 +46,8 @@ pub fn extras(config: &AppConfig, this_feed: &str, query: &str, by_call: bool) -
 /// What the replay page's market field is told: the sources that download
 /// days, their markets and what the plugins say of `query`, each keyed by
 /// provider rather than by feed.
-pub fn replay_sources(config: &AppConfig, query: &str) -> MarketSnapshot {
+/// With no `query` the plugins are not asked anything.
+pub fn replay_sources(config: &AppConfig, query: Option<&str>) -> MarketSnapshot {
     let (venues, markets) = config.market_catalog(&AddedSymbols::default());
     let source = |feed: &str| {
         let provider = config.provider_of(feed);
@@ -54,7 +55,7 @@ pub fn replay_sources(config: &AppConfig, query: &str) -> MarketSnapshot {
         downloads.map(str::to_owned)
     };
     let mut sources = MarketSnapshot {
-        extras: extras(config, "", query, false),
+        extras: query.map_or(SearchExtras::NONE, |query| extras(config, "", query, false)),
         ..MarketSnapshot::default()
     };
     for mut venue in venues {
