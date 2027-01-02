@@ -162,6 +162,8 @@ macro_rules! orderflow_pane {
             /// Instant of the first print this pane ever saw, the starvation
             /// clock's zero. Read only when the hook above is set.
             pub(crate) first_print_ms: Option<i64>,
+            /// The clock last placed on this pane was a replay's.
+            replayed: bool,
             /// The volume-dot rungs in use, held through an autoscale wobble.
             $vis dot_rungs: quantick_orderflow::DotRungMemory,
             /// The lane's market clock and the prints drawn before the worker
@@ -245,6 +247,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             look,
             starve_tape_after_ms: None,
             first_print_ms: None,
+            replayed: false,
             dot_rungs: Default::default(),
             pane_tape: PaneTape::default(),
             tape_dots: Default::default(),
@@ -348,6 +351,10 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     pub fn sync_published(&mut self) {
         self.revive_worker();
         self.published = self.pane_tape.admit(self.worker.publication());
+        // As for trades: a recording's arrival latency is not known.
+        if self.replayed {
+            self.published.health.arrival_latency_ms = None;
+        }
         self.show_fallen_worker();
         let base = self.published.base_price_grouping;
         self.capture_grouping.adopt(base, &mut self.config);
@@ -960,6 +967,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// Advance the lane's clock to the host's monotonic instant
     /// ([`PaneTape::follow_live`]).
     pub fn set_live_clock_at(&mut self, applied_ms: Option<i64>, monotonic_ms: u64) {
+        self.replayed = false;
         let native_tape = self.config.native_tape();
         self.pane_tape
             .follow_live(native_tape, applied_ms, monotonic_ms);
@@ -973,6 +981,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         applied_ms: Option<i64>,
         next_unapplied_ms: Option<i64>,
     ) {
+        self.replayed = true;
         let native_tape = self.config.native_tape();
         self.pane_tape
             .follow_replay(native_tape, position_ms, applied_ms, next_unapplied_ms);
