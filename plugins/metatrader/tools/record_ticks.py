@@ -92,8 +92,12 @@ def main() -> int:
         emit("MT5_PKG_MISSING", fix="pip install MetaTrader5")
         return 2
 
-    if not mt5.initialize():
-        code, msg = mt5.last_error()
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
+    from quantick_bridge_attach import attach
+
+    failed = attach(mt5, args.symbol)
+    if failed is not None:
+        code, msg = failed
         emit(
             "MT5_ATTACH_FAILED",
             last_error_code=code,

@@ -22,7 +22,7 @@ from types import SimpleNamespace
 COPY_TICKS_TRADE, TIMEFRAME_M1, TIMEFRAME_D1 = 2, 1, 16408
 DAY = 1786492800  # 2026-08-12 00:00:00
 
-def initialize():
+def initialize(path):
     if "TRACKER" in os.environ:
         held = socket.create_connection(("127.0.0.1", int(os.environ["TRACKER"])))
         held.sendall(b"attached")
@@ -66,6 +66,11 @@ impl Folder {
             }
         }
         std::fs::write(folder.join("MetaTrader5.py"), TERMINAL).expect("fake");
+        // No real terminal is asked for: the copy is told one runs.
+        let attach = folder.join("bridge/quantick_bridge_attach.py");
+        let mut script = std::fs::read_to_string(&attach).expect("script");
+        script.push_str("\nrunning_terminals = lambda: ['fake-terminal64.exe']\n");
+        std::fs::write(attach, script).expect("stub");
         let built = Path::new(env!("CARGO_BIN_EXE_quantick-plugin-metatrader"));
         let program = folder.join(built.file_name().expect("a file"));
         std::fs::hard_link(built, program).expect("link the plugin");
@@ -95,7 +100,7 @@ impl Folder {
     /// The exporter as quantick's built-in provider starts it.
     fn built_in(&self) -> Command {
         let mut command = self.command("python");
-        command.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/export_session.py"));
+        command.arg(self.0.join("tools/export_session.py"));
         command
     }
 }

@@ -30,6 +30,9 @@ from export_session import (
     spread_side,
 )
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
+import quantick_bridge_attach  # noqa: E402
+
 STAMP = datetime(2026, 8, 13, 12, 0, 0, tzinfo=timezone.utc)
 
 
@@ -379,7 +382,7 @@ def test_no_clock_anywhere_is_not_a_crash():
 class ClosedMt5(FakeMt5):
     """A terminal that knows no symbol and measures nothing."""
 
-    def initialize(self):
+    def initialize(self, _path):
         return False
 
     def symbol_info(self, symbol):
@@ -415,13 +418,24 @@ def metatrader_module(module):
             sys.modules["MetaTrader5"] = original
 
 
+@contextlib.contextmanager
+def running_terminal():
+    """A machine running a terminal, whatever this one runs."""
+    listed = quantick_bridge_attach.running_terminals
+    quantick_bridge_attach.running_terminals = lambda: ["terminal64.exe"]
+    try:
+        yield
+    finally:
+        quantick_bridge_attach.running_terminals = listed
+
+
 def test_each_refusal_says_whether_every_day_would_repeat_it():
     # A several-day download stops at the first refusal about the machine or
     # the instrument, and asks the next day after one about the day alone.
     terminal = ClosedMt5(None)
     with metatrader_module(None):
         missing = refused(export_session.load_mt5)
-    with metatrader_module(terminal):
+    with metatrader_module(terminal), running_terminal():
         closed = refused(export_session.load_mt5)
     with tempfile.TemporaryDirectory() as tmp:
         with clock_caches(Path(tmp) / "nothing.json"):

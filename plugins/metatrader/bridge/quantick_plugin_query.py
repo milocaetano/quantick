@@ -10,7 +10,8 @@ import json
 import time
 
 import quantick_bridge
-from quantick_bridge_core import BridgeExit, connect_terminal, log, mt5
+import quantick_bridge_attach
+from quantick_bridge_core import BridgeExit, log, mt5, select_symbol
 from quantick_bridge_rates import RatesMixin
 
 #: The timeframes quantick asks for: milliseconds and the package's constant.
@@ -25,20 +26,34 @@ class Reader(RatesMixin):
         self.args = argparse.Namespace(rates_max_bars=max_bars)
 
 
-def attach() -> None:
+def require_package() -> None:
     if mt5 is None:
         log("BRIDGE_NO_MT5_PACKAGE", hint="pip install MetaTrader5")
         raise BridgeExit
-    if not mt5.initialize():
-        log("BRIDGE_TERMINAL_ATTACH_FAILED", mt5_error=str(mt5.last_error()))
-        raise BridgeExit
+
+
+def refuse_attach(failed) -> None:
+    log("BRIDGE_TERMINAL_ATTACH_FAILED", mt5_error=str(failed))
+    raise BridgeExit
 
 
 def symbols(args: argparse.Namespace) -> dict:
-    attach()
-    found = mt5.symbols_get()
-    if found is None:
-        log("BRIDGE_SYMBOLS_FAILED", mt5_error=str(mt5.last_error()))
+    """The symbols of every running terminal, each name once."""
+    require_package()
+    paths = quantick_bridge_attach.running_terminals()
+    listed, answered, failed = {}, False, None
+    for _ in quantick_bridge_attach.attached(mt5, paths):
+        answered = True
+        found = mt5.symbols_get()
+        if found is None:
+            failed = mt5.last_error()
+            continue
+        for info in found:
+            listed.setdefault(info.name, info)
+    if not answered:
+        refuse_attach(mt5.last_error() if paths else (None, quantick_bridge_attach.NOT_OPEN))
+    if not listed and failed is not None:
+        log("BRIDGE_SYMBOLS_FAILED", mt5_error=str(failed))
         raise BridgeExit
     return {
         "symbols": [
@@ -51,13 +66,17 @@ def symbols(args: argparse.Namespace) -> dict:
                     else None
                 ),
             }
-            for info in found
+            for info in listed.values()
         ]
     }
 
 
 def candles(args: argparse.Namespace) -> dict:
-    connect_terminal(args.symbol)
+    require_package()
+    failed = quantick_bridge_attach.attach(mt5, args.symbol)
+    if failed is not None:
+        refuse_attach(failed)
+    select_symbol(args.symbol)
     quantick_bridge.set_clock_cache(args.clock_cache)
     offset_s = quantick_bridge.measure_utc_offset_s(args.symbol, None)
     # The asked interval, else the widest one that builds it, else M1.
