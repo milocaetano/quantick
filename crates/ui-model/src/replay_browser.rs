@@ -350,13 +350,15 @@ pub fn saved_days(library: &Library) -> Vec<SavedDay> {
 /// list: the chart's market and the saved ones first, each row with its
 /// source. `sources` holds the sources that download days, their markets and
 /// what the plugins answered, all keyed by provider; `named` names a source
-/// only the folder knows.
+/// only the folder knows. Text no market matches is asked of `shown`, the
+/// page's source, first.
 #[must_use]
 pub fn market_list(
     state: &State,
     sources: &MarketSnapshot,
     named: impl Fn(&str) -> String,
     query: &str,
+    shown: &str,
 ) -> MarketListing {
     let held = |provider: &str, symbol: &str| {
         let mut saved = state.library.iter().flat_map(|library| &library.sessions);
@@ -411,6 +413,10 @@ pub fn market_list(
         group
             .rows
             .retain(|row| row.status != MarketStatus::Add || asks(row));
+        // Enter takes the first row: the page's own source, not another's.
+        group
+            .rows
+            .sort_by_key(|row| row.status == MarketStatus::Add && row.feed_id != shown);
         for row in &mut group.rows {
             if row.status == MarketStatus::Add {
                 row.status = MarketStatus::Found(format!("ask {}", row.venue));

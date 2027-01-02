@@ -633,27 +633,36 @@ fn the_market_field_offers_each_market_with_its_source_and_keeps_saved_days() {
         bridged: false,
     };
     let sources = MarketSnapshot {
-        venues: vec![venue("bin")],
+        venues: vec![venue("bin"), venue("mt")],
         ..MarketSnapshot::default()
     };
-    for (row, query, expected) in [
+    for (row, query, shown, expected) in [
         (
             "saved first, then the sources' own",
+            "",
             "",
             &["gone BTCUSDT saved", " WINJ26 saved", "bin BTCUSDT "][..],
         ),
         (
             "every source of a typed market",
             "btc",
+            "",
             &["gone BTCUSDT saved", "bin BTCUSDT "][..],
         ),
         (
             "text no market matches is asked of each source that downloads",
             "SOL",
-            &["bin SOL ask bin"][..],
+            "",
+            &["bin SOL ask bin", "mt SOL ask mt"][..],
+        ),
+        (
+            "the source the page shows is asked first",
+            "SOL",
+            "mt",
+            &["mt SOL ask mt", "bin SOL ask bin"][..],
         ),
     ] {
-        let listing = market_list(&state, &sources, str::to_owned, query);
+        let listing = market_list(&state, &sources, str::to_owned, query, shown);
         let rows: Vec<String> = listing
             .rows()
             .map(|one| format!("{} {} {}", one.feed_id, one.symbol, one.status.label()))

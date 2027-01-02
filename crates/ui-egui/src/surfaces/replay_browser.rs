@@ -44,6 +44,8 @@ pub(crate) struct View {
     seeded: bool,
     /// The market field's list, while it is open.
     pub(crate) picker: Option<MarketPalette>,
+    /// The window whose field opened it.
+    picker_window: Option<egui::ViewportId>,
     /// What that list is told of the sources.
     pub(crate) sources: MarketSnapshot,
 }
@@ -69,8 +71,9 @@ impl View {
         if std::mem::replace(&mut self.was_shown, shown) && !shown {
             self.io.get_data.forget_play();
         }
-        // A hidden page asks no source anything.
-        if !shown {
+        // A hidden page asks no source anything, nor does a list left behind
+        // in a window that lost the focus.
+        if !shown || self.picker_window != Some(ctx.viewport_id()) {
             self.picker = None;
         }
         if let Some(event) = self.io.picker_event() {

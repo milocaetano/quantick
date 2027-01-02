@@ -61,8 +61,17 @@ pub fn replay_sources(config: &AppConfig, query: &str) -> MarketSnapshot {
         if let Some(provider) = source(&venue.feed_id)
             && !sources.venues.iter().any(|held| held.feed_id == provider)
         {
-            // Named by what is asked, not by whichever feed came first.
-            venue.name = replay_provider(&provider).1;
+            // Several feeds of one provider are one source, which none of
+            // their names fits. A lone feed's name tells it from the other
+            // providers of its plugin.
+            let feeds = config.feeds.iter();
+            if feeds
+                .filter(|feed| feed.provider == provider)
+                .nth(1)
+                .is_some()
+            {
+                venue.name = replay_provider(&provider).1;
+            }
             venue.feed_id = provider;
             sources.venues.push(venue);
         }

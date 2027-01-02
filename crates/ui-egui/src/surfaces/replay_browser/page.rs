@@ -353,7 +353,9 @@ impl BrowserPaint<'_, '_> {
                         && panel.symbol == saved.symbol
                         && panel.days.selection.only() == Some(saved.day.as_str());
                     let line = saved.line(&replay_provider(whose).1);
-                    if ui.selectable_label(shown, line).clicked() {
+                    // One line a row, as `show_rows` counts them.
+                    let button = egui::Button::selectable(shown, &line).truncate();
+                    if ui.add(button).on_hover_text(line).clicked() {
                         picked = Some((whose.to_owned(), saved.symbol.clone(), saved.day.clone()));
                     }
                 }

@@ -52,12 +52,13 @@ impl BrowserPaint<'_, '_> {
             .desired_width(f32::INFINITY);
         let field = ui.add(field);
         ui.memory_mut(|memory| memory.set_focus_lock_filter(id, LOCKED));
-        // It opens empty, as the New palette does. A click reopens it on a
-        // field that kept the keyboard while the window was away.
-        let opens = field.gained_focus() || field.clicked();
-        if opens && self.view.picker.is_none() {
+        // It opens empty, as the New palette does, whenever the field holds
+        // the keyboard: a window that was away hands it back with no list.
+        if field.has_focus() && self.view.picker.is_none() {
             self.view.picker = Some(MarketPalette::default());
+            self.view.picker_window = Some(ui.ctx().viewport_id());
         } else if field.changed() {
+            self.view.picker_window = Some(ui.ctx().viewport_id());
             let picker = self.view.picker.get_or_insert_default();
             picker.set_query(&text);
         }
@@ -66,7 +67,13 @@ impl BrowserPaint<'_, '_> {
         };
         let named = |provider: &str| replay_provider(provider).1;
         let (state, sources) = (self.session.state(), &self.view.sources);
-        let listing = market_list(state, sources, named, picker.query());
+        let listing = market_list(
+            state,
+            sources,
+            named,
+            picker.query(),
+            &self.view.io.get_data.provider,
+        );
         for &delta in &moves {
             picker.move_selection(delta, &listing);
         }
