@@ -1,15 +1,97 @@
-//! A position no stop order covers. It only informs: no gate asks it, nothing is sent.
+//! A position no stop order covers, on the chart and at the app's close. It only informs:
+//! no gate asks it, nothing is sent.
 
+use quantick_engine::Side;
 use rust_decimal::Decimal;
 
 use super::PluginCore;
+use super::orders::{Stage, Tracked};
 
 pub const NO_STOP_ORDER: &str = "THIS POSITION HAS NO STOP ORDER AT THE BROKER";
 pub const NO_STOP_NO_LINK: &str = "THIS POSITION HAS NO STOP AT THE BROKER as far as known, and no stop can be set now - use the broker's own terminal";
 pub const STOP_SHORT: &str = "THE STOP ORDERS AT THE BROKER COVER LESS THAN THIS POSITION";
 pub const STOP_NOT_KNOWN: &str = "whether this position has a stop at the broker is NOT KNOWN yet";
 
+/// Said on a close, behind the contract. Fixed words, as the same ones said again let
+/// the app leave.
+pub const CLOSE_NO_STOP: &str =
+    "NO CONFIRMED STOP at the broker for all of this position. Close again to leave anyway.";
+pub const CLOSE_STOP_NOT_KNOWN: &str =
+    "whether the open position has a stop at the broker is NOT KNOWN. Close again to leave anyway.";
+pub const CLOSE_PAIR: &str = "the stop and target at the broker are not linked. With quantick closed, the one left can open a position. Cancel one, or close the window again to leave";
+pub const CLOSE_UNSETTLED: &str = "an order is not settled at the broker, and its stop is only looked after while quantick runs. Close again to leave anyway.";
+pub const CLOSE_LAST_SEEN: &str = "last seen with an open position at the broker, and quantick knows no stop for all of it. Close again to leave anyway.";
+
+/// Whether the broker was seen holding `one` as a stop that closes on `side`. A cancel
+/// it refused leaves it there; one it never answered may have taken it.
+fn holds(one: &Tracked, side: Side) -> bool {
+    let refused = one.cancel_failed && !one.cancel_unanswered;
+    let kept = one.stage() == Stage::Working && (!one.cancelled || refused);
+    one.is_stop() && one.side() == side && kept && !one.triggered
+}
+
 impl PluginCore {
+    /// Why quantick should not close without a word: a stop the broker is not known to
+    /// hold, an unsettled entry or an unlinked pair. Unlike on the chart, a stop only
+    /// on its way does not count.
+    #[must_use]
+    pub fn close_warning(&self) -> Option<String> {
+        let here = self.symbol().unwrap_or_default();
+        let say = |what: &str| Some(format!("{here}: {what}"));
+        let theirs = |closes: Side| {
+            (self.foreign_stops.iter())
+                .filter(move |(side, _)| *side == closes)
+                .map(|(_, left)| *left)
+        };
+        if let Some(open) = self.book.position() {
+            let closes = open.side.opposite();
+            let ours = self.set_here().filter(|one| holds(one, closes));
+            let covered = (ours.map(|one| one.left().quantity))
+                .chain(theirs(closes))
+                .fold(Decimal::ZERO, Decimal::saturating_add);
+            if covered < open.quantity {
+                // Named, so that a position turned round is said again.
+                let held = if open.side == Side::Buy {
+                    "long"
+                } else {
+                    "short"
+                };
+                return Some(format!("{here} ({held}): {CLOSE_NO_STOP}"));
+            }
+        }
+        if self.unknown && self.last_known.is_some() {
+            return say(CLOSE_STOP_NOT_KNOWN);
+        }
+        // On any contract: leaving a chart does not settle what was sent from it.
+        let unsettled = |one: &&Tracked| {
+            one.stage().is_shown() && one.is_on(self.named.as_ref()) && one.is_unsettled_entry()
+        };
+        if let Some(one) = self.orders.values().find(unsettled) {
+            return Some(format!("{}: {CLOSE_UNSETTLED}", one.symbol));
+        }
+        // The book speaks for the contract shown once it took in what was said of it.
+        let taken = self.baselined && !self.unknown && self.said_net.is_none();
+        let read = self.symbol().filter(|_| taken);
+        let bare = |(contract, net): &(&String, &Decimal)| {
+            let closes = if net.is_sign_positive() {
+                Side::Sell
+            } else {
+                Side::Buy
+            };
+            let stops = (self.orders.values())
+                .filter(|one| self.is_at(one, contract) && holds(one, closes));
+            let shown = self.symbol() == Some(contract.as_str());
+            let covered = (stops.map(|one| one.left().quantity))
+                .chain(theirs(closes).filter(|_| shown))
+                .fold(Decimal::ZERO, Decimal::saturating_add);
+            read != Some(contract.as_str()) && covered < net.abs()
+        };
+        if let Some((contract, _)) = self.open_on.iter().find(bare) {
+            return Some(format!("{contract}: {CLOSE_LAST_SEEN}"));
+        }
+        say(CLOSE_PAIR).filter(|_| self.pair_is_apart())
+    }
+
     /// Said where [`PluginCore::stop_trouble`] is not. Stops placed outside count.
     pub(super) fn bare(&self) -> Option<&'static str> {
         if self.unknown || !self.baselined {

@@ -29,7 +29,7 @@ pub const TICK: i64 = 5;
 /// How long a venue may correct a pair of which one part filled.
 const GRACE_MS: i64 = 2_000;
 
-fn step() -> PluginToHostMsg {
+pub fn step() -> PluginToHostMsg {
     let mut message = quote(SYMBOL, PRICE);
     if let PluginToHostMsg::QuoteReference { tick_size, .. } = &mut message {
         *tick_size = Some(dec(TICK));
@@ -79,7 +79,7 @@ pub fn leg(set: &ProtectPlace, role: OrderRole, status: OrderStatus, filled: i64
     }
 }
 
-fn rows(set: &ProtectPlace, status: OrderStatus) -> Vec<OrderReport> {
+pub fn rows(set: &ProtectPlace, status: OrderStatus) -> Vec<OrderReport> {
     let stop = set.stop_id.as_ref().map(|_| OrderRole::Stop);
     let target = set.target_id.as_ref().map(|_| OrderRole::Target);
     let roles = stop.into_iter().chain(target);
