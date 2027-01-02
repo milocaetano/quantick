@@ -23,8 +23,9 @@ Live trades, the side of each print, the order book, candles,
 decoder (`crates/feed-mt5`), linked.
 
 Symbol search and candles are read from the terminal on demand, also with the
-tick bridge off. A search is answered once a tab of the plugin is open. When the terminal cannot be read, candles are the ones the
-bridge pushed, marked incomplete.
+tick bridge off, and neither opens a closed terminal. A search asks every
+running terminal, with no tab of the plugin open. When the terminal cannot be
+read, candles are the ones the bridge pushed, marked incomplete.
 
 ## The bridge it starts
 

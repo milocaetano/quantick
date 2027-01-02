@@ -27,14 +27,22 @@ import record_ticks  # noqa: E402
 class Package(types.SimpleNamespace):
     """A `MetaTrader5` package that notes every `initialize`."""
 
-    def __init__(self, attaches=()):
+    def __init__(self, attaches=(), lists=None):
         super().__init__()
         self.asked = []
         self.attaches = attaches
+        self.lists = lists or {}
 
     def initialize(self, path=None):
         self.asked.append(path)
         return path in self.attaches
+
+    def symbol_info(self, symbol):
+        return True if symbol in self.lists.get(self.asked[-1], ()) else None
+
+    def symbols_get(self):
+        return [types.SimpleNamespace(name=name, description="", trade_tick_size=0)
+                for name in self.lists.get(self.asked[-1], ())]
 
     def last_error(self):
         return (-10005, "IPC timeout")
@@ -102,6 +110,20 @@ class AttachTests(unittest.TestCase):
         with machine(package, running[:1]):
             self.assertEqual(attaching.attach(package), (-10005, "IPC timeout"))
         self.assertEqual(package.asked, running[:1])
+
+    def test_a_symbol_of_the_second_terminal_is_listed_and_read_there(self):
+        first, second = running = ["C:/A/terminal64.exe", "C:/B/terminal64.exe"]
+        lists = {first: ["WDO$N", "WIN$N"], second: ["WIN$N", "WING27"]}
+        package = Package(attaches=running, lists=lists)
+        with machine(package, running):
+            found = query.symbols(None)["symbols"]
+        self.assertEqual([one["symbol"] for one in found], ["WDO$N", "WIN$N", "WING27"])
+
+        for symbol, attached_to in [("WING27", second), ("WIN$N", first), ("XYZ", first)]:
+            package = Package(attaches=running, lists=lists)
+            with machine(package, running):
+                self.assertIsNone(attaching.attach(package, symbol), symbol)
+            self.assertEqual(package.asked[-1], attached_to, symbol)
 
     @unittest.skipUnless(os.name == "nt", "the package is Windows only")
     def test_a_running_program_is_listed_with_its_path(self):

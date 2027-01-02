@@ -14,19 +14,34 @@ NOT_OPEN = "the terminal is not open"
 TERMINAL_EXE = "terminal64.exe"
 
 
-def attach(mt5) -> tuple[int | None, str] | None:
-    """Initialize `mt5` on a running terminal. `None` once attached, else the
-    `(code, message)` to report; `code` is `None` when no terminal runs.
+def attached(mt5, paths):
+    """Each of `paths` that `mt5` attaches to, detached before the next."""
+    for path in paths:
+        if mt5.initialize(path):
+            yield path
+            mt5.shutdown()
 
-    Several may run, installed in different places: each is tried in the order
-    of its path, so the same one answers every time.
+
+def attach(mt5, symbol: str | None = None) -> tuple[int | None, str] | None:
+    """Initialize `mt5` on a running terminal, the first that lists `symbol`
+    when several run, else the first. `None` once attached, else the
+    `(code, message)` to report; `code` is `None` when no terminal runs.
     """
     paths = running_terminals()
     if not paths:
         return None, NOT_OPEN
+    first = None
+    # Not `attached`: the terminal chosen stays attached.
     for path in paths:
-        if mt5.initialize(path):
+        if not mt5.initialize(path):
+            continue
+        if symbol is None or len(paths) == 1 or mt5.symbol_info(symbol) is not None:
             return None
+        first = first or path
+        mt5.shutdown()
+    # None lists it: the caller says so, of the first.
+    if first is not None and mt5.initialize(first):
+        return None
     return mt5.last_error()
 
 

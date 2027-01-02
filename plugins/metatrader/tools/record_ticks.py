@@ -95,7 +95,7 @@ def main() -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
     from quantick_bridge_attach import attach
 
-    failed = attach(mt5)
+    failed = attach(mt5, args.symbol)
     if failed is not None:
         code, msg = failed
         emit(

@@ -201,8 +201,8 @@ def refuse(
     emit(event_code, replay="failed", headline=headline, every_day=every_day, **fields)
 
 
-def load_mt5():
-    """Attach to the running terminal, or explain what to do about it."""
+def load_mt5(symbol: str | None = None):
+    """Attach to a running terminal, or explain what to do about it."""
     try:
         import MetaTrader5 as mt5
     except ImportError:
@@ -217,7 +217,7 @@ def load_mt5():
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
     from quantick_bridge_attach import NOT_OPEN, attach
 
-    failed = attach(mt5)
+    failed = attach(mt5, symbol)
     if failed is not None:
         code, message = failed
         refuse(
@@ -700,7 +700,7 @@ def main() -> int:
         CLOCK_CACHE = Path(args.clock_cache)
         BRIDGE_CACHE_PATHS.insert(0, CLOCK_CACHE)
 
-    mt5 = load_mt5()
+    mt5 = load_mt5(args.symbol)
     try:
         offset_s = server_utc_offset_s(mt5, args.symbol, args.utc_offset_s)
         if args.probe:
