@@ -523,7 +523,7 @@ pub fn market_list(
                 return !add;
             }
             if let Some((why, advice)) = cannot.get(row.feed_id.as_str()) {
-                row.status = MarketStatus::Unserved(*why);
+                row.status = MarketStatus::Unserved(why);
                 row.hover = Some(advice.clone());
             } else if add {
                 let Some(symbol) = taken(&row.feed_id, &row.symbol) else {
@@ -560,7 +560,7 @@ pub fn market_list(
                 days => format!("{days} days saved"),
             });
             if !saved && let Some((why, advice)) = cannot.get(provider.as_str()) {
-                row.status = MarketStatus::Unserved(*why);
+                row.status = MarketStatus::Unserved(why);
                 row.hover = Some(advice.clone());
             }
             let listed = |(_, one): &(bool, MarketRow)| {
