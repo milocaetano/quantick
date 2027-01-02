@@ -25,6 +25,7 @@ use quantick_chart::loading::{LoadingTask, LoadingTracker};
 use quantick_chart::state::BarConfiguration;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::DrawingId;
+use quantick_sources::link_port::LinkPort as _;
 use quantick_stores::config::{AppConfig, FeedCapabilities};
 use std::borrow::BorrowMut;
 use std::path::PathBuf;
@@ -211,7 +212,7 @@ impl<S: TabShell> Tab<S> {
             self.loading.set_active(LoadingTask::History, false);
             self.link.feed_integrity.feed_replaced();
         }
-        self.port = port;
+        let mut previous = std::mem::replace(&mut self.port, port);
         let live = quantick_paper::report::SessionSource::Live;
         // The journal still names the source being replaced, and `active` its
         // market: a recording's prices are never the live market's.
@@ -219,6 +220,11 @@ impl<S: TabShell> Tab<S> {
             && self.paper.account_mut().borrow_mut().session_source() == live
             && self.core.active.0 == self.core.feed_id
             && self.core.active.1 == self.core.symbol;
+        if same_market {
+            self.port.succeed(&mut previous);
+        }
+        // The old feed thread stops here.
+        drop(previous);
         let (said, seen) = (self.link.quote.decimals, self.link.quote.tape_decimals);
         self.link.attach(recording, reading, self.core.now.wall_ms);
         if same_market {

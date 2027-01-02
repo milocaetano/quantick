@@ -67,6 +67,8 @@ pub struct FakePort {
     pub recording: Option<std::sync::Arc<Session>>,
     /// Every request the tab sent, oldest first.
     pub requests: Vec<LinkRequest>,
+    /// How many ports in a row this one took over from.
+    pub inherited: u32,
 }
 
 impl LinkPort for FakePort {
@@ -94,6 +96,9 @@ impl LinkPort for FakePort {
     fn request(&mut self, request: LinkRequest) -> Delivery {
         self.requests.push(request);
         Delivery::Sent
+    }
+    fn succeed(&mut self, previous: &mut Self) {
+        self.inherited = previous.inherited + 1;
     }
 }
 

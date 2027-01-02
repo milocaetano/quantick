@@ -15,7 +15,7 @@ use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use crate::surfaces::{BorrowedSurfaceEnv, DockFacts, PaperPanelEnv, SurfaceResponse};
 use crate::surfaces::{Surfaces, ViewContext};
-use quantick_shell_runtime::frame_upkeep;
+use quantick_shell_runtime::{frame_upkeep, market_search};
 use quantick_stores::config::AppConfig;
 use quantick_ui_model::replay_browser::{Effects, Intent as Replay};
 use quantick_ui_model::tool_rail::{Facts, Intent};
@@ -55,6 +55,10 @@ pub(super) fn draw_replay_browser(
         .flat_map(|feed| (feed.symbols.iter()).map(|symbol| (&*feed.provider, &**symbol)))
         .collect();
     let provider = config.provider_of(&tab.core.feed_id).unwrap_or_default();
+    let page = &mut surfaces.replay_browser.view;
+    if let Some(picker) = &page.picker {
+        page.sources = market_search::replay_sources(config, picker.query());
+    }
     let market = crate::replay_view::MarketMenu {
         current: Some((provider, tab.core.symbol.as_str())),
         catalogue,

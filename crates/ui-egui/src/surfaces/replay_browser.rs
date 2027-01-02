@@ -19,7 +19,10 @@ use quantick_ui_model::{
     UpdateSession,
     replay_browser::{Effects, Intent, Model, State},
 };
+use quantick_workspace::market_list::{MarketPalette, MarketSnapshot};
 use std::sync::Arc;
+#[path = "replay_browser/market_field.rs"]
+mod market_field;
 #[path = "replay_browser/page.rs"]
 mod page;
 
@@ -39,6 +42,12 @@ pub(crate) struct View {
     background: bool,
     /// The page took the chart's market, once.
     seeded: bool,
+    /// The market field's list, while it is open.
+    pub(crate) picker: Option<MarketPalette>,
+    /// The window whose field opened it.
+    picker_window: Option<egui::ViewportId>,
+    /// What that list is told of the sources.
+    pub(crate) sources: MarketSnapshot,
 }
 /// Every ordinary intent executes one local operation, then settles its terminal receipt.
 pub(crate) fn dispatch(session: &mut UpdateSession<'_, Model>, io: &mut ReplayIo, intent: Intent) {
@@ -61,6 +70,11 @@ impl View {
         let shown = std::mem::take(&mut self.shown);
         if std::mem::replace(&mut self.was_shown, shown) && !shown {
             self.io.get_data.forget_play();
+        }
+        // A hidden page asks no source anything, nor does a list left behind
+        // in a window that lost the focus.
+        if !shown || self.picker_window != Some(ctx.viewport_id()) {
+            self.picker = None;
         }
         if let Some(event) = self.io.picker_event() {
             dispatch(session, &mut self.io, event);

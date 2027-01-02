@@ -254,6 +254,10 @@ impl GetDataPanel {
             self.job = None;
             self.phase = Phase::Idle;
         }
+        // A Play asked on another market does not outlive the move.
+        if self.provider != provider || self.symbol != symbol {
+            self.forget_play();
+        }
         // What one provider answered says nothing of another's.
         if self.provider != provider {
             self.provider = provider.to_string();
@@ -765,6 +769,11 @@ impl GetDataPanel {
 
     /// Start `request` on whoever downloads the provider's days right now.
     fn run(&self, request: &DownloadRequest) -> Result<DownloadJob, DownloadError> {
+        // Asked of another market of the venue, the days would be filed as
+        // this one's.
+        if let Some(takes) = crate::plugin::refused_symbol(&self.asked_of, &request.symbol) {
+            return Err(DownloadError::Symbol(takes));
+        }
         replay_download::run((self.lookup)(&self.asked_of)?.as_ref(), request)
     }
 

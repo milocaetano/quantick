@@ -8,7 +8,8 @@
 //! to the tab's state. Every accessor answers a plain value, never a handle.
 //! A port is replaced wholesale on every attach — a reconnect, a reload, a
 //! market switch, a replay opened or closed — and its feed thread stops when
-//! the old one drops.
+//! the old one drops. Only a recording passes to the next port, and only on
+//! the same market ([`LinkPort::succeed`]).
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -46,7 +47,8 @@ pub struct FeedPort {
     pub(crate) replay: Option<Arc<ReplayStatus>>,
     /// The book as pulled so far, for a recording that starts mid-stream.
     book: BookShadow,
-    /// The recording of what passes here; a replaced port ends it.
+    /// The recording of what passes here; dropped with the port unless a
+    /// successor on the same market takes it.
     tap: Option<Tap>,
 }
 
@@ -139,6 +141,16 @@ impl LinkPort for FeedPort {
             Ok(()) => Delivery::Sent,
             Err(mpsc::error::TrySendError::Full(_)) => Delivery::Busy,
             Err(mpsc::error::TrySendError::Closed(_)) => Delivery::Gone,
+        }
+    }
+
+    /// The recording goes on here. What passed between the two ports was
+    /// missed, and the book the writer holds is no longer the market's.
+    fn succeed(&mut self, previous: &mut Self) {
+        self.tap = previous.tap.take();
+        if let Some(tap) = self.tap.as_mut() {
+            tap.send(Passed::Hole);
+            tap.send(Passed::Depth(previous.book.lost()));
         }
     }
 }
