@@ -290,11 +290,12 @@ impl MarketPalette {
             return PrimaryAction::Run.label();
         }
         let bar = self.bar(listing);
-        let chosen = self
-            .selected_row(listing)
-            .and_then(|row| self.action(row, &bar));
+        let row = self.selected_row(listing);
+        let blocked = row.is_some_and(|row| row.blocked().is_some());
+        let chosen = row.and_then(|row| self.action(row, &bar));
         match (chosen, &self.switching) {
             (Some(action), _) => action.label(),
+            _ if blocked => "Cannot open".to_owned(),
             (None, Some(_)) => "Switch".to_owned(),
             (None, None) => PrimaryAction::Open.label(),
         }
