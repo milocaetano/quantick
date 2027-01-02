@@ -49,7 +49,7 @@ pub use bubbles::{
     DEFAULT_LABEL_MIN_RADIUS, DEFAULT_LABEL_MIN_RADIUS_SHARE, DEFAULT_READABLE_MIN_RADIUS,
     DEFAULT_SPHERE_HIGHLIGHT, DEFAULT_SPHERE_SHADING, DisplayFloor, GOLDEN_ANGLE, INV_PHI,
     INV_PHI_2, INV_PHI_3, MAX_BUBBLE_MAX_RADIUS, MAX_BUBBLE_MIN_RADIUS, MAX_READABLE_MIN_RADIUS,
-    MIN_BUBBLE_MAX_RADIUS, PHI, bubble_halo_padding, bubble_radius, side_offset_y,
+    MIN_BUBBLE_MAX_RADIUS, PHI, bubble_halo_padding, bubble_radius,
 };
 pub use lane::{
     CANDLE_DOT_RADIUS_SHARE, DEFAULT_LIVE_LANE_RADIUS_SCALE, DEFAULT_LIVE_LANE_SHARE,
@@ -65,10 +65,6 @@ pub use lane_view::{LaneSide, LaneView};
 /// sums many prints, so it is drawn on a scale of its own, not on the
 /// prints' `size_reference_quantity`.
 pub const DEFAULT_VOLUME_DOT_FULL_QUANTITY: f64 = 20_000.0;
-
-const MIN_VOLUME_DOT_FULL_QUANTITY: f64 = 1.0;
-
-const MAX_VOLUME_DOT_FULL_QUANTITY: f64 = 10_000_000.0;
 
 /// Volume dots: whether bubbles are drawn as dots, and how many contracts a
 /// dot holds at the largest radius.
@@ -109,12 +105,14 @@ impl Default for VolumeDotStyle {
     }
 }
 
-/// A dot's full-size quantity kept to `1..=10_000_000`, the default when it
-/// is not a number.
+/// A dot's full-size quantity kept to
+/// [`DOT_FULL_QUANTITY_RANGE`](controls::DOT_FULL_QUANTITY_RANGE), the default
+/// when it is not a number.
 #[must_use]
 pub fn sane_volume_dot_full_quantity(quantity: f64) -> f64 {
     if quantity.is_finite() {
-        quantity.clamp(MIN_VOLUME_DOT_FULL_QUANTITY, MAX_VOLUME_DOT_FULL_QUANTITY)
+        let range = controls::DOT_FULL_QUANTITY_RANGE;
+        quantity.clamp(*range.start(), *range.end())
     } else {
         DEFAULT_VOLUME_DOT_FULL_QUANTITY
     }
@@ -475,16 +473,6 @@ impl HeatmapConfig {
     #[must_use]
     pub fn immediate_tape(&self) -> bool {
         self.native_tape() && self.volume_dots.enabled
-    }
-
-    /// Leave the tape's opening burst out of its dot scale, or put it back. Returns
-    /// whether that changed anything.
-    pub fn set_ignore_opening_burst_in_scale(&mut self, enabled: bool) -> bool {
-        if self.volume_dots.ignore_opening_burst_in_scale == enabled {
-            return false;
-        }
-        self.volume_dots.ignore_opening_burst_in_scale = enabled;
-        true
     }
 
     /// Restore the depth map's defaults, keeping capture, its bucket and the whole

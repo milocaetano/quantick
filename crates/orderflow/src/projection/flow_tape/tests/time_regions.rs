@@ -168,7 +168,7 @@ fn opening_exclusion_changes_only_scale_across_separate_intervals() {
 }
 
 #[test]
-fn paint_order_keeps_the_opening_underneath_then_reveals_larger_ordinary_volume() {
+fn the_oversized_opening_and_ordinary_regions_keep_source_order() {
     let trades = [
         trade(0, 100, 9000, Side::Buy),
         trade(FLOW_REGION_WINDOW_MS, 100, 4500, Side::Sell),
@@ -177,24 +177,7 @@ fn paint_order_keeps_the_opening_underneath_then_reveals_larger_ordinary_volume(
         trade(4 * FLOW_REGION_WINDOW_MS, 100, 1, Side::Buy),
     ];
     let frame = project(&trades, 1.0, true, true);
-    let chronological = frame.dots.clone();
-    let painted = frame.dots_in_paint_order().collect::<Vec<_>>();
-    assert_eq!(
-        painted
-            .iter()
-            .map(|dot| dot.members.iter().next().unwrap().ordinal)
-            .collect::<Vec<_>>(),
-        [0, 4, 2, 3, 1],
-        "the giant stays behind; equal ordinary volumes keep source order"
-    );
-    assert!(painted[0].opening_oversized);
-    assert_eq!(painted.last().unwrap().mark.quantity, 4500.into());
-    assert_eq!(painted.len(), frame.dots.len());
-    assert_eq!(
-        painted.iter().map(|dot| dot.mark.quantity).sum::<Decimal>(),
-        Decimal::from(14_701)
-    );
-    assert_eq!(frame.dots, chronological);
+    assert!(frame.dots[0].opening_oversized);
     assert_eq!(
         frame
             .dots
@@ -204,6 +187,14 @@ fn paint_order_keeps_the_opening_underneath_then_reveals_larger_ordinary_volume(
         (0..5)
             .map(|index| index * FLOW_REGION_WINDOW_MS)
             .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        frame
+            .dots
+            .iter()
+            .map(|dot| dot.mark.quantity)
+            .sum::<Decimal>(),
+        Decimal::from(14_701)
     );
     assert_partition(&frame, 5, 9601, 5100);
 }

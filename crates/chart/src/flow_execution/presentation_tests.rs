@@ -2,7 +2,7 @@ use super::*;
 use quantick_engine::{Side, Trade};
 use quantick_orderflow::projection::{
     PriceWindow,
-    flow_tape::{FlowExecution, FlowTapeView, project_flow_tape},
+    flow_tape::{FLOW_REGION_WINDOW_MS, FlowExecution, FlowTapeView, project_flow_tape},
 };
 use rust_decimal::Decimal;
 
@@ -131,6 +131,58 @@ fn oversized_opening_neither_blocks_peaks_nor_changes_its_earned_disc() {
         ]
     );
     assert_eq!(presentation.regions[0].disc.radius, 120.0);
+}
+
+/// The faint oversized opening lies underneath; ordinary regions then paint
+/// small before large, equal quantities in source order.
+#[test]
+fn the_plan_paints_the_opening_first_then_larger_ordinary_volume() {
+    let trades: Vec<_> = [9000, 4500, 600, 600, 1]
+        .iter()
+        .enumerate()
+        .map(|(index, &quantity)| Trade {
+            agg_id: index as u64 + 1,
+            timestamp_ms: index as i64 * FLOW_REGION_WINDOW_MS,
+            price: 100.into(),
+            quantity: Decimal::from(quantity),
+            side: Side::Buy,
+        })
+        .collect();
+    let frame = project_flow_tape(
+        trades
+            .iter()
+            .enumerate()
+            .map(|(ordinal, trade)| FlowExecution {
+                ordinal,
+                slot: 0,
+                accepted_ordinal: ordinal,
+                ticks_per_bar: Decimal::from(trades.len()),
+                trade,
+                opening: ordinal == 0,
+            }),
+        1,
+        trades.len(),
+        trades.len(),
+        FlowTapeView {
+            exclude_opening: true,
+            ..FlowTapeView::window(
+                0..1,
+                PriceWindow::new(90.into(), 110.into()).unwrap(),
+                1.0,
+                100.0,
+            )
+        },
+    );
+    assert!(frame.dots[0].opening_oversized);
+    let presentation = plan(&frame, &[[100.0, 100.0]; 5]);
+    assert_eq!(
+        presentation
+            .regions
+            .iter()
+            .map(|region| region.dot_index)
+            .collect::<Vec<_>>(),
+        [0, 4, 2, 3, 1]
+    );
 }
 
 #[test]
