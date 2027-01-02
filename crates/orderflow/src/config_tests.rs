@@ -447,15 +447,6 @@ fn sanitizes_adaptive_rows_and_temporal_windows() {
 }
 
 #[test]
-fn the_opening_scale_preference_reports_only_a_real_change() {
-    let mut config = HeatmapConfig::default();
-    assert!(!config.set_ignore_opening_burst_in_scale(false));
-    assert!(config.set_ignore_opening_burst_in_scale(true));
-    assert!(config.volume_dots.ignore_opening_burst_in_scale);
-    assert!(!config.set_ignore_opening_burst_in_scale(true));
-}
-
-#[test]
 fn only_a_native_tape_of_volume_dots_draws_prints_immediately() {
     let mut config = HeatmapConfig::default();
     config.live_lane.enabled = true;

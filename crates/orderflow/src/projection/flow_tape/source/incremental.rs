@@ -202,7 +202,6 @@ impl FlowTapeSource {
             frame.opening_exclusion_effective = view.exclude_opening && opening;
         }
         frame.rescale_visible_floor();
-        frame.order_for_paint();
         self.memo = Some(memo);
         frame
     }
