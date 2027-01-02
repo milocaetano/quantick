@@ -16,6 +16,7 @@ fn sample_row(kind: VenueKind) -> MarketRow {
         symbol: "BTCUSDT".to_owned(),
         asset: "BTC".to_owned(),
         user_added: false,
+        missing: None,
         bar: None,
         context_bars: Vec::new(),
         status: MarketStatus::Live,
