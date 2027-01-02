@@ -249,6 +249,9 @@ impl BubblePreset {
         self.cluster_ms = self
             .cluster_ms
             .clamp(0, quantick_orderflow::config::MAX_BUBBLE_CLUSTER_MS);
+        self.dust_merge_ms = self
+            .dust_merge_ms
+            .clamp(0, quantick_orderflow::config::MAX_BUBBLE_DUST_MERGE_MS);
         self.volume_dot_full_quantity =
             quantick_orderflow::sane_volume_dot_full_quantity(self.volume_dot_full_quantity);
         self.region_rows = self
