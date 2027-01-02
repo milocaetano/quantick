@@ -14,7 +14,8 @@ use quantick_control_host::authority::{
     COCKPIT_PERMISSIONS, DURABLE, PLUGIN_MODULE_ID, READ, Spec,
 };
 use quantick_sources::plugin::PluginCapabilityKind;
-use quantick_stores::plugins::{PluginRegistry, root};
+use quantick_stores::plugins::{PluginRegistry, named_providers, root};
+use quantick_workspace::market_list::PluginMissing;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -74,6 +75,31 @@ pub struct PluginView {
     /// It declares settings, which `plugin.settings.read` reads.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub settings: bool,
+    /// A broker a configured feed names that nothing here answers for: its
+    /// feeds cannot stream until its folder is put in the plugins folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_installed: bool,
+}
+
+/// A row for each provider of `named` that nothing of `registry` answers for.
+fn not_installed<'a>(
+    registry: &'a PluginRegistry,
+    named: &'a [(String, String)],
+) -> impl Iterator<Item = PluginView> + 'a {
+    let absent = named
+        .iter()
+        .filter(|(id, _)| registry.missing(id) == Some(PluginMissing::NotInstalled));
+    absent.map(|(id, name)| PluginView {
+        id: id.clone(),
+        name: name.clone(),
+        version: String::new(),
+        description: String::new(),
+        on: None,
+        doors: Vec::new(),
+        calls: Vec::new(),
+        settings: false,
+        not_installed: true,
+    })
 }
 
 /// A screen's files by name and text, or why they did not read.
@@ -132,7 +158,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
             id: LIST_CAPABILITY_ID,
             module: PLUGIN_MODULE_ID,
             title: "List the plugins",
-            description: "Reads the plugins built into this build and the installed ones: each one's id, name, version and description, whether a market provider or an installed plugin is switched on, the doors it answers at and the calls its card and its settings may send, and the plugin folders that could not be read. strategy.script.list names the scripts of a folder. Changes nothing.",
+            description: "Reads the plugins built into this build and the installed ones: each one's id, name, version and description, whether a market provider or an installed plugin is switched on, the doors it answers at and the calls its card and its settings may send, the brokers a configured feed names that are not installed, and the plugin folders that could not be read. strategy.script.list names the scripts of a folder. Changes nothing.",
             permissions: &["observe"],
             stale_input_safety: None,
             posture: READ,
@@ -157,6 +183,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
             doors: texts(&plugin.doors()),
             calls: texts(plugin.calls),
             settings: false,
+            not_installed: false,
         });
         // Read here only before the first look has answered.
         let now;
@@ -182,6 +209,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
                 doors: texts(doors),
                 calls: Vec::new(),
                 settings: false,
+                not_installed: false,
             }
         });
         let others = installed.installed().iter().map(|plugin| {
@@ -195,6 +223,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
                 doors: texts(&[if scripts { "scripts" } else { "program" }]),
                 calls: Vec::new(),
                 settings: !plugin.manifest.settings.is_empty(),
+                not_installed: false,
             }
         });
         let feeds = installed.offered().map(|(plugin, feed, on)| PluginView {
@@ -214,9 +243,12 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
             doors: texts(&["feed"]),
             calls: Vec::new(),
             settings: false,
+            not_installed: false,
         });
+        let absent = not_installed(installed, named_providers());
+        let listed = built_in.chain(providers).chain(others).chain(feeds);
         Ok(PluginList {
-            plugins: (built_in.chain(providers).chain(others).chain(feeds)).collect(),
+            plugins: listed.chain(absent).collect(),
             problems: installed.problems(),
         })
     }

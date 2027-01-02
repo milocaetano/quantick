@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use quantick_sources::config::{PLUGIN_PROVIDER, provider_manifest};
 use quantick_sources::plugin::{PluginManifest, validate_plugin_id};
+use quantick_workspace::market_list::PluginMissing;
 use serde::Deserialize;
 
 use super::{AssetIcon, AssetMode, CostSetup, DeclaredLayout, METATRADER, WidgetSetup, declared};
@@ -110,6 +111,10 @@ pub struct FeedConfig {
     /// of the file.
     #[serde(skip)]
     pub installed: Option<Arc<PluginManifest>>,
+    /// Why this run cannot stream it, as the plugins stood at launch. Never a
+    /// key of the file.
+    #[serde(skip)]
+    pub missing: Option<PluginMissing>,
 }
 
 impl<'de> Deserialize<'de> for FeedConfig {
@@ -206,6 +211,7 @@ impl FeedConfig {
             idle_timeout_secs: None,
             shipped_symbols: symbols.iter().map(|symbol| (*symbol).to_owned()).collect(),
             installed: None,
+            missing: None,
         }
     }
 

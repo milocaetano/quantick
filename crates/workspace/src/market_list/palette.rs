@@ -119,7 +119,10 @@ impl MarketPalette {
     pub fn selected_row<'l>(&self, listing: &'l MarketListing) -> Option<&'l MarketRow> {
         (self.selected)
             .and_then(|index| listing.selectable().nth(index))
-            .or_else(|| listing.selectable().find(|row| !row.is_roll()))
+            .or_else(|| {
+                let usual = |row: &&MarketRow| !row.is_roll() && row.blocked().is_none();
+                listing.selectable().find(usual)
+            })
     }
 
     /// The selected row's index among the selectable rows.

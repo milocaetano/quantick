@@ -8,6 +8,7 @@ use crate::scratch::ScratchDir;
 use crate::ui_state::plan_opening;
 use quantick_sources::config::built_in_providers;
 use quantick_workspace::arrangement_document::SavedTab;
+use quantick_workspace::market_list::PluginMissing;
 use quantick_workspace::workspace_document::Workspace;
 
 const EMBEDDED: &str = include_str!("../../../ui-egui/config/feeds.toml");
@@ -57,6 +58,9 @@ fn with_nothing_switched_off_the_config_loads_as_declared() {
     let mut expected = config(true, true);
     (expected.default_feed, expected.default_symbol) =
         ("metatrader-tickmill".to_owned(), "XAUUSD".to_owned());
+    for feed in expected.feeds.iter_mut().filter(|feed| feed.is_plugin()) {
+        feed.missing = Some(PluginMissing::NotInstalled);
+    }
     assert_eq!(loaded, expected);
 }
 
@@ -237,4 +241,27 @@ fn a_provider_no_plugin_answers_loads_listed_and_never_opens_by_itself() {
 fn a_feed_with_no_plugin_makes_no_claim_about_its_prints() {
     let config = config(false, false);
     assert_eq!(config.print_note("hyperliquid", None, false), None);
+}
+
+#[test]
+fn a_provider_is_on_off_or_not_installed_by_what_answers_it() {
+    let home = home(&[PLUGIN]);
+    let root = home.join("plugins");
+    let off = PluginRegistry::discover(&root);
+    PluginRegistry::set_enabled(&root, PLUGIN, true).expect("switched on");
+    let on = PluginRegistry::discover(&root);
+    let rows = [
+        ("installed and on", &on, PLUGIN, None),
+        ("installed and off", &off, PLUGIN, Some(PluginMissing::Off)),
+        (
+            "only named by a feed",
+            &on,
+            "binance",
+            Some(PluginMissing::NotInstalled),
+        ),
+        ("built in", &on, "metatrader", None),
+    ];
+    for (row, registry, provider, expected) in rows {
+        assert_eq!(registry.missing(provider), expected, "{row}");
+    }
 }

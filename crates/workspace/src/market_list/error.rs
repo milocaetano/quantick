@@ -11,4 +11,7 @@ pub enum OpenChoiceError {
     /// No workspace carries the name.
     #[error("No workspace is named {name}")]
     NoSuchWorkspace { name: String },
+    /// The market's plugin is off or not installed.
+    #[error("{why}")]
+    Blocked { why: String },
 }

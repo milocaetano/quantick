@@ -36,7 +36,7 @@ use quantick_stores::market_list::{
     tab_refusal,
 };
 use quantick_stores::symbol_catalog::{CatalogRefusal, SymbolCatalog};
-use quantick_workspace::market_list::SearchExtras;
+use quantick_workspace::market_list::{PluginMissing, SearchExtras};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
@@ -528,6 +528,8 @@ fn listed_row(row: &MarketRow) -> MarketListRow {
             MarketStatus::Closed(at) => MarketListStatus::Closed { at: at.clone() },
             MarketStatus::Replay => MarketListStatus::Replay,
             MarketStatus::ComingSoon => MarketListStatus::ComingSoon,
+            MarketStatus::Missing(PluginMissing::Off) => MarketListStatus::PluginOff,
+            MarketStatus::Missing(PluginMissing::NotInstalled) => MarketListStatus::NotInstalled,
             MarketStatus::Add | MarketStatus::Found(_) => MarketListStatus::Add,
             MarketStatus::ThisTab => MarketListStatus::ThisTab,
             MarketStatus::Roll { from, refused } => MarketListStatus::Roll {

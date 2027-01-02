@@ -8,6 +8,7 @@ fn venue(feed_id: &str, name: &str, chip: char, kind: VenueKind, bar: Option<&st
         kind,
         bar: bar.map(str::to_owned),
         bridged: feed_id == "b3",
+        missing: None,
     }
 }
 

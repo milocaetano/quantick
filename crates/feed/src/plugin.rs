@@ -363,6 +363,35 @@ pub fn spawn_with_hub(symbol: &str, hub: &PluginSessionHub) -> FeedHandle {
     }
 }
 
+/// The providers installed and switched off, as the launch read them.
+static OFF: OnceLock<Vec<String>> = OnceLock::new();
+
+/// Name the providers whose plugin is installed and off, for the notice of
+/// [`spawn_unconfigured`]; any other is said not to be installed.
+pub fn configure_off_providers(providers: impl IntoIterator<Item = String>) {
+    let _ = OFF.set(providers.into_iter().collect());
+}
+
+/// The headline and the next step for a provider with no running plugin.
+fn unconfigured_words(plugin_id: &str, symbol: &str, off: bool) -> (String, String) {
+    let (state, remedy) = if off {
+        ("off", "turn it on in the plugin list")
+    } else {
+        (
+            "not installed",
+            "put its folder in the plugins folder of quantick's data folder",
+        )
+    };
+    // The chart shows only the headline, so it says what to do.
+    (
+        format!("Plugin '{plugin_id}' for {symbol} is {state}: {remedy}, then restart"),
+        format!(
+            "Plugin '{plugin_id}' is {state}: {remedy}, then restart quantick; or pick another \
+             feed."
+        ),
+    )
+}
+
 /// Return an honest unconfigured [`FeedHandle`] carrying a
 /// [`FeedNotice::Attention`] when no installed manifest is available for
 /// `plugin_id`.
@@ -373,15 +402,10 @@ pub fn spawn_unconfigured(plugin_id: &str, symbol: &str) -> FeedHandle {
     let (notices_tx, notices) = mpsc::channel(4);
     let (commands, _commands_rx) = mpsc::channel(1);
 
-    // The chart shows only the headline, so it says how to turn it on.
-    let headline = format!(
-        "Plugin '{plugin_id}' for {symbol} is off or not installed: turn it on in the plugin \
-         list, then restart"
-    );
-    let next_step = format!(
-        "Turn '{plugin_id}' on in the plugin list (or install it), then restart quantick; or pick \
-         another feed."
-    );
+    let off = OFF
+        .get()
+        .is_some_and(|off| off.iter().any(|id| id == plugin_id));
+    let (headline, next_step) = unconfigured_words(plugin_id, symbol, off);
     let _ = notices_tx.try_send(FeedNotice::attention(headline, next_step));
 
     FeedHandle {

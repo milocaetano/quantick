@@ -9,6 +9,7 @@ fn venue(feed_id: &str, name: &str, chip: char) -> Venue {
         kind: VenueKind::Live,
         bar: Some("tick:50".to_owned()),
         bridged: false,
+        missing: None,
     }
 }
 

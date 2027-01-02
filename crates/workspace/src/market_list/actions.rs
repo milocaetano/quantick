@@ -58,7 +58,7 @@ impl PrimaryAction {
 /// chosen there: the tab's own market, a coming-soon venue, a recording.
 #[must_use]
 pub fn switch_action(row: &MarketRow) -> Option<PrimaryAction> {
-    if !row.selectable() || row.kind == VenueKind::Replay {
+    if !row.selectable() || row.blocked().is_some() || row.kind == VenueKind::Replay {
         return None;
     }
     Some(match &row.status {
@@ -218,7 +218,7 @@ pub struct SwitchChoice {
 /// `None` on a row that cannot be chosen.
 #[must_use]
 pub fn primary_action(row: &MarketRow, bar: &str, workspace: &str) -> Option<PrimaryAction> {
-    if !row.selectable() {
+    if !row.selectable() || row.blocked().is_some() {
         return None;
     }
     let focus = |tab: &OpenMarket| PrimaryAction::Focus {
@@ -287,6 +287,11 @@ impl MarketSnapshot {
                 symbol: symbol.to_owned(),
                 feed_id: feed_id.to_owned(),
             })?;
+        if let Some(why) = row.blocked() {
+            return Err(OpenChoiceError::Blocked {
+                why: why.to_owned(),
+            });
+        }
         let workspace = workspace.unwrap_or_else(|| DEFAULT_WORKSPACE.to_owned());
         self.check_workspace(&workspace)?;
         let inherit_bar = bar.is_none() && row.bar.is_none();

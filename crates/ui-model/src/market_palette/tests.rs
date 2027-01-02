@@ -21,6 +21,7 @@ fn opened() -> State {
                 kind: VenueKind::Live,
                 bar: Some("tick:50".into()),
                 bridged: false,
+                missing: None,
             }],
             markets: ["BTCUSDT", "ETHUSDT"]
                 .map(|symbol| CatalogMarket {

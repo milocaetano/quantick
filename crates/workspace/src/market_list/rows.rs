@@ -3,7 +3,7 @@
 //! query no market matches.
 
 use super::copy::{REPLAY_CHIP, REPLAY_VENUE};
-use super::world::{CatalogMarket, MarketWorld, OpenMarket, Venue, VenueKind};
+use super::world::{CatalogMarket, MarketWorld, OpenMarket, PluginMissing, Venue, VenueKind};
 
 /// What a row says about its market.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +16,8 @@ pub enum MarketStatus {
     Closed(String),
     Replay,
     ComingSoon,
+    /// The venue's plugin is off or not installed: Enter says what to do.
+    Missing(PluginMissing),
     /// A no-match row that adds the query to a venue.
     Add,
     /// A plugin's answer, described: Enter adds it to its venue.
@@ -50,6 +52,7 @@ impl MarketStatus {
             Self::Closed(at) => format!("closed {at}"),
             Self::Replay => "replay".to_owned(),
             Self::ComingSoon => "coming soon".to_owned(),
+            Self::Missing(why) => why.label().to_owned(),
             Self::Add => "add to My markets and open".to_owned(),
             Self::Found(description) => description.clone(),
             Self::ThisTab => "this tab".to_owned(),
@@ -62,7 +65,7 @@ impl MarketStatus {
         match self {
             Self::Live | Self::Closed(_) | Self::ComingSoon => StatusTone::Muted,
             Self::OpenTab(_) | Self::ThisTab => StatusTone::Open,
-            Self::WaitingForBridge => StatusTone::Warn,
+            Self::WaitingForBridge | Self::Missing(_) => StatusTone::Warn,
             Self::Replay => StatusTone::Replay,
             Self::Found(_) => StatusTone::Muted,
             Self::Add | Self::Roll { .. } => StatusTone::Add,
@@ -108,6 +111,15 @@ impl MarketRow {
     pub fn selectable(&self) -> bool {
         let refused = matches!(self.status, MarketStatus::Roll { refused: true, .. });
         self.kind != VenueKind::ComingSoon && self.status != MarketStatus::ThisTab && !refused
+    }
+
+    /// Why choosing this row would open a tab that cannot work, and what to
+    /// do; such a row is picked only to be told.
+    #[must_use]
+    pub fn blocked(&self) -> Option<&str> {
+        matches!(self.status, MarketStatus::Missing(_))
+            .then_some(self.hover.as_deref())
+            .flatten()
     }
 
     /// The switch palette's roll row, which Enter never lands on by default.
@@ -191,7 +203,10 @@ pub(super) fn catalog_row(world: &MarketWorld<'_>, market: &CatalogMarket) -> Op
         tabs: Vec::new(),
         hover: None,
     };
-    if venue.kind == VenueKind::ComingSoon {
+    if let Some((plugin, why)) = &venue.missing {
+        row.status = MarketStatus::Missing(*why);
+        row.hover = Some(why.advice(plugin));
+    } else if venue.kind == VenueKind::ComingSoon {
         row.status = MarketStatus::ComingSoon;
     } else if let Some(tab) = tabs.first() {
         if venue.bridged && !tab.streaming {

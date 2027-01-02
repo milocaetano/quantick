@@ -160,6 +160,10 @@ pub enum MarketListStatus {
     },
     Replay,
     ComingSoon,
+    /// The venue's plugin is installed and off; `market.open` refuses it.
+    PluginOff,
+    /// The venue's plugin is not installed; `market.open` refuses it.
+    NotInstalled,
     /// No market matched: `catalog.add` puts the query in this venue.
     Add,
     /// Switch mode only: the market the switched tab shows now.
