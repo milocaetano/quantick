@@ -253,7 +253,6 @@ impl FlowTapeSource {
             frame.scale_basis,
             frame.opening_exclusion_effective,
         ) = finish_groups(groups, view);
-        frame.order_for_paint();
         frame
     }
 }
@@ -289,7 +288,6 @@ impl FlowTapeSource {
             scale_basis: FlowScaleBasis::Empty,
             opening_exclusion_effective: false,
             dots: Vec::new(),
-            paint_order: Vec::new(),
         }
     }
 

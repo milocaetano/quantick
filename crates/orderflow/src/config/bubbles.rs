@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 
 use super::finite_clamp;
 pub use crate::capture::BubbleSizeReference;
-use crate::history::AggressorSide;
 
 /// The golden ratio, φ: the aggression layer's proportions are steps on this
 /// one ladder. Radius is area-proportional, so a φ step in radius is a φ² ≈
@@ -238,18 +237,6 @@ const HALO_MAX_PADDING_PX: f32 = 5.0;
 #[must_use]
 pub fn bubble_halo_padding(radius: f32) -> f32 {
     (radius * HALO_PADDING_SCALE).clamp(HALO_MIN_PADDING_PX, HALO_MAX_PADDING_PX)
-}
-
-/// Vertical nudge, in pixels, that keeps the two sides off the same row: buys
-/// toward the ask, sells toward the bid. A price direction, so `inverted`
-/// mirrors it with the chart. Screen y grows downward.
-#[must_use]
-pub const fn side_offset_y(side: AggressorSide, offset: f32, inverted: bool) -> f32 {
-    let toward_ask = match side {
-        AggressorSide::Buy => -offset,
-        AggressorSide::Sell => offset,
-    };
-    if inverted { -toward_ask } else { toward_ask }
 }
 
 impl BubbleStyle {
