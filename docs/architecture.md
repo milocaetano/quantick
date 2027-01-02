@@ -61,7 +61,7 @@ through one.
 ## Where tests live
 
 - Unit tests sit beside the code in a sibling file, declared as
-  `#[cfg(test)] #[path = "trade_tests.rs"] mod tests;` (see
+  `#[cfg(test)] #[path = "trade_tests.rs"] mod trade_tests;` (see
   `crates/engine/src/trade.rs`).
 - Golden tests compare output with a stored file: fixtures such as
   `crates/engine/tests/fixtures/calendar_day_trades.csv` and
