@@ -128,14 +128,19 @@ class AttachTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "the package is Windows only")
     def test_a_running_program_is_listed_with_its_path(self):
         import ctypes
+        from ctypes import wintypes
 
-        # The image of this process: `sys.executable` may name a shim.
+        # The kernel's own name for this process: `sys.executable` may be a link.
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
         image = ctypes.create_unicode_buffer(32_768)
-        ctypes.windll.kernel32.GetModuleFileNameW(None, image, len(image))
+        length = wintypes.DWORD(len(image))
+        self.assertTrue(kernel.QueryFullProcessImageNameW(
+            kernel.GetCurrentProcess(), 0, image, ctypes.byref(length)))
         name = os.path.basename(image.value)
-        found = attaching.running_terminals(name)
-        self.assertTrue(found, name)
-        self.assertTrue(all(os.path.basename(path).lower() == name.lower() for path in found))
+        self.assertIn(image.value, attaching.running_terminals(name), name)
         self.assertEqual(attaching.running_terminals("no-such-program.exe"), [])
 
 
