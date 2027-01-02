@@ -225,16 +225,14 @@ pub(crate) fn draw_canvas(
     })
 }
 
-/// Measure this frame's [`CanvasFrame`], clamping the split fraction so
-/// neither column is narrower than a pane.
+/// Measure this frame's [`CanvasFrame`]. Neither column is drawn narrower
+/// than a pane; the floor is for the drawing only, and the stored split stays
+/// the trader's.
 fn canvas_frame(tab: &mut Tab, area: egui::Rect) -> CanvasFrame {
     tab.canvas.last_canvas = model_rect(area);
-    let canvas = &mut tab.canvas;
+    let canvas = &tab.canvas;
     let folds = canvas.folds();
-    let (fraction, across) = (
-        &mut canvas.model.split_fraction,
-        (area.left(), area.width()),
-    );
+    let (fraction, across) = (canvas.model.split_fraction, (area.left(), area.width()));
     let built = tab.time_panes.len();
     let at = canvas_layout::column_frame(canvas.model.layout, built, across, fraction, folds);
     let band = |(from, to)| egui::Rect::from_x_y_ranges(from..=to, area.y_range());

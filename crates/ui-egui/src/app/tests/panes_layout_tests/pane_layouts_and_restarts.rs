@@ -170,7 +170,8 @@ fn addressed_context_pair_resize_is_discoverable_clamped_and_atomic() {
 
 /// A context column folded at a stale width: Ctrl+0 reopens it, and a slow
 /// drag widens it from the drawn floor without snapping it shut. The floor
-/// itself is `column_tests::an_open_split_raises_a_stale_fraction_to_the_floor`.
+/// itself is `column_tests::the_floor_is_drawn_and_never_stored`. A window
+/// narrowed and widened again leaves the stored split and the layout alone.
 ///
 /// A divider drag belongs to the tab it started on. egui keeps drag state
 /// per interaction id, so one id shared across tabs would hand the
@@ -192,14 +193,13 @@ fn a_stale_column_reopens_and_widens_from_the_floor_and_a_drag_stays_on_its_tab(
     h.step();
     let tab = h.state().active_tab();
     assert!(!tab.canvas.folds().0, "Ctrl+0 remains the reopen path");
-    // The frame writes the raised floor back into the stored fraction.
-    let drawn = tab.canvas.split_fraction * tab.last_canvas_width();
+    let divider = (tab.ui.canvas_divider).expect("the split has a divider");
+    let drawn = divider.center().x - tab.canvas.last_canvas.x;
     assert!(
         drawn >= crate::canvas_layout::MIN_PANE_WIDTH_PX - 1.0,
         "reopen kept a {drawn} px stale width below the floor"
     );
 
-    let divider = (h.state().active_tab().ui.canvas_divider).expect("the split has a divider");
     let before = divider.center().x;
     slow_primary_drag(&mut h, divider.center(), egui::vec2(5.0, 0.0), 8);
     h.step();
@@ -215,6 +215,29 @@ fn a_stale_column_reopens_and_widens_from_the_floor_and_a_drag_stays_on_its_tab(
         after > before + 35.0,
         "the slow drag moved {before} to only {after}"
     );
+
+    let stored = |h: &AppHarness| {
+        let app = h.state();
+        let signal = quantick_ui_model::tab_record::recipe_signal(
+            Some(app.active_tab()),
+            0,
+            &app.runtime.style,
+            &app.runtime.footprint_config,
+        );
+        (app.active_tab().canvas.split_fraction.to_bits(), signal)
+    };
+    let kept = stored(&h);
+    h.set_size(egui::vec2(500.0, TEST_WINDOW.y));
+    h.run_steps(2);
+    assert_eq!(stored(&h), kept, "a narrow window is not a change");
+    let width = h.state().active_tab().last_canvas_width();
+    assert!(
+        f32::from_bits(kept.0) * width < crate::canvas_layout::MIN_PANE_WIDTH_PX,
+        "{width} px is not narrow enough to draw from the floor"
+    );
+    h.set_size(TEST_WINDOW);
+    h.run_steps(2);
+    assert_eq!(stored(&h), kept, "a resize is not a change to the layout");
 
     // A second market, split as well, so both tabs register a divider.
     h.state_mut().arrangement_adapter().adopt_tab(

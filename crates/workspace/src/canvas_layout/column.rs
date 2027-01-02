@@ -25,12 +25,13 @@ pub struct ColumnFrame {
 
 /// Lay `layout` across `width` from `start`, with `built` context charts
 /// standing and the sides folded as `folds` (context, flow) says. An open
-/// split's `fraction` is held to both panes' floors first.
+/// split is drawn with `fraction` held to both panes' floors; the floor is
+/// for the drawing only, so the caller's number is never changed.
 pub fn column_frame(
     layout: CanvasLayout,
     built: usize,
     (start, width): (f32, f32),
-    fraction: &mut f32,
+    fraction: f32,
     (context_folded, flow_folded): (bool, bool),
 ) -> ColumnFrame {
     // A layout may name a pane the tab is still building, and half a canvas
@@ -46,21 +47,24 @@ pub fn column_frame(
     // market rather than nothing.
     let show_flow = layout.shows_flow() || !show_time;
     let split_both = show_time && show_flow;
-    if split_both && !context_folded && !flow_folded && width > 0.0 {
-        *fraction = clamp_pane_fraction(fraction.max(MIN_PANE_WIDTH_PX / width));
-    }
+    let open = split_both && !context_folded && !flow_folded && width > 0.0;
+    let drawn = if open {
+        clamp_pane_fraction(fraction.max(MIN_PANE_WIDTH_PX / width))
+    } else {
+        fraction
+    };
     let whole = (start, start + width);
     // One visible pane is handed the whole canvas: no divider, no focus
     // frame, though a lone time pane keeps its header.
     let (time, divider, flow) = if split_both {
         let time = match (context_folded, flow_folded) {
             (_, true) => PaneWidth::Auto,
-            (true, false) => PaneWidth::Collapsed { restore: *fraction },
-            (false, false) => PaneWidth::Manual(*fraction),
+            (true, false) => PaneWidth::Collapsed { restore: drawn },
+            (false, false) => PaneWidth::Manual(drawn),
         };
         let flow = if flow_folded {
             PaneWidth::Collapsed {
-                restore: 1.0 - *fraction,
+                restore: 1.0 - drawn,
             }
         } else {
             PaneWidth::Auto
