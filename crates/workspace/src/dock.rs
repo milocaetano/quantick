@@ -77,7 +77,7 @@ impl DockTab {
     pub const fn title(self) -> &'static str {
         match self {
             Self::Session => "SESSION",
-            Self::Trading => "PAPER TRADING · SIM",
+            Self::Trading => "Paper trading · SIM",
             Self::Trades => "TRADES",
             Self::Strategies => "STRATEGIES",
             Self::Plugins => "PLUGINS",
@@ -100,6 +100,66 @@ impl DockTab {
     #[must_use]
     pub const fn index(self) -> usize {
         self as usize
+    }
+}
+
+/// One of the Trading panel's rows that open on a press.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TicketSection {
+    /// Risk per trade and the instrument's money.
+    Risk,
+    /// Aiming and placing an order from the chart with a key held.
+    ChartClicks,
+    /// The figure the readouts lead with, and the trades folder.
+    DisplayFiles,
+}
+
+impl TicketSection {
+    /// Every section, in panel order.
+    pub const ALL: [Self; 3] = [Self::Risk, Self::ChartClicks, Self::DisplayFiles];
+
+    /// The words on the row.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Risk => "Risk per trade",
+            Self::ChartClicks => "Chart click trading",
+            Self::DisplayFiles => "Display and files",
+        }
+    }
+
+    /// The stable wire name, as [`DockTab::id`].
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Risk => "risk",
+            Self::ChartClicks => "chart_clicks",
+            Self::DisplayFiles => "display_files",
+        }
+    }
+}
+
+/// Which of the Trading panel's rows are open. Not saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TicketSections([bool; TicketSection::ALL.len()]);
+
+impl TicketSections {
+    #[must_use]
+    pub const fn is_open(self, section: TicketSection) -> bool {
+        self.0[section as usize]
+    }
+
+    /// A press on the row.
+    pub const fn toggle(&mut self, section: TicketSection) {
+        self.0[section as usize] = !self.0[section as usize];
+    }
+
+    /// Open `section`, or close every row when none is named.
+    pub const fn show(&mut self, section: Option<TicketSection>) {
+        match section {
+            Some(section) => self.0[section as usize] = true,
+            None => self.0 = [false; TicketSection::ALL.len()],
+        }
     }
 }
 

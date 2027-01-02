@@ -25,8 +25,6 @@ pub(super) struct ChromeState {
     /// Ordinary startup window command, consumed on the first frame.
     #[cfg(any(feature = "harness", test))]
     pub(super) window_startup: crate::launch::window::WindowStartupState,
-    /// Saved override for recording deal counters; `None` follows feed config.
-    pub(super) record_deals: Option<bool>,
     /// Where the status word, the popup's door, and the tape cell's Reconnect
     /// were drawn: written as part of drawing them, so the scene says what is
     /// *painted*. The word has no capability behind it, so its rectangle is the
@@ -64,7 +62,6 @@ impl ChromeState {
             harness: crate::harness::Harness::capture(&launch.scenario),
             #[cfg(any(feature = "harness", test))]
             window_startup: std::mem::take(&mut launch.window),
-            record_deals: None,
             feed_drawn: Default::default(),
             add_menu: Default::default(),
             capsule: Default::default(),

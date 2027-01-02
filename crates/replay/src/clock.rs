@@ -5,6 +5,7 @@
 //! trades in the same batches. The playhead owns no trades; callers pass the
 //! session's slice into each method, which keeps it `Copy` and lifetime-free.
 
+use crate::recording::{RecordAsk, RecordStatus};
 use quantick_engine::Trade;
 
 /// The speeds the transport offers, in market-seconds per real second.
@@ -36,6 +37,11 @@ pub trait ReplayTransport {
     /// Queue `control` for the replay worker; `false` when the queue did not
     /// take it.
     fn send_control(&mut self, control: ReplayControl) -> bool;
+    /// Start, stop or report the recording of what this tab's feed delivers;
+    /// `None` from a transport that cannot record.
+    fn record(&mut self, _ask: RecordAsk) -> Option<RecordStatus> {
+        None
+    }
 }
 
 /// Where a playing recording stands, as one reading of the worker's playhead.

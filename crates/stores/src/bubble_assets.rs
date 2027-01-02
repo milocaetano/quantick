@@ -24,6 +24,9 @@ pub const ASSETS_FILE: &str = "bubble-assets.toml";
 pub const FORMAT_VERSION: u32 = 1;
 pub(crate) const FORMAT: versioned_store::Format = versioned_store::Format::only(FORMAT_VERSION);
 
+mod l2;
+pub use l2::L2Settings;
+
 const fn format_version() -> u32 {
     FORMAT_VERSION
 }
@@ -72,6 +75,9 @@ pub struct AssetBubbles {
     pub heat_colours: Option<HeatColours>,
     /// Every panel value, named after the preset it started from.
     pub look: BubblePreset,
+    /// The L2 tab's own settings; no look holds them.
+    #[serde(default, skip_serializing_if = "L2Settings::is_default")]
+    pub l2: L2Settings,
 }
 
 fn fold_market_closed_default() -> bool {
@@ -105,6 +111,7 @@ impl AssetBubbles {
             fold_market_closed: true,
             heat_colours: None,
             look: BubblePreset::capture(&preset.name, &config),
+            l2: L2Settings::default(),
         }
     }
 }

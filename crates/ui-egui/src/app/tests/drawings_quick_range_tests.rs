@@ -197,7 +197,7 @@ fn quick_range_action_refusal_finishes_the_token_and_explains_the_retry() {
     drag_quick_range(&mut app, &ctx, start, end);
     let mut quick_range = app.surfaces.drawing_chrome.quick_range();
     let placement = quick_range.convert(QuickRangeAction::Profile).unwrap();
-    app.active_tab_mut().flow_pane.rebuild_bars();
+    app.active_tab_mut().flow_pane.bump_pagination_revision();
     app.surfaces.toast.model_state = Default::default();
     resolve_drawing_response(
         &mut app,

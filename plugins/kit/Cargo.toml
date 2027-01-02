@@ -6,16 +6,27 @@ version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 publish = false
-description = "What the crypto data plugins share; no plugin of its own"
+description = "What data plugins share; no plugin of its own"
 
 [dependencies]
 quantick-plugin-protocol = { path = "../../crates/plugin-protocol" }
+serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["net", "time"] }
+tokio = { version = "1", features = [
+    "io-util",
+    "macros",
+    "net",
+    "rt",
+    "sync",
+    "time",
+] }
 tokio-tungstenite = { version = "0.24", default-features = false, features = [
     "connect",
     "rustls-tls-webpki-roots",
 ] }
+
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
 
 [lints.rust]
 warnings = "deny"

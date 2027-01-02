@@ -144,7 +144,9 @@ pub fn replay_provider(provider: &str) -> (bool, String) {
     let listed = || guard.values().find(|(one, _)| one.answers(provider));
     let found = guard.get(provider).or_else(listed).map(|(one, _)| one);
     let manifest = found.unwrap_or_else(|| provider_manifest(provider));
-    let name = (!manifest.id.is_empty()).then_some(&manifest.name);
+    // One nothing is known of goes by its own id, not the stand-in's name.
+    let known = found.is_some() || manifest.id == provider;
+    let name = known.then_some(&manifest.name);
     let name = name.map_or_else(|| provider.to_owned(), Clone::clone);
     (manifest.replay.is_some(), name)
 }

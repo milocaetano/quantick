@@ -18,10 +18,6 @@ fn each_section_holds_the_rows_of_the_brief() {
         ]
     );
     assert_eq!(
-        labels(SettingsSection::Recording),
-        ["Record deals by default"]
-    );
-    assert_eq!(
         labels(SettingsSection::AgentAccess),
         ["Local agent access", "Manage clients…"]
     );
@@ -31,7 +27,7 @@ fn each_section_holds_the_rows_of_the_brief() {
 fn the_window_opens_on_display_and_lists_the_sections_in_order() {
     assert_eq!(SettingsSection::default(), SettingsSection::Display);
     let titles = SettingsSection::ALL.map(SettingsSection::title);
-    assert_eq!(titles, ["Display", "Data", "Recording", "Agent access"]);
+    assert_eq!(titles, ["Display", "Data", "Agent access"]);
 }
 
 #[test]

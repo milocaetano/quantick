@@ -11,7 +11,6 @@ fn canonical_source_traversal_preserves_each_actual_prerequisite() {
             SourceDrainStage::PublishLatestPartial,
             SourceDrainStage::LandGap,
             SourceDrainStage::SettleReanchors,
-            SourceDrainStage::TickDealRecording,
         ]
     );
 }

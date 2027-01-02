@@ -316,8 +316,8 @@ impl BrokerVenue for PluginVenue {
         self.core.wanted_levels()
     }
 
-    fn pair_is_apart(&self) -> bool {
-        self.core.pair_is_apart()
+    fn close_warning(&self) -> Option<String> {
+        self.core.close_warning()
     }
 
     fn kill_bridge(&self) -> KillBridge {
@@ -335,6 +335,10 @@ impl BrokerVenue for PluginVenue {
 
     fn stop_trouble_in_full(&self) -> Option<String> {
         self.core.stop_trouble_in_full()
+    }
+
+    fn has_stop_to_set_again(&self) -> bool {
+        self.core.has_stop_to_set_again()
     }
 
     fn protect_again(&mut self) -> Vec<VenueEvent> {

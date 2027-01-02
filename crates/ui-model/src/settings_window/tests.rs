@@ -57,7 +57,6 @@ fn each_switch_asks_its_owner_only_when_its_value_changes() {
             SettingRow::Switch(SettingSwitch::VenueLeadIn),
             SettingsAct::Switch(SettingSwitch::VenueLeadIn, true),
         ),
-        (SettingRow::RecordDeals, SettingsAct::RecordDeals(true)),
     ] {
         let on = row != PERF;
         assert_eq!(
@@ -161,7 +160,7 @@ fn buttons_timezone_and_theme_ask_their_owners() {
 fn every_action_but_the_agent_rows_names_its_call() {
     for (action, call) in [
         (
-            Action::Row(SettingsAct::RecordDeals(true)),
+            Action::Row(SettingsAct::Timezone(TzOffset::default())),
             Some("settings.set"),
         ),
         (
@@ -182,7 +181,6 @@ fn each_row_draws_the_control_its_facts_describe() {
     let state = opened(Facts {
         readings: SettingsReadings {
             theme,
-            record_deals: true,
             ..SettingsReadings::default()
         },
         ..Facts::default()
@@ -194,13 +192,6 @@ fn each_row_draws_the_control_its_facts_describe() {
     assert_eq!(
         state.control(SettingRow::Timezone),
         Control::Timezone(TzOffset::default())
-    );
-    assert_eq!(
-        state.control(SettingRow::RecordDeals),
-        Control::Switch {
-            on: true,
-            enabled: true
-        }
     );
     assert_eq!(state.control(SettingRow::ManageClients), Control::Button);
 }

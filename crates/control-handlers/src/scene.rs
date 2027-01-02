@@ -34,7 +34,7 @@ use quantick_orderflow::{LaneSide, LaneView};
 use quantick_paper::route::{Sheet, dock_title};
 use quantick_sources::recovery::Recovery;
 use quantick_stores::candle_settings::ChartSettingsTab;
-use quantick_workspace::dock::DockTab;
+use quantick_workspace::dock::{DockTab, TicketSection, TicketSections};
 
 /// A painted rectangle in window coordinates, in logical points, as the
 /// window recorded it: not normalised, so a degenerate layout can lend a
@@ -130,6 +130,8 @@ pub struct TitleBar {
 pub struct DockLend<'a> {
     pub open: Option<DockTab>,
     pub alerts_open: bool,
+    /// Which of the Trading panel's rows are open.
+    pub ticket: TicketSections,
     /// The Trading panel's route block, which names the Trading tab.
     pub route: Option<&'a Sheet>,
 }
@@ -698,6 +700,19 @@ fn push_dock<S: SceneSource + ?Sized>(controls: &mut Vec<SceneControlSnapshot>, 
             dock_owner(),
             dock.open == Some(tab),
             None,
+        ));
+    }
+    if dock.open != Some(DockTab::Trading) {
+        return;
+    }
+    for section in TicketSection::ALL {
+        controls.push(unbounded(
+            format!("{DOCK_OWNER_ID}.section.{}", section.id()),
+            section.title(),
+            SceneRoleDto::Toggle,
+            dock_owner(),
+            dock.ticket.is_open(section),
+            Some(quantick_control_wire::window_surface::DOCK_TAB_OPEN_CAPABILITY_ID),
         ));
     }
 }

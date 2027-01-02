@@ -6,6 +6,7 @@
 //!   that is not one instead of silently skipping it.
 //! - [`clock`] — the deterministic playhead: given elapsed time, which trades fall due.
 //! - [`context`] — the sibling file of broker candles shown left of a recording.
+//! - [`recording`] — the live prints and order book of a market, kept as they pass.
 //! - [`session`] — one loaded recording: a day's tape, its run-up, and optionally
 //!   the session day before joined in front of its prints.
 //! - [`download_selection`] — the days picked on the Get data calendar, the
@@ -26,19 +27,19 @@
 //!
 //! Columns are read by name; unknown ones are carried as notes rather than
 //! rejected, so recorders may add columns without breaking older readers. Depth
-//! (L2) is absent from version 1: it belongs in a sibling file per session.
+//! (L2) is not in the tick file: a recording keeps it beside it ([`recording`]).
 
 // Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod clock;
 pub mod context;
-pub mod deals;
 pub mod download_selection;
 pub mod format;
+pub mod grouping;
 pub mod home;
 pub mod library;
-pub mod recorder;
+pub mod recording;
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod scratch;

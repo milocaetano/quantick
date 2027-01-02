@@ -386,12 +386,7 @@ fn a_pane_opened_late_keeps_the_backfill_boundary_honest() {
     }
     let mut late = PaneSeries::new(ChartState::new(TICK.of(1)));
     let (trades, backfill) = (flow.trades(), flow.backfill_trade_count());
-    late.seed_from(
-        &mut HistoryState::default(),
-        trades,
-        backfill,
-        flow.deal_samples(),
-    );
+    late.seed_from(&mut HistoryState::default(), trades, backfill);
     assert_eq!(late.state.trades().len(), 103, "the whole market");
     assert_eq!(
         late.state.backfill_trade_count(),

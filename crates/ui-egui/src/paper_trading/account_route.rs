@@ -86,13 +86,22 @@ pub(crate) fn draw_route_block(ui: &mut egui::Ui, sheet: &Sheet) -> Option<Route
     let palette = crate::theme::get(ui.ctx());
     let ink = tone_color(sheet.tone, palette.text_primary());
     let mut press = None;
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(sheet.selector_label).color(palette.text_muted()));
+    // The same gap under the panel's title as the position card has.
+    ui.add_space(4.0);
+    super::shape::field_row(ui, sheet.selector_label, None, |ui| {
         let caret = [CARET_DOWN, LOCK_SIMPLE][usize::from(sheet.locked)];
-        let face = format!("{}{}   {caret}", sheet.notice.dot.mark(), sheet.selector);
+        let face = format!("{}{}", sheet.notice.dot.mark(), sheet.selector);
+        // Bordered and inset as the panel's other fields; a route with a
+        // colour of its own keeps it.
+        ui.spacing_mut().button_padding.x = 10.0;
+        let stroke = match sheet.tone.rgb() {
+            Some(_) => egui::Stroke::new(1.0_f32, ink.gamma_multiply(0.8)),
+            None => ui.visuals().widgets.inactive.bg_stroke,
+        };
         let selector = egui::Button::new(egui::RichText::new(face).color(ink).strong())
-            .stroke(egui::Stroke::new(1.0_f32, ink.gamma_multiply(0.8)))
-            .min_size(egui::vec2(ui.available_width(), 22.0));
+            .right_text(egui::RichText::new(caret).color(ink))
+            .stroke(stroke)
+            .min_size(egui::vec2(ui.available_width(), super::shape::FIELD_HEIGHT));
         if ui.add(selector).clicked() {
             press = Some(RoutePress::ToggleList);
         }

@@ -7,10 +7,11 @@
 //!
 //! `orders` holds the rule for one order, `position` what is known of the net
 //! position, `exit` the rule for closing it, `hand` its presses by hand, `protect` its
-//! stop and target, `amend` their moves and those of a resting limit, `halt` the kill switch, `readout` what is known of any symbol. This file holds the session,
+//! stop and target, `bare` a position with none, `amend` their moves and those of a resting limit, `halt` the kill switch, `readout` what is known of any symbol. This file holds the session,
 //! the gates of an entry and the reads.
 
 mod amend;
+mod bare;
 mod exit;
 mod halt;
 mod hand;
@@ -20,6 +21,10 @@ mod protect;
 mod readout;
 
 pub use amend::{CHANGE_PENDING, NOT_CONFIRMED};
+pub use bare::{
+    CLOSE_LAST_SEEN, CLOSE_NO_STOP, CLOSE_PAIR, CLOSE_POSITION_NOT_KNOWN, CLOSE_STOP_NOT_KNOWN,
+    CLOSE_UNSETTLED, NO_STOP_NO_LINK, NO_STOP_ORDER, STOP_NOT_KNOWN, STOP_SHORT,
+};
 pub use exit::{
     CLOSE_COVERED, CLOSE_FLAT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT, CLOSE_SETTLING, CLOSE_TURNED,
     CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED, FLATTEN_RUNS, NO_ACCOUNT_TO_CLOSE,
@@ -35,7 +40,7 @@ pub use protect::{
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use quantick_engine::Trade;
+use quantick_engine::{Side, Trade};
 use quantick_plugin_protocol::{
     self as wire, AccountName, EntryGate, FlattenCancels, HostToPluginMsg, OrderReport,
     PluginExecution, PluginToHostMsg, PositionReport, RefusalReason,
@@ -166,6 +171,10 @@ pub struct PluginCore {
     named: Option<AccountName>,
     /// Working orders on the symbol that nobody sent from here.
     foreign: usize,
+    /// The side and quantity left of each stop among them that could still close.
+    foreign_stops: Vec<(Side, Decimal)>,
+    /// By contract, the side and sentence of the uncovered position last toasted.
+    bare_told: BTreeMap<String, (Side, &'static str)>,
 
     next_order: u64,
     /// Every order this side knows by id, kept after it ends.
@@ -224,6 +233,9 @@ pub struct PluginCore {
     lost: bool,
     /// The contracts where the account named has something open, as last known.
     open_on: BTreeMap<String, Decimal>,
+    /// By contract, what our orders filled, bought positive, since the broker
+    /// stated a net there.
+    unnetted: BTreeMap<String, Decimal>,
     /// The orders of ours that were first heard of when they had filled and ended.
     ended_unseen: BTreeSet<String>,
 
@@ -249,6 +261,8 @@ impl PluginCore {
             account: None,
             named: None,
             foreign: 0,
+            foreign_stops: Vec::new(),
+            bare_told: BTreeMap::new(),
             next_order: 1,
             orders: BTreeMap::new(),
             revision: 0,
@@ -280,6 +294,7 @@ impl PluginCore {
             proven: false,
             lost: false,
             open_on: BTreeMap::new(),
+            unnetted: BTreeMap::new(),
             ended_unseen: BTreeSet::new(),
             mark: None,
             mark_heard_ms: None,
@@ -437,6 +452,7 @@ impl PluginCore {
     fn leave_place(&mut self, events: &mut Vec<VenueEvent>) {
         self.forget_position(events);
         self.foreign = 0;
+        self.foreign_stops.clear();
         self.quote = None;
         self.protection.trouble = None;
         self.drop_reads();
@@ -830,6 +846,7 @@ impl PluginCore {
             events.push(VenueEvent::Notice(VenueNotice::AccountChanged));
             self.leave_place(events);
             self.open_on.clear();
+            self.unnetted.clear();
             self.protection.wants.clear();
             self.ended_unseen.clear();
             self.halt.checked.clear();
@@ -850,7 +867,7 @@ impl PluginCore {
         complete: bool,
         events: &mut Vec<VenueEvent>,
     ) {
-        self.on_rows(rows, position, events);
+        self.on_rows(complete.then_some(request), rows, position, events);
         if !complete {
             self.on_position(position);
             self.sweep(&position.symbol, position.net, false, events);
@@ -861,6 +878,17 @@ impl PluginCore {
         self.recount = false;
         let foreign = |row: &&OrderReport| tag_of(row).is_none() && !row.status.is_final();
         self.foreign = rows.iter().filter(foreign).count();
+        let stop = |row: &&OrderReport| {
+            row.kind == wire::OrderKind::Stop
+                && row.status != wire::OrderStatus::Unknown
+                && row.triggered != Some(true)
+        };
+        let stops = rows.iter().filter(foreign).filter(stop);
+        let left = |row: &OrderReport| {
+            let left = row.quantity.saturating_sub(row.filled);
+            (engine_side(row.side), left)
+        };
+        self.foreign_stops = stops.map(left).collect();
         self.doubt_absent(request, rows, events);
         self.refresh_views();
         let settled = self.take_net(position, events);
@@ -882,18 +910,23 @@ impl PluginCore {
 
     fn on_rows(
         &mut self,
+        listed: Option<u64>,
         rows: &[OrderReport],
         position: &PositionReport,
         events: &mut Vec<VenueEvent>,
     ) {
-        self.note_net(position);
         for row in rows {
             self.note_order(row);
             if let Some(tag) = tag_of(row) {
                 self.move_adopted(tag, row);
                 self.on_order(tag, row, events);
+                if let Some(request) = listed {
+                    self.keep_a_stop_listed(request, tag, row);
+                }
             }
         }
+        // Last, as this net counts what the rows filled.
+        self.note_net(position);
     }
 
     // --- the market -------------------------------------------------------

@@ -1,48 +1,61 @@
 # MetaTrader 5 Provider Plugin (`metatrader5`)
 
-Installable Quantick Provider Plugin speaking **Quantick Provider Plugin Protocol v1** (NDJSON over loopback TCP) to stream MetaTrader 5 market data into Quantick over a single multiplexed connection.
+Market data from the local tick bridge, as a [provider plugin](../../docs/plugins/PROTOCOL.md).
+It sends no order. It is off until turned on, and does not ship: the built-in
+MetaTrader feed is unchanged.
 
-## Features
+## Use
 
-- **Multi-symbol single connection**: Subscribes to tape and Depth of Market for multiple symbols over one host connection.
-- **Tape detection (`trades` vs `quotes`)**: Probes the terminal for executed trade ticks (`COPY_TICKS_TRADE`). Broker-quoted CFDs that never print trades automatically narrow `symbol_capabilities` (`traded_volume: false`, `deal_counter: false`) and emit synthetic mid-price ticks.
-- **Depth of Market (`book_snapshot` / `book_delta`)**: Publishes limit levels only (excluding `BOOK_TYPE_*_MARKET` rows), rejects crossed pre-open auction books, and diffs successive DOM images into incremental updates.
-- **OHLCV history (`fetch_ohlcv`)**: Walks backwards with `copy_rates_from` and adaptively halves page sizes when the terminal's *Max bars in chart* cap rejects a request (`-2`). Uses `real_volume` on exchange tapes and `tick_volume` on quote-only CFDs.
-- **History paging (`load_older`)**: Expanding-window `copy_ticks_range` walk with millisecond-safe page boundaries, terminal floor verification, and isolated tick-rule context.
-- **Session deal counter (`deal_counter`)**: Emits `SYMBOL_SESSION_DEALS` updates on live ticks for exchange tapes so `trades:N` bars remain accurate.
-- **Server-to-UTC conversion**: Measures `server_utc_offset_s` from live ticks (snapped to the 15-minute timezone grid), caches it, and converts all emitted timestamps to UTC milliseconds.
-- **Graceful degradation**: If the `MetaTrader5` Python package is missing or the terminal is closed, the plugin stays connected and emits a `notice` with `level="attention"` rather than crashing.
+1. `cargo build --release --manifest-path plugins/metatrader/Cargo.toml`
+2. Put `plugin.toml`, `quantick-plugin-metatrader` and the `bridge` and `tools` folders in a folder of quantick's plugins, and turn it on.
+3. Install Python and the `MetaTrader5` package. The plugin starts a bridge for each subscribed symbol; the Expert Advisor with `InpPort` on that port works instead.
 
-## Requirements
+The built-in feed listens on port 9100 too: use another port while both are in use.
 
-- Python 3.10+
-- Running, logged-in MetaTrader 5 terminal (Windows)
-- `pip install MetaTrader5` (for live terminal access; not required to run the test suite)
+Settings: the listen address (loopback only), `SYMBOL=PORT` entries (one port
+carries one symbol), the aggressor side (`tick_rule` or `flags`), starting the
+tick bridge (a switch) and the Python interpreter (not a batch file).
 
-## Usage
+## What it serves
 
-Quantick launches the plugin using `plugin.toml`:
+Live trades, the side of each print, the order book, candles,
+*load older*, gaps, reconnects and the day's change from the settlement. It runs the built-in feed's own listener and
+decoder (`crates/feed-mt5`), linked.
 
-```bash
-python quantick_plugin_mt5.py --host 127.0.0.1 --port <PORT> --secret-file <PATH> [--config <PATH>]
-```
+Symbol search and candles are read from the terminal on demand, also with the
+tick bridge off. A search is answered once a tab of the plugin is open. When the terminal cannot be read, candles are the ones the
+bridge pushed, marked incomplete.
 
-Optional flags:
+## The bridge it starts
 
-- `--utc-offset-s <SECONDS>`: Explicit `server_time - UTC` offset (e.g. `-10800` for B3).
-- `--side-mode tick_rule|flags`: Aggressor side inference mode (default: `tick_rule`).
-- `--tick-poll-ms <MS>`: Tick polling interval (default: `20`).
-- `--book-poll-ms <MS>`: DOM polling interval (default: `5`).
-- `--clock-cache <PATH>`: JSON file used to persist measured UTC offsets.
+As the built-in feed: a bridge that dials in within three seconds is left alone
+and one that ends is started again. After five runs in a row that did not stay
+connected for a minute, a notice says so once and it is tried once a minute. It
+ends with the subscription and with the plugin, killed or not. None is started
+on a port the plugin could not open.
+
+*Days to replay* are the built-in download itself, `tools/export_session.py`:
+the same files, and the same question for the broker's clock when it cannot be
+measured. It reads the clock the plugin's bridge measured, runs `python` (the
+interpreter setting does not reach a download) and needs no bridge.
+
+## What the built-in feed does and this does not
+
+- A reconnect refills what was missed as recovered prints (no order, strategy
+  or alarm reacts to them); what the bridge's history no longer reaches is
+  marked as a gap.
+- The session's opening slices are not drawn on their own: *load older* shows them.
+- No latency split.
+- The day's change is not withdrawn: after a new bridge session that reads no
+  settlement, the last session's reference stays over its own span.
+- A tab that opens after the next session's settlement was read is told only
+  that one, so it shows no change for the session just closed.
+- Prices show the decimals of the book's tick size, none stated without a book.
 
 ## The bridges
 
-[`bridge/`](bridge/README.md) holds the MetaTrader 5 expert advisor and the Python bridges quantick starts today; [`tools/`](tools) the session exporter and tick recorder. The provider plugin above them is a draft that does not ship: a package holds only these two folders, with no `plugin.toml`.
+[`bridge/`](bridge/README.md) holds the MetaTrader 5 expert advisor and the Python bridges quantick starts today; [`tools/`](tools) the session exporter and tick recorder. A package holds only these two folders, with no `plugin.toml`.
 
 ## Running Tests
 
-The unit and loopback integration test suite uses a deterministic in-memory `FakeMt5Backend` and runs without MetaTrader 5 installed:
-
-```bash
-python -m unittest discover -s plugins/metatrader/tests -v
-```
+`cargo test --manifest-path plugins/metatrader/Cargo.toml` drives the plugin with fake bridges; `python` must be on the path.

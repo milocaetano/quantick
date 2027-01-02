@@ -224,23 +224,6 @@ pub struct FlowTapeFrame {
     pub scale_basis: FlowScaleBasis,
     pub opening_exclusion_effective: bool,
     pub dots: Vec<FlowTapeDot>,
-    paint_order: Vec<usize>,
-}
-
-impl FlowTapeFrame {
-    /// Computed once per worker projection: the faint first daily exception is
-    /// underneath ordinary volume, then small regions precede large ones.
-    pub fn dots_in_paint_order(&self) -> impl DoubleEndedIterator<Item = &FlowTapeDot> {
-        self.paint_order.iter().map(|&index| &self.dots[index])
-    }
-
-    fn order_for_paint(&mut self) {
-        self.paint_order = (0..self.dots.len()).collect();
-        self.paint_order.sort_by_key(|&index| {
-            let dot = &self.dots[index];
-            (!dot.opening_oversized, dot.mark.quantity, index)
-        });
-    }
 }
 
 /// Bounds of original source positions in logical pixels, never centroid bounds.
@@ -560,7 +543,6 @@ impl FlowTapeFrame {
                 );
             }
         }
-        frame.order_for_paint();
         frame
     }
 

@@ -49,7 +49,7 @@ pub use bubbles::{
     DEFAULT_LABEL_MIN_RADIUS, DEFAULT_LABEL_MIN_RADIUS_SHARE, DEFAULT_READABLE_MIN_RADIUS,
     DEFAULT_SPHERE_HIGHLIGHT, DEFAULT_SPHERE_SHADING, DisplayFloor, GOLDEN_ANGLE, INV_PHI,
     INV_PHI_2, INV_PHI_3, MAX_BUBBLE_MAX_RADIUS, MAX_BUBBLE_MIN_RADIUS, MAX_READABLE_MIN_RADIUS,
-    MIN_BUBBLE_MAX_RADIUS, PHI, bubble_halo_padding, bubble_radius, side_offset_y,
+    MIN_BUBBLE_MAX_RADIUS, PHI, bubble_halo_padding, bubble_radius,
 };
 pub use lane::{
     CANDLE_DOT_RADIUS_SHARE, DEFAULT_LIVE_LANE_RADIUS_SCALE, DEFAULT_LIVE_LANE_SHARE,
@@ -65,10 +65,6 @@ pub use lane_view::{LaneSide, LaneView};
 /// sums many prints, so it is drawn on a scale of its own, not on the
 /// prints' `size_reference_quantity`.
 pub const DEFAULT_VOLUME_DOT_FULL_QUANTITY: f64 = 20_000.0;
-
-const MIN_VOLUME_DOT_FULL_QUANTITY: f64 = 1.0;
-
-const MAX_VOLUME_DOT_FULL_QUANTITY: f64 = 10_000_000.0;
 
 /// Volume dots: whether bubbles are drawn as dots, and how many contracts a
 /// dot holds at the largest radius.
@@ -109,12 +105,14 @@ impl Default for VolumeDotStyle {
     }
 }
 
-/// A dot's full-size quantity kept to `1..=10_000_000`, the default when it
-/// is not a number.
+/// A dot's full-size quantity kept to
+/// [`DOT_FULL_QUANTITY_RANGE`](controls::DOT_FULL_QUANTITY_RANGE), the default
+/// when it is not a number.
 #[must_use]
 pub fn sane_volume_dot_full_quantity(quantity: f64) -> f64 {
     if quantity.is_finite() {
-        quantity.clamp(MIN_VOLUME_DOT_FULL_QUANTITY, MAX_VOLUME_DOT_FULL_QUANTITY)
+        let range = controls::DOT_FULL_QUANTITY_RANGE;
+        quantity.clamp(*range.start(), *range.end())
     } else {
         DEFAULT_VOLUME_DOT_FULL_QUANTITY
     }
@@ -166,6 +164,9 @@ pub struct HeatmapConfig {
     /// This is the capture/RLE base resolution. Visual grouping is configured
     /// independently with [`display_grouping`](Self::display_grouping).
     pub price_grouping: Decimal,
+    /// The bucket the trader applied by hand, which the engine's auto-size
+    /// never replaces; `None` sizes it from the instrument.
+    pub chosen_price_grouping: Option<Decimal>,
     /// Renderer-only grouping of captured base buckets.
     pub display_grouping: DisplayGrouping,
     /// Maximum alpha contributed by the heatmap.
@@ -282,7 +283,7 @@ pub struct HeatmapConfig {
 
 exact::exact_fields! {
     HeatmapConfig {
-        enabled, retention_ms, price_grouping, display_grouping, opacity, gamma,
+        enabled, retention_ms, price_grouping, chosen_price_grouping, display_grouping, opacity, gamma,
         show_aggressions, projection_demand, bubble_cluster_ms, bubble_dust_merge_ms,
         bubble_region_rows, bubble_region_ms, bubble_candle_summary, volume_dots, bubbles,
         live_lane, show_depth, show_liquidity, show_buy_aggressions, show_sell_aggressions,
@@ -302,6 +303,7 @@ impl Default for HeatmapConfig {
             enabled: false,
             retention_ms: capture.retention_ms,
             price_grouping: capture.price_grouping,
+            chosen_price_grouping: None,
             display_grouping: DisplayGrouping::default(),
             opacity: 0.9,
             gamma: capture.gamma,
@@ -473,22 +475,13 @@ impl HeatmapConfig {
         self.native_tape() && self.volume_dots.enabled
     }
 
-    /// Leave the tape's opening burst out of its dot scale, or put it back. Returns
-    /// whether that changed anything.
-    pub fn set_ignore_opening_burst_in_scale(&mut self, enabled: bool) -> bool {
-        if self.volume_dots.ignore_opening_burst_in_scale == enabled {
-            return false;
-        }
-        self.volume_dots.ignore_opening_burst_in_scale = enabled;
-        true
-    }
-
     /// Restore the depth map's defaults, keeping capture, its bucket and the whole
     /// bubble layer, its palette included, which owns its own panel and reset.
     pub fn reset_l2_visuals(&mut self) {
         *self = Self {
             enabled: self.enabled,
             price_grouping: self.price_grouping,
+            chosen_price_grouping: self.chosen_price_grouping,
             show_aggressions: self.show_aggressions,
             bubble_cluster_ms: self.bubble_cluster_ms,
             bubble_dust_merge_ms: self.bubble_dust_merge_ms,

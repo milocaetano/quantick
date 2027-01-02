@@ -29,9 +29,9 @@ use crate::workspace_store::WorkspaceStore;
 /// The most the app's exit waits for an execution plugin: longer than any end
 /// its session allows.
 const EXIT_PATIENCE_MS: i64 = 30_000;
+/// How long a warning said at a close stays said: the next close leaves.
+const WARNED_MS: i64 = 60_000;
 const EXIT_NOT_CARRIED: &str = "an exit was not carried out - check the position and the orders at the broker's own terminal; the execution plugin is disconnected, close the window again to leave";
-
-const EXIT_LEAVES_A_PAIR: &str = "the stop and target at the broker are not linked. With quantick closed, the one left can open a position. Cancel one, or close the window again to leave";
 
 /// What the app's exit does now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,8 +53,8 @@ pub struct PluginRoute {
     exit_since_ms: Option<i64>,
     /// The trader was shown an exit that was not carried out.
     told: bool,
-    /// The trader was shown that a pair stays which only this app watches.
-    pair_told: bool,
+    /// What was said at a close, and when.
+    warned: Vec<(String, i64)>,
     /// The close asked for before the window was brought back is still to come.
     queued_close: bool,
 }
@@ -104,18 +104,23 @@ impl PluginRoute {
         std::mem::take(&mut self.queued_close)
     }
 
-    /// Whether the exit stops, before anything ends, for a pair left `apart`. True once.
-    pub(super) fn stops_for_a_pair(&mut self, apart: bool) -> bool {
-        let stops = apart && !self.pair_told && self.exit_since_ms.is_none();
+    /// Whether the exit stops, before anything ends, to say `words`: once in
+    /// [`WARNED_MS`] for each, and not after an exit that was not carried out.
+    /// `own` is a close this app sent, with no other queued behind it.
+    pub(super) fn stops_for(&mut self, words: &str, now_ms: i64, own: bool) -> bool {
+        (self.warned).retain(|(_, at)| (0..WARNED_MS).contains(&now_ms.saturating_sub(*at)));
+        let said = |(told, _): &(String, i64)| told == words || told == EXIT_NOT_CARRIED;
+        let stops = self.exit_since_ms.is_none() && !self.warned.iter().any(said);
         if stops {
-            (self.pair_told, self.queued_close) = (true, true);
+            self.warned.push((words.to_owned(), now_ms));
+            self.queued_close = !own;
         }
         stops
     }
 
     /// What the exit does at `now_ms`, with the connector `ended` or not and,
     /// once ended, an exit `unsent` or not.
-    pub(super) fn step(&mut self, now_ms: i64, ended: bool, unsent: bool) -> ExitStep {
+    pub(super) fn step(&mut self, now_ms: i64, ended: bool, unsent: bool, own: bool) -> ExitStep {
         let since_ms = *self.exit_since_ms.get_or_insert(now_ms);
         if !ended {
             if now_ms.saturating_sub(since_ms) < EXIT_PATIENCE_MS {
@@ -132,7 +137,8 @@ impl PluginRoute {
         }
         self.exit_since_ms = None;
         if unsent && !self.told {
-            (self.told, self.queued_close) = (true, true);
+            (self.told, self.queued_close) = (true, !own);
+            self.warned.push((EXIT_NOT_CARRIED.to_owned(), now_ms));
             return ExitStep::Show;
         }
         ExitStep::Leave
@@ -166,6 +172,8 @@ pub fn broker_session(
         let connector =
             quantick_feed::plugin_venue::PluginVenueConnector::new(id, grant.clone(), numbers);
         let session = BrokerSession::new(Box::new(connector), grant.allow_agent_orders);
+        // One for every plugin: it names accounts, not plugins.
+        let session = session.kept_halt(path("plugin-kill-switch.halt"));
         return session.beside(here, other);
     }
     let mut mt5 = config.broker.metatrader.clone();
@@ -206,20 +214,29 @@ impl<S: TabShell> super::WorkspaceRuntime<S> {
     }
 
     /// One turn of the app's exit, asked every frame while the window is
-    /// closing. Without an execution plugin it leaves at once.
-    pub fn exit_step(&mut self, config: &AppConfig) -> ExitStep {
+    /// closing. Without an execution plugin it leaves at once. `own` is a close
+    /// this app sent: none is queued behind it.
+    pub fn exit_step(&mut self, config: &AppConfig, own: bool) -> ExitStep {
         if plugin_grant(config, self.chosen.as_ref()).is_none() {
             return ExitStep::Leave;
         }
-        let apart = self.route(config).pair_is_apart();
-        if self.plugin_route.stops_for_a_pair(apart) {
-            self.tell_active(EXIT_LEAVES_A_PAIR);
+        let words = self.route(config).close_warning();
+        let now_ms = crate::metrics::wall_clock_ms();
+        if let Some(why) = words.filter(|why| self.plugin_route.stops_for(why, now_ms, own)) {
+            tracing::warn!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "PLUGIN_EXIT_HELD",
+                %why,
+                action = "stay_open_until_closed_again",
+                "the close was held to say what stays at the broker"
+            );
+            self.tell_active(&why);
             return ExitStep::Show;
         }
         let ended = self.route(config).wind_down();
         let unsent = ended && self.route(config).exit_unsent();
-        let now_ms = crate::metrics::wall_clock_ms();
-        let step = self.plugin_route.step(now_ms, ended, unsent);
+        let step = self.plugin_route.step(now_ms, ended, unsent, own);
         if step == ExitStep::Show {
             self.tell_active(EXIT_NOT_CARRIED);
         }

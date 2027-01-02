@@ -4,9 +4,54 @@ name = "MetaTrader 5"
 short_name = "MT5"
 chip = "5"
 version = "0.1.0"
-description = "MetaTrader 5 market data plugin (B3 futures and retail brokers via local terminal)"
+description = "MetaTrader 5 market data from the local tick bridge."
 capabilities = ["market_data"]
-command = ["python", "quantick_plugin_mt5.py"]
+command = ["quantick-plugin-metatrader"]
 single_connection = true
 bridged = true
-default_symbols = ["WIN$N", "WDO$N", "WINZ26", "WING27", "XAUUSD"]
+default_symbols = ["WIN$N", "WDO$N"]
+recovery_hint = "Check that MetaTrader 5 is running and logged in. The plugin starts the tick bridge itself unless that setting is off."
+
+[replay]
+command = ["quantick-plugin-metatrader", "replay"]
+
+[starting_capabilities]
+book_capture = true
+traded_volume = true
+
+[[settings]]
+key = "listen_addr"
+label = "Listen address for the bridge"
+kind = "text"
+env = "MT5_LISTEN_ADDR"
+default = "127.0.0.1:9100"
+
+[[settings]]
+key = "ports"
+label = "Ports (SYMBOL=PORT)"
+kind = "list"
+env = "MT5_PORTS"
+
+[[settings]]
+key = "side_source"
+label = "Aggressor side from"
+kind = "choice"
+env = "MT5_SIDE_SOURCE"
+choices = ["tick_rule", "flags"]
+default = "tick_rule"
+advanced = true
+
+[[settings]]
+key = "bridge_autostart"
+label = "Start the tick bridge"
+kind = "switch"
+env = "MT5_BRIDGE_AUTOSTART"
+default = true
+
+[[settings]]
+key = "python"
+label = "Python interpreter"
+kind = "text"
+env = "MT5_PYTHON"
+default = "python"
+advanced = true

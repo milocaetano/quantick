@@ -94,7 +94,6 @@ impl FlowTapeFrame {
             frame.view.first_slot = moved(self.view.first_slot, last_slot, slot);
             frame.view.end_slot = moved(self.view.end_slot, last_slot, slot);
         }
-        frame.order_for_paint();
         Some(frame)
     }
 
@@ -116,7 +115,6 @@ impl FlowTapeFrame {
                 .cloned(),
         );
         frame.rescale_visible_floor();
-        frame.order_for_paint();
         frame
     }
 }

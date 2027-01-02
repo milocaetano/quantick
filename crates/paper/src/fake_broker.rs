@@ -66,6 +66,9 @@ pub struct Script {
     pub halt_kept: Option<Vec<HaltedAccount>>,
     /// Every halt pressed, and whether a resume is refused.
     pub halts: u32,
+    /// A file read at every halt pressed, and its text then.
+    pub read_at_halt: Option<std::path::PathBuf>,
+    pub text_at_halt: Option<String>,
     pub refuses_resume: bool,
     /// A resume is sent and goes no further until a poll finds this set.
     pub clears: Option<bool>,
@@ -183,6 +186,10 @@ impl TradingVenue for FakeBroker {
     fn halt(&mut self) -> Vec<VenueEvent> {
         self.script.borrow_mut().halts += 1;
         self.script.borrow().hear("halt");
+        let at = self.script.borrow().read_at_halt.clone();
+        if let Some(at) = at {
+            self.script.borrow_mut().text_at_halt = std::fs::read_to_string(at).ok();
+        }
         self.sim.halt()
     }
     fn resume(&mut self) -> Vec<VenueEvent> {

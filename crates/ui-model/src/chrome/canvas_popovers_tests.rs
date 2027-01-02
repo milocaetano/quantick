@@ -23,7 +23,6 @@ fn canvas_popovers_have_one_owner_across_toolbar_refresh() {
         },
         market: ('B', "Fixture".into()),
         replay: None,
-        deal_recording: None,
         focused_bars: TICK.default_config(),
         history: toolbar::HistoryButton {
             main: Default::default(),

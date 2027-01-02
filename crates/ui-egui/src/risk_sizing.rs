@@ -38,11 +38,6 @@ pub(crate) struct RiskBlock<'a> {
 /// symbols show the new instrument's numbers without a marker to keep in
 /// step — and it is why a half-typed value is never clobbered mid-edit.
 pub(crate) fn draw_risk_block(ui: &mut eframe::egui::Ui, mut block: RiskBlock<'_>) -> bool {
-    let palette = crate::theme::get(ui.ctx());
-    use crate::paper_chrome::caption;
-
-    ui.add_space(4.0);
-    ui.label(caption(&palette, "RISK PER TRADE"));
     let mut changed = block.basis_pills(ui);
 
     let declared = block

@@ -107,15 +107,8 @@ impl<S: TabShell> SourceOwners for TabSource<'_, '_, S> {
         let symbol = self.tab.core.symbol.clone();
         self.tab.tape_mut().reset_for_symbol(symbol);
     }
-    fn reset_market_state(&mut self, keep_readings: bool) {
-        self.tab.reset_market_state(keep_readings);
-    }
-    fn stash_readings(&mut self) {
-        let readings = self.tab.flow_pane.series.state.deal_samples().to_vec();
-        self.tab.core.deal_recorder.stash(readings);
-    }
-    fn restore_readings(&mut self, readings: &[quantick_engine::DealSample]) {
-        self.tab.retain_deal_samples(readings);
+    fn reset_market_state(&mut self) {
+        self.tab.reset_market_state();
     }
     fn apply_asset_bubbles(&mut self) {
         self.tab.apply_asset_bubbles_after_switch(self.config);

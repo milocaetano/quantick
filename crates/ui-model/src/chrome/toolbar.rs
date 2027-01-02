@@ -33,10 +33,6 @@ pub enum ToolbarAction {
     CancelHistory,
     /// Open the palette in switch mode on this tab (the market button).
     SwitchMarket,
-    /// What the REC control beside the symbol asked for.
-    DealRecording(quantick_replay::recorder::DealRecordingAction),
-    /// Cut the focused pane by the venue's deals (the REC popover's button).
-    ShowAsTrades,
     /// Fetch and prepend one more span of older venue candles.
     ///
     /// The trade twin above and this one are two different records — a page of
@@ -131,9 +127,7 @@ impl ToolbarAction {
             // Run by the capsule, through `workspace_command`.
             Self::SaveWorkspace | Self::RevertWorkspace | Self::UndoRevertWorkspace => None,
             // Need the active tab or the desk: the window's `apply_toolbar_action`.
-            Self::DealRecording(_)
-            | Self::ShowAsTrades
-            | Self::OpenAccountList
+            Self::OpenAccountList
             | Self::AddNative(_)
             | Self::ToggleIndicatorHidden(_)
             | Self::RemoveIndicator(_)
@@ -269,7 +263,6 @@ pub struct Snapshot {
     pub capsule: Capsule,
     pub market: (char, String),
     pub replay: Option<ReplaySource>,
-    pub deal_recording: Option<quantick_replay::recorder::RecordingView>,
     pub focused_bars: quantick_engine::bar_registry::BarConfiguration,
     pub history: HistoryButton,
     pub history_candles: usize,
@@ -351,13 +344,9 @@ impl Capsule {
 /// One answer for the pane headers and source controls.
 pub fn available_bar_inputs(
     capabilities: FeedCapabilities,
-    recording: Option<&quantick_replay::recorder::RecordingView>,
 ) -> quantick_engine::bar_selection::BarInputAvailability {
     quantick_engine::bar_selection::BarInputAvailability {
         traded_volume: capabilities.traded_volume,
-        deal_counter: capabilities.deal_counter,
-        deal_count: recording
-            .is_some_and(quantick_replay::recorder::RecordingView::deal_count_available),
     }
 }
 impl HistoryButton {

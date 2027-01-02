@@ -231,7 +231,7 @@ fn a_focused_widget_keeps_typed_digits_and_escape_surrenders_query_focus() {
 fn clicking_a_painted_row_routes_its_current_candidate() {
     let ctx = egui::Context::default();
     let mut surface = new_surface();
-    surface.open(7, PaneSide::Time(1), "2000t");
+    surface.open(7, PaneSide::Time(1), "1d");
     let env = SurfaceEnv {
         active_tab: 7,
         focused_side: PaneSide::Time(1),
@@ -261,7 +261,7 @@ fn clicking_a_painted_row_routes_its_current_candidate() {
         (&input["tab_id"], &input["pane"]),
         (&"7".into(), &"2".into())
     );
-    assert_eq!(input["spec"], "trades:2000");
+    assert_eq!(input["spec"], "dollar:1");
     assert!(!surface.is_open());
 }
 

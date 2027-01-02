@@ -300,7 +300,9 @@ pub fn validate(text: &str) -> Result<(), StoreError> {
 /// The workspace in `text`, migrated to this build's version. [`load`] and
 /// [`load_for_edit`] handle an unusable file oppositely; the parse is shared.
 fn parse(text: &str) -> Result<Workspace, Unusable> {
-    versioned_store::parse_versioned(text, &FORMAT)
+    let mut workspace: Workspace = versioned_store::parse_versioned(text, &FORMAT)?;
+    workspace.replace_unknown_bars();
+    Ok(workspace)
 }
 
 /// Load the saved workspace, an older version migrated; the default (nothing

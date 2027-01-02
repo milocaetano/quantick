@@ -230,7 +230,7 @@ struct Placement<'a> {
     radii: [(f32, f32); 2],
     side_offset: f32,
     /// The lean is toward the dominant side's book half — a price direction,
-    /// so it mirrors with the chart like `side_offset_y` does.
+    /// so it mirrors with the chart.
     lean_sign: f32,
 }
 

@@ -29,7 +29,7 @@ pub(super) struct Unbooked {
 }
 
 impl Unbooked {
-    fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.bought.is_zero() && self.sold.is_zero()
     }
 

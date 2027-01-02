@@ -141,7 +141,6 @@ struct Lent {
     added_symbols: quantick_stores::symbols_file::AddedSymbols,
     presets: PresetStore,
     pane_ids: PaneIdAllocator,
-    record_deals: Option<bool>,
     strip: StripSurface,
     replay: ReplayState,
     replay_io: crate::replay_desk::ReplayIo,
@@ -162,7 +161,6 @@ impl Lent {
             added_symbols: Default::default(),
             presets: PresetStore::load_from(desk.dir.join("presets.toml")),
             pane_ids,
-            record_deals: None,
             strip: StripSurface::default(),
             replay: ReplayState::default(),
             replay_io: Default::default(),
@@ -233,7 +231,6 @@ impl Desk {
             layers: LayerRegistry::default,
             spawn: |_, _, _| FakePort::default(),
             pane_ids: &mut lent.pane_ids,
-            record_deals: &mut lent.record_deals,
             strip: &mut lent.strip,
             replay: &mut lent.replay,
             replay_io: &mut lent.replay_io,
@@ -627,26 +624,41 @@ fn a_tab_the_broker_holds_neither_closes_nor_changes_its_market() {
 #[test]
 fn the_exit_waits_shows_an_unsent_exit_once_and_gives_up_in_time() {
     let mut route = PluginRoute::default();
-    assert_eq!(route.step(0, false, false), ExitStep::Wait);
-    assert_eq!(route.step(29_999, false, false), ExitStep::Wait);
-    assert_eq!(route.step(30_000, false, false), ExitStep::Leave, "gave up");
+    assert_eq!(route.step(0, false, false, false), ExitStep::Wait);
+    assert_eq!(route.step(29_999, false, false, false), ExitStep::Wait);
+    let gave_up = route.step(30_000, false, false, false);
+    assert_eq!(gave_up, ExitStep::Leave, "gave up");
 
     let mut route = PluginRoute::default();
-    assert_eq!(route.step(0, true, true), ExitStep::Show);
+    assert_eq!(route.step(0, true, true, false), ExitStep::Show);
     assert!(route.keeps_open(), "the close already asked for");
     assert!(!route.keeps_open(), "the next one is the trader's");
-    assert_eq!(route.step(1, true, true), ExitStep::Leave, "told already");
-    assert_eq!(PluginRoute::default().step(0, true, false), ExitStep::Leave);
+    assert!(!route.stops_for("a stop", 1, false), "disconnected: leave");
+    assert_eq!(route.step(1, true, true, false), ExitStep::Leave, "told");
+    let clean = PluginRoute::default().step(0, true, false, false);
+    assert_eq!(clean, ExitStep::Leave);
 }
 
 #[test]
-fn the_exit_stops_once_for_a_stop_and_target_only_this_app_links() {
+fn a_close_is_held_once_for_the_same_words_within_a_minute() {
     let mut route = PluginRoute::default();
-    assert!(!route.stops_for_a_pair(false));
-    assert!(route.stops_for_a_pair(true));
+    assert!(route.stops_for("a", 0, false));
     assert!(route.keeps_open(), "the close already asked for");
     assert!(!route.keeps_open(), "the next one is the trader's");
-    assert!(!route.stops_for_a_pair(true), "told already");
+    assert!(!route.stops_for("a", 59_999, false), "said: leave");
+    assert!(route.stops_for("a", 60_000, false), "a minute later");
+    assert!(route.stops_for("b", 60_001, false), "other words");
+    assert!(!route.stops_for("a", 60_002, false), "words that come back");
+    assert!(route.stops_for("a", 0, false), "a clock set back");
+}
+
+#[test]
+fn a_close_held_after_a_question_swallows_no_later_one() {
+    let mut route = PluginRoute::default();
+    assert!(route.stops_for("a", 0, true));
+    assert!(!route.keeps_open(), "no close is queued");
+    assert_eq!(route.step(0, true, true, true), ExitStep::Show);
+    assert!(!route.keeps_open(), "nor after an unsent exit");
 }
 
 /// Changing the broker changes whose `allow_agent_orders` holds. Nothing is
@@ -677,4 +689,44 @@ fn an_agent_s_permission_follows_the_chosen_broker() {
     desk.runtime.follow_switch(&config);
     let taken = desk.runtime.route(&config).request(flatten);
     assert_eq!(taken, Ok(()), "the plugin's word");
+}
+
+thread_local! {
+    static KEPT_HOME: std::cell::RefCell<std::path::PathBuf> = std::cell::RefCell::default();
+}
+
+fn kept_home(name: &str) -> std::path::PathBuf {
+    KEPT_HOME.with_borrow(|home| home.join(name))
+}
+
+#[test]
+fn a_kill_switch_file_left_there_brings_the_plugin_s_session_up_halted() {
+    use quantick_sources::config::{PluginVenueSettings, VenueGrant};
+
+    let dir = crate::scratch::ScratchDir::new("kept-halt-wiring");
+    KEPT_HOME.set(dir.path().to_path_buf());
+    let mut config = test_config();
+    let plugin = PluginVenueSettings {
+        enabled: true,
+        ..PluginVenueSettings::default()
+    };
+    config
+        .broker
+        .plugins
+        .insert("example-broker".to_owned(), plugin);
+    let chosen = Some(VenueGrant::Plugin("example-broker".to_owned()));
+    let account = quantick_paper::PaperAccount::with_trades_dir(dir.path().join("trades"));
+    let notice = || {
+        let session = super::broker_session(&config, chosen.as_ref(), kept_home);
+        session.kill_notice(&account, &[&account])
+    };
+    assert_eq!(notice(), None, "no file, no halt");
+
+    std::fs::write(
+        dir.path().join("plugin-kill-switch.halt"),
+        "version = 1\naccounts = []\n",
+    )
+    .expect("written");
+    let on = notice().expect("halted");
+    assert!(on.sentence.contains("earlier run"), "{}", on.sentence);
 }

@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 use std::ops::Bound;
 use std::path::PathBuf;
 
-use crate::deals::grouped;
+use crate::grouping::grouped;
 use crate::{Library, SessionEntry};
 
 /// Roughly how many bytes one tick costs in the replay format, measured on a

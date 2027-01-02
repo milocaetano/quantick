@@ -28,13 +28,14 @@ use quantick_control_host::authority::{
 pub use quantick_replay::clock::ReplayTransport;
 use quantick_replay::clock::{MAX_SPEED, MIN_SPEED, ReplayControl};
 use quantick_replay::library::{self, Library, MAX_DEPTH, MAX_FOLDER_NAMES, MAX_SCANNED_ENTRIES};
+use quantick_replay::recording::RecordStatus;
 use serde_json::json;
 
 use self::wire::{
     DAY_FETCH_CAPABILITY_ID, DayFetchInput, DayFetchResult, LIBRARY_LIST_CAPABILITY_ID,
     LibraryListInput, LibraryListResult, LibraryProblem, LibrarySession, MAX_LISTED_PROBLEMS,
-    MAX_LISTED_SESSIONS, TRANSPORT_SET_CAPABILITY_ID, TransportAction, TransportSetInput,
-    TransportSetResult,
+    MAX_LISTED_SESSIONS, RECORD_SET_CAPABILITY_ID, RecordOp, RecordSetInput, RecordSetResult,
+    TRANSPORT_SET_CAPABILITY_ID, TransportAction, TransportSetInput, TransportSetResult,
 };
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
@@ -53,12 +54,18 @@ pub const OUT_OF_RANGE_CODE: &str = "out_of_range";
 /// The details code of a command the tab's full queue did not take.
 pub const BUSY_CODE: &str = "replay.transport_busy";
 
+/// The details code of a recording asked of a tab that has no live market.
+pub const RECORD_REFUSED_CODE: &str = "replay.record_refused";
+
 /// The window's replay: each tab's transport, and the folder it plays from.
 pub trait ReplayTransportPort {
     /// The transport of the tab at `index`; `None` when that tab is gone.
     fn replay_transport(&mut self, index: usize) -> Option<&mut dyn ReplayTransport>;
     /// The folder the replay browser reads, as the trader or the launch set it.
     fn replay_folder(&self) -> PathBuf;
+    /// Start, stop or read the recording of the tab at `index`; `None` from a
+    /// tab with no live market to record.
+    fn replay_record(&mut self, index: usize, op: RecordOp) -> Option<RecordStatus>;
     /// The page's look-up, Download or Play, answering what it knows now.
     ///
     /// # Errors
@@ -175,6 +182,22 @@ pub const DAY_FETCH: Spec = Spec {
     pagination: None,
 };
 
+/// `replay.record.set`.
+pub const RECORD_SET: Spec = Spec {
+    id: RECORD_SET_CAPABILITY_ID,
+    module: REPLAY_MODULE_ID,
+    title: "Record a market for replay",
+    description: spec_text!(Text(
+        "Records what a live tab's feed delivers, trades and order book, into the replay folder as `<provider>/<symbol>/recorded-YYYYMMDD.csv` and `.book` (UTC days). `op` is `start`, `stop` or `status`. Only live prints are kept, never backfilled history. The book is kept while the tab receives it (`book` says so); without it the day replays with no heatmap. Starting again the same day appends and marks the hole between. Closing the tab, switching its market or reconnecting its feed ends the recording. Play it with `replay.day.fetch` and `play`. A replaying tab is refused with details code `replay.record_refused`."
+    )),
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
+        "Start and stop name the state they want: a repeat changes nothing, and it never overwrites a file.",
+    ),
+    posture: TRANSIENT,
+    pagination: None,
+};
+
 /// Dock the replay calls.
 ///
 /// # Errors
@@ -186,6 +209,7 @@ where
 {
     dock_call::<SetTransport, H, A>(registry)?;
     dock_call::<ListLibrary, H, A>(registry)?;
+    dock_call::<SetRecord, H, A>(registry)?;
     dock_call::<FetchDay, H, A>(registry)
 }
 
@@ -205,6 +229,47 @@ impl<H: Lend<Replay> + ?Sized> Call<H> for FetchDay {
     ) -> Result<DayFetchResult, ControlError> {
         host.lend().replay_fetch(&input)
     }
+}
+
+/// Record a tab's market, over [`RecordSetInput`].
+pub struct SetRecord;
+
+impl<H: Lend<Replay> + TabDirectory + ?Sized> Call<H> for SetRecord {
+    type Input = RecordSetInput;
+    type Answer = RecordSetResult;
+
+    const SPEC: CallSpec = CallSpec::untraced(RECORD_SET);
+
+    fn run<A: JournalAccess>(
+        input: RecordSetInput,
+        host: &mut H,
+        _cx: &mut CallCx<'_, A>,
+    ) -> Result<RecordSetResult, ControlError> {
+        let index = tab_index(host, input.tab_id)?;
+        let tab_id = host.tab_id_at(index);
+        let status = Lend::<Replay>::lend(host)
+            .replay_record(index, input.op)
+            .ok_or_else(|| record_refused(tab_id))?;
+        Ok(RecordSetResult {
+            tab_id: WireU64::new(tab_id),
+            recording: status.recording,
+            file: status.file.map(|file| file.display().to_string()),
+            delivered: WireU64::new(status.delivered),
+            trades: WireU64::new(status.trades),
+            book_events: WireU64::new(status.book_events),
+            holes: WireU64::new(status.holes),
+            skipped: WireU64::new(status.skipped),
+            book: status.book,
+            error: status.error,
+        })
+    }
+}
+
+fn record_refused(tab_id: u64) -> ControlError {
+    let mut refusal =
+        ControlError::invalid_request(format!("tab {tab_id} has no live market to record"));
+    refusal.context.details = Some(json!({ "code": RECORD_REFUSED_CODE }));
+    refusal
 }
 
 /// Set the replay transport, over [`TransportSetInput`]: a local marker, since the wire

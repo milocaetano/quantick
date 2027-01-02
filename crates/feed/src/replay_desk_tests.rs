@@ -137,6 +137,19 @@ fn choosing_a_market_runs_nothing_and_clears_the_last_refusal() {
     assert!(matches!(panel.phase, Phase::Idle));
 }
 
+#[test]
+fn choosing_another_market_during_a_look_up_leaves_the_page_free() {
+    let (mut panel, _) = panel_picking(&["2026-08-31"], false);
+    panel.probe("replay");
+    assert!(panel.is_busy(), "the first market is being asked");
+
+    panel.choose("p", "WINV26", None);
+    assert!(!panel.is_busy(), "no job is left to be busy with");
+
+    panel.probe("replay");
+    assert!(matches!(panel.phase, Phase::Probing) && panel.job.is_some());
+}
+
 /// A panel that has been told which days the broker holds, and which one
 /// the trader picked. A week with a weekend in it, so the day before
 /// Monday has to be Friday and not Sunday.

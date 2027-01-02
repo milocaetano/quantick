@@ -12,7 +12,7 @@ use quantick_appearance::scene::{Ink, Mesh, ScenePrim};
 use quantick_engine::Side;
 use quantick_orderflow::config::DEFAULT_READABLE_MIN_RADIUS;
 use quantick_orderflow::config::painting::{PIE_START_ANGLE, PREVIEW_MATCHED_FRACTION};
-use quantick_orderflow::{BubbleRenderMode, BubbleStyle, side_offset_y};
+use quantick_orderflow::{BubbleRenderMode, BubbleStyle};
 
 fn luminance(color: PremultipliedRgba) -> f32 {
     0.2126 * f32::from(color.r()) + 0.7152 * f32::from(color.g()) + 0.0722 * f32::from(color.b())
@@ -141,7 +141,8 @@ fn the_preview_draws_a_bubble_exactly_the_way_the_chart_does() {
         let colors = bookmap_colors(&bubbles);
         let at = [120.0, 80.0];
         let radius = bubble_radius(LARGE_PRINT_SIZE, bubbles.min_radius, bubbles.max_radius);
-        let offset = side_offset_y(Side::Buy, bubbles.side_offset, false);
+        // A buy leans toward the ask, up the screen.
+        let offset = -bubbles.side_offset;
         let live = drawn(
             BubbleMark {
                 matched: Some(PREVIEW_MATCHED_FRACTION),

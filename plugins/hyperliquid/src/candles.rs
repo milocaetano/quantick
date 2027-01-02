@@ -38,8 +38,7 @@ pub const CANDLE_INTERVAL_1D: &str = "1d";
 /// Milliseconds in the [`CANDLE_INTERVAL_1M`] bucket.
 pub const ONE_MINUTE_MS: i64 = 60_000;
 
-/// One UTC day.
-pub const DAY_MS: i64 = 24 * 60 * ONE_MINUTE_MS;
+pub use quantick_plugin_kit::day::DAY_MS;
 
 /// The length quantick asks a calendar month by: a twelfth of 365.2425 days.
 pub const MONTH_MS: i64 = 2_629_746_000;

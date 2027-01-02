@@ -137,7 +137,10 @@ fn retained_parameters_and_deferred_rebuild_belong_to_the_headless_owner() {
 #[test]
 fn selecting_time_opens_on_the_default_minute() {
     let mut selection = BarSelection::new(TICK.of(1));
-    let effect = selection.update(SelectionCommand::Select("time"), BarInputAvailability::ALL);
+    let effect = selection.update(
+        SelectionCommand::Select("time"),
+        BarInputAvailability::PRINTS,
+    );
     assert_eq!(effect.unwrap(), SelectionEffect::Changed);
     assert_eq!(selection.spec(), TIME.of(60_000));
 }
@@ -146,14 +149,6 @@ fn selecting_time_opens_on_the_default_minute() {
 fn unavailable_and_unknown_requests_leave_selection_unchanged() {
     let mut selection = BarSelection::default();
     let original = selection.clone();
-    assert!(
-        selection
-            .update(
-                SelectionCommand::Select("trades"),
-                BarInputAvailability::PRINTS
-            )
-            .is_err()
-    );
     assert!(
         selection
             .update(
@@ -172,30 +167,21 @@ fn unavailable_and_unknown_requests_leave_selection_unchanged() {
 #[test]
 fn every_family_member_exposes_the_same_parameter_contract() {
     let expected = [
-        ("tick:50", "count", "trades", false, false),
-        ("volume:5", "quantity", "base_asset_quantity", true, false),
-        (
-            "dollar:500000",
-            "notional",
-            "quote_asset_notional",
-            true,
-            false,
-        ),
-        ("time:1m", "interval_ms", "milliseconds", false, false),
-        ("imbalance:100", "target", "target_trades", false, false),
-        ("trades:2000", "count", "deals", false, true),
-        ("renko:50", "ticks", "ticks", false, false),
+        ("tick:50", "count", "trades", false),
+        ("volume:5", "quantity", "base_asset_quantity", true),
+        ("dollar:500000", "notional", "quote_asset_notional", true),
+        ("time:1m", "interval_ms", "milliseconds", false),
+        ("imbalance:100", "target", "target_trades", false),
+        ("renko:50", "ticks", "ticks", false),
     ];
     assert_eq!(BUILTIN_BARS.definitions().len(), expected.len());
-    for (definition, (text, name, unit, volume, deals)) in
-        BUILTIN_BARS.definitions().iter().zip(expected)
+    for (definition, (text, name, unit, volume)) in BUILTIN_BARS.definitions().iter().zip(expected)
     {
         let config = definition.default_config();
         assert_eq!(config.to_config_string(), text);
         assert_eq!(config.definition().parameter.name, name);
         assert_eq!(config.definition().parameter.unit, unit);
         assert_eq!(config.requirements().traded_volume, volume);
-        assert_eq!(config.requirements().deal_counter, deals);
         assert_eq!(BUILTIN_BARS.parse(text).unwrap(), config);
         assert!(config.with_parameter("unknown", 3.into()).is_err());
     }
@@ -315,43 +301,12 @@ fn duration_parameter_does_not_imply_fixed_time_partition() {
 }
 
 #[test]
-fn availability_distinguishes_a_missing_counter_from_a_missing_reading() {
+fn availability_names_a_source_without_traded_volume() {
     use quantick_engine::bar_selection::BarUnavailable;
     let selection = BarSelection::default();
     let quoted = BarInputAvailability {
         traded_volume: false,
-        deal_counter: false,
-        deal_count: false,
     };
-    assert_eq!(
-        selection.availability("trades", quoted).unwrap(),
-        Some(BarUnavailable::DealCounter)
-    );
-    assert_eq!(
-        selection
-            .availability(
-                "trades",
-                BarInputAvailability {
-                    deal_counter: true,
-                    ..quoted
-                }
-            )
-            .unwrap(),
-        Some(BarUnavailable::DealCount)
-    );
-    assert_eq!(
-        selection
-            .availability(
-                "trades",
-                BarInputAvailability {
-                    deal_count: true,
-                    ..quoted
-                }
-            )
-            .unwrap(),
-        None,
-        "a loaded day works before hello"
-    );
     assert_eq!(
         selection.availability("volume", quoted).unwrap(),
         Some(BarUnavailable::TradedVolume)
@@ -371,7 +326,6 @@ fn retained_imbalance_units_cannot_bypass_volume_availability() {
     let before = selection.clone();
     let quoted = BarInputAvailability {
         traded_volume: false,
-        ..BarInputAvailability::PRINTS
     };
     assert!(
         selection

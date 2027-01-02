@@ -7,7 +7,8 @@
 //! heard of yet is closed when it is, until it is acknowledged or the switch cleared. So
 //! is every one, that shown too, of a press while the session ends. A press with no
 //! account to send to is owed, and made once the plugin names it. A
-//! halt that only stands ([`PluginCore::hold_halt`]) sends none.
+//! halt that only stands ([`PluginCore::hold_halt`]), as one of an earlier run does, sends
+//! none and holds the entries of its own accounts alone.
 //!
 //! A contract the plugin does not state for [`super::WAIT_MS`] is named in the reconcile
 //! report, as an exit not carried out is. Acknowledging that list says that the trader
@@ -48,6 +49,8 @@ const LATE_MS: i64 = 12_000;
 #[derive(Debug, Default)]
 pub(super) struct Halt {
     on: bool,
+    /// A press of this run, which holds whatever account is named.
+    pressed_now: bool,
     /// The accounts it is for.
     accounts: Vec<HaltedAccount>,
     /// A press that had no account to send to, with the one named then, if any.
@@ -91,6 +94,7 @@ impl PluginCore {
     pub fn halt(&mut self) -> Vec<VenueEvent> {
         let here = self.halted_account();
         self.hold_halt(here.as_slice());
+        self.halt.pressed_now = true;
         self.waiting = None;
         self.halt.unread(self.last_request);
         self.halt.checked.clear();
@@ -185,9 +189,16 @@ impl PluginCore {
         self.revision = self.revision.saturating_add(moved);
     }
 
+    /// Whether entries are held now. A halt that only stands holds the
+    /// accounts it is for; all of them while it names none or none is known.
     #[must_use]
     pub fn halted(&self) -> bool {
-        self.halt.on
+        let halt = &self.halt;
+        let spared = !halt.pressed_now
+            && !halt.accounts.is_empty()
+            && (self.halted_account())
+                .is_some_and(|here| !halt.accounts.iter().any(|one| one.matches(&here)));
+        halt.on && !spared
     }
 
     fn halted_account(&self) -> Option<HaltedAccount> {
@@ -318,6 +329,7 @@ impl PluginCore {
                 self.move_to(id, Stage::Acknowledged, &mut Vec::new());
             }
             self.open_on.remove(&contract);
+            self.unnetted.remove(&contract);
             // It is asked about still. What opens there later is not of this press.
             self.halt.stated.remove(&contract);
             self.halt.left.remove(&contract);
@@ -367,7 +379,7 @@ impl PluginCore {
             return;
         }
         self.halt.heard.insert(symbol.to_owned(), request);
-        self.on_rows(rows, position, events);
+        self.on_rows(complete.then_some(request), rows, position, events);
         self.note_over();
         let net = position.net.filter(|_| complete);
         if let Some(net) = net.filter(|_| !position.inferred) {
@@ -437,7 +449,8 @@ impl PluginCore {
         open
     }
 
-    /// Nothing outside this process holds the latch: a restart forgets it.
+    /// The core holds the latch in memory alone: whoever keeps it over a
+    /// restart says so in `durable`.
     #[must_use]
     pub fn kill_bridge(&self) -> KillBridge {
         let held_here = self.is_halted_here();
@@ -453,7 +466,11 @@ impl PluginCore {
             open_elsewhere,
             accounts: self.halt.accounts.clone(),
             held_here,
-            late: held_here && !in_time && (open_elsewhere || !self.is_flat()),
+            // A halt that only stands closes nothing, so nothing of it is late.
+            late: held_here
+                && self.halt.pressed_now
+                && !in_time
+                && (open_elsewhere || !self.is_flat()),
             note: self.halt.on.then(|| HALT_MAPPED_ONLY.to_owned()),
             ..KillBridge::default()
         }

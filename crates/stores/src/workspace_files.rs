@@ -181,7 +181,16 @@ impl WorkspaceFiles {
             workspace.recent_workspaces.clone(),
         );
         self.session.set_saved(self.paths.ui_state.exists());
-        crate::ui_state::parked_notice(workspace)
+        let replaced = (workspace.replaced_bars || self.book.book().replaced_bars).then(|| {
+            tracing::warn!(target: "quantick::app", schema_version = 1_u8,
+                event_code = "SAVED_BARS_REPLACED", action = "open_default_tick_bar",
+                "a saved file names a bar kind that does not exist");
+            "A saved chart used a bar type that no longer exists; it opens on tick".to_owned()
+        });
+        let notes: Vec<String> = (crate::ui_state::parked_notice(workspace).into_iter())
+            .chain(replaced)
+            .collect();
+        (!notes.is_empty()).then(|| notes.join(". "))
     }
 
     /// Tab `tab` was restored from `saved`: the book resolves its workspace

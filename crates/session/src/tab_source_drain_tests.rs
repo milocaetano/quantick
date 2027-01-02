@@ -195,7 +195,6 @@ fn source_drain_same_interpreter_early_reanchor_leaves_real_coordinates_stale() 
                     ReceiveAvailable,
                     PublishLatestPartial,
                     LandGap,
-                    TickDealRecording,
                 ],
             );
         } else {

@@ -262,7 +262,7 @@ fn draw_context_column(
     chrome: &mut CanvasChrome<'_>,
 ) -> PaneRects {
     let context_shown = frame.context_shown;
-    let bar_inputs = bar_inputs(tab, chrome);
+    let bar_inputs = bar_inputs(chrome);
     let mut rects = PaneRects::default();
     #[cfg(test)]
     tab.ui.context_dividers.clear();

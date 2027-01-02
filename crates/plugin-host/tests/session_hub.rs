@@ -1231,6 +1231,8 @@ async fn the_venues_last_price_reaches_each_tab_until_a_live_print() {
         tick_size: None,
         data_mode: Default::default(),
         day_open: None,
+        valid_from_ms: None,
+        valid_until_ms: None,
     };
     let print = |ts: i64| PluginTradeWire {
         timestamp_ms: ts,
@@ -1693,3 +1695,53 @@ mod parity;
 mod recovered;
 #[path = "session_hub/search.rs"]
 mod search;
+
+/// A `prev_close` holds over the UTC day of its quote unless the quote states
+/// its own span.
+#[tokio::test]
+async fn a_previous_close_holds_over_the_stated_window_else_the_utc_day() {
+    const DAY: i64 = 86_400_000;
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut tab = hub.subscribe("WING27", Some(1000)).expect("tab");
+    let _ = peer.recv().await;
+    let utc_day = (2 * DAY, 3 * DAY);
+    for (what, from, until, window) in [
+        ("no window", None, None, utc_day),
+        ("both", Some(DAY), Some(4 * DAY), (DAY, 4 * DAY)),
+        (
+            "from alone",
+            Some(2 * DAY + 5),
+            None,
+            (2 * DAY + 5, 3 * DAY),
+        ),
+        (
+            "until alone",
+            None,
+            Some(3 * DAY + 5),
+            (2 * DAY, 3 * DAY + 5),
+        ),
+        ("ends before it starts", Some(4 * DAY), Some(DAY), utc_day),
+        ("empty", Some(DAY), Some(DAY), utc_day),
+    ] {
+        peer.send(&PluginToHostMsg::QuoteReference {
+            symbol: "WING27".to_string(),
+            timestamp_ms: 2 * DAY + 1,
+            prev_close: Some(Decimal::new(131_000, 0)),
+            open: None,
+            high: None,
+            low: None,
+            last: None,
+            tick_size: None,
+            data_mode: Default::default(),
+            day_open: None,
+            valid_from_ms: from,
+            valid_until_ms: until,
+        })
+        .await;
+        let FeedEvent::DayReference(Some(day)) = next_event(&mut tab.events).await else {
+            panic!("{what}: no reference");
+        };
+        assert_eq!((day.from_ms, day.until_ms), window, "{what}");
+    }
+}

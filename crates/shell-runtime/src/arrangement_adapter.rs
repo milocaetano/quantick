@@ -147,7 +147,6 @@ pub struct ArrangementAdapter<'a, S: TabShell + 'static, C: ArrangementChrome<S>
     pub indicators: &'a mut IndicatorManager,
     pub tz: &'a mut TzOffset,
     pub switches: &'a mut SwitchValues,
-    pub record_deals: &'a mut Option<bool>,
     pub history: &'a mut HistorySettings,
     pub surface: &'a mut StripSurface,
     pub chrome: C,
@@ -360,7 +359,6 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> ArrangementAdapter<'_, S, C
         self.chrome.set_rail(rail, chrome.rail_visible);
         *self.switches =
             SwitchValues::of(|switch| chrome.switch(switch.id()).unwrap_or(switch.row().default));
-        *self.record_deals = chrome.record_deals;
         self.history.restore_saved(
             chrome.progressive_history,
             chrome.history_reach_span_minutes,
@@ -397,7 +395,6 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> ArrangementAdapter<'_, S, C
                 tz: &*self.tz,
                 dock: chrome.dock,
                 switches: &*self.switches,
-                record_deals: *self.record_deals,
                 history: &*self.history,
                 inspector: chrome.inspector,
             },

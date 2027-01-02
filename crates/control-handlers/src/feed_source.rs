@@ -161,8 +161,9 @@ pub struct FeedTabSnapshot {
     /// reconnected; optional, so additive to v1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tape_backfill: Option<FeedBackfillSnapshot>,
-    /// The deal recorder, where the feed carries a deal counter; absent on
-    /// a feed without one. The same view the REC control draws.
+    /// Retired with the deal recorder.
+    #[deprecated(note = "retired: always `null`")]
+    #[schemars(extend("x-retired" = true))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deal_recording: Option<quantick_control_wire::deal_recording::DealRecordingSnapshot>,
     /// What every surface on screen says about this feed, from the one state
@@ -318,7 +319,9 @@ pub struct FeedCapabilitiesSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history_boundary: Option<HistoryBoundarySnapshot>,
     pub traded_volume: bool,
-    /// Defaults off for snapshots produced before deal counters existed.
+    /// Retired with the deal recorder.
+    #[deprecated(note = "retired: always `false`")]
+    #[schemars(extend("x-retired" = true))]
     #[serde(default)]
     pub deal_counter: bool,
     pub venue_ohlcv_history: bool,
@@ -326,13 +329,14 @@ pub struct FeedCapabilitiesSnapshot {
 }
 
 impl From<quantick_stores::config::FeedCapabilities> for FeedCapabilitiesSnapshot {
+    #[allow(deprecated)] // the retired field is still sent until its removal
     fn from(caps: quantick_stores::config::FeedCapabilities) -> Self {
         Self {
             book_capture: caps.book_capture,
             history_paging: caps.history_paging,
             history_boundary: caps.history_boundary.map(Into::into),
             traded_volume: caps.traded_volume,
-            deal_counter: caps.deal_counter,
+            deal_counter: false,
             venue_ohlcv_history: caps.ohlcv_history,
             venue_ohlcv_generation: WireU64::new(caps.ohlcv_generation),
         }

@@ -8,12 +8,10 @@
 
 use eframe::egui;
 use quantick_paper::route::RoutePress;
-use quantick_shell_runtime::deal_recording::show_as_trades;
 use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::indicator_ops::toolbar_act;
 
 use crate::toolbar::{self, ToolbarAction};
-use quantick_control_handlers::deal_recording::by_hand as recording_by_hand;
 
 use crate::app::{GatewayPort, QuantickApp};
 
@@ -60,12 +58,6 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
 
     let capsule = crate::app::chrome::capsule::snapshot(app, ctx);
 
-    let deal_recording = app.active_tab().deal_recording_view();
-    #[cfg(any(feature = "harness", test))]
-    let deal_recording_menu =
-        deal_recording.is_some() && app.chrome.harness.take_deal_recording_menu();
-    #[cfg(not(any(feature = "harness", test)))]
-    let deal_recording_menu = false;
     #[cfg(any(feature = "harness", test))]
     if app.chrome.harness.take_bars_menu() {
         let popup = crate::pane_header::menu_id(app.focused_pane().id);
@@ -88,7 +80,6 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
         capsule: capsule.clone(),
         market: (chip, tab.core.chip_label().to_owned()),
         replay,
-        deal_recording,
         focused_bars: tab.focused_pane().spec.spec(),
         history,
         history_candles: candles_held,
@@ -107,7 +98,6 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
             quantick_ui_model::chrome_toolbar::Intent::Refresh(Box::new(snapshot)),
         )),
     );
-    app.surfaces.chrome_toolbar.scoped(scope).1.recording_menu = deal_recording_menu;
     app.surfaces.chrome_toolbar.scoped(scope).1.popovers =
         Some(app.surfaces.canvas_popovers.scoped(scope).0.projection());
     let response = app.surfaces.draw_slot_scoped(
@@ -160,7 +150,6 @@ impl QuantickApp {
             return;
         }
         match action {
-            ToolbarAction::DealRecording(_) | ToolbarAction::ShowAsTrades => rec_act(self, action),
             ToolbarAction::OpenAccountList => {
                 self.surfaces.dock.open_tab(crate::dock::DockTab::Trading);
                 self.runtime.route(&self.config).press(RoutePress::OpenList);
@@ -208,18 +197,5 @@ impl QuantickApp {
             | ToolbarAction::OpenIndicatorSettings(_)
             | ToolbarAction::LampAct(_) => {}
         }
-    }
-}
-
-/// The REC popover's press: Start, Stop and Show as trades run their call; a
-/// day and the folder stay on the owner.
-fn rec_act(app: &mut QuantickApp, action: ToolbarAction) {
-    let act = match action {
-        ToolbarAction::DealRecording(act) => recording_by_hand(app.runtime.tabs.active_id(), act),
-        _ => Ok(show_as_trades(&app.runtime.tabs)),
-    };
-    match act {
-        Ok(call) => hand_calls::run_all(app.as_window(), [call]),
-        Err(action) => app.runtime.active_tab_mut().apply_deal_recording(action),
     }
 }
