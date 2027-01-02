@@ -7,7 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+flate2 = { workspace = true }
 quantick-engine = { path = "../engine" }
+quantick-orderbook = { path = "../orderbook" }
 rust_decimal = { workspace = true }
 thiserror = { workspace = true }
 

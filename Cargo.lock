@@ -3677,7 +3677,9 @@ dependencies = [
 name = "quantick-replay"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "quantick-engine",
+ "quantick-orderbook",
  "quantick-test-support",
  "rust_decimal",
  "serde_json",

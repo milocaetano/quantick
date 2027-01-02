@@ -67,3 +67,25 @@ fn a_request_says_what_the_command_channel_did() {
     drop(commands);
     assert_eq!(port.request(ask), Delivery::Gone);
 }
+
+/// A writer that falls behind costs a marked hole, never a silent one.
+#[test]
+fn a_full_recording_queue_marks_a_hole_without_waiting() {
+    let (queue, passed) = sync_channel(2);
+    let mut tap = Tap {
+        queue: Some(queue),
+        status: Arc::default(),
+        delivered: 0,
+        behind: false,
+        resync: false,
+        writer: None,
+    };
+    for _ in 0..3 {
+        tap.send(Passed::Trades(Vec::new()));
+    }
+    assert!(matches!(passed.try_recv(), Ok(Passed::Trades(_))));
+    assert!(matches!(passed.try_recv(), Ok(Passed::Trades(_))));
+    tap.send(Passed::Trades(Vec::new()));
+    assert!(matches!(passed.try_recv(), Ok(Passed::Hole)));
+    assert!(matches!(passed.try_recv(), Ok(Passed::Trades(_))));
+}

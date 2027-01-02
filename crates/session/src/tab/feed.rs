@@ -100,6 +100,12 @@ impl<S: TabShell> DrainOwners for TabDrain<'_, S> {
     }
     fn reset_market_state(&mut self) {
         self.tab.reset_market_state();
+        // A source rewound sends its book again from earlier, and a book
+        // history cannot go back in time. The heartbeat restarts the capture.
+        if self.tab.link.feed_capabilities.book_capture {
+            let symbol = self.tab.core.symbol.clone();
+            self.tab.tape_mut().reset_for_symbol(symbol);
+        }
     }
     fn history_rebuild_failed(&mut self) {
         self.tab

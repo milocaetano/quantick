@@ -866,8 +866,15 @@ impl PluginCore {
     /// Whether a stop and a target rest here that the broker does not link.
     #[must_use]
     pub fn pair_is_apart(&self) -> bool {
-        let holds = |stops: bool| self.set_here().any(|one| one.is_stop() == stops);
-        self.want().is_some_and(|want| want.apart) && holds(true) && holds(false)
+        self.symbol().is_some_and(|at| self.pair_is_apart_at(at))
+    }
+
+    pub(super) fn pair_is_apart_at(&self, contract: &str) -> bool {
+        let holds = |stops: bool| {
+            (self.shown_at(contract)).any(|one| one.is_protective() && one.is_stop() == stops)
+        };
+        let wanted = self.protection.wants.get(contract);
+        wanted.is_some_and(|want| want.apart) && holds(true) && holds(false)
     }
 
     /// Say once of such a pair, when the broker holds both, what depends on this core.
