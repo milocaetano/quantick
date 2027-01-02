@@ -1,6 +1,6 @@
 use super::*;
 use quantick_engine::Side;
-use quantick_engine::bar_registry::definitions::{TICK, TIME, TRADES};
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 use rust_decimal::Decimal;
 
 #[derive(Default)]
@@ -141,34 +141,6 @@ fn a_switched_bar_rule_goes_before_the_pages_and_equals_the_cut_in_place() {
             .expect("the page, by the new rule");
         assert_eq!((paged.spec(), paged.trades().len()), (cut.spec(), 22));
     }
-}
-
-/// The venue's deal counter keeps counting while the bars are cut by it.
-#[test]
-fn readings_that_arrive_during_the_cut_reach_the_new_bars() {
-    let reading = |time_ms, session_deals| quantick_engine::DealSample {
-        time_ms,
-        session_deals,
-    };
-    let mut state = displayed();
-    state.observe_deals(reading(19_500, 100));
-    state.observe_deals(reading(24_500, 110));
-    let mut publication = HistoryPublication::<ManualRunner>::default();
-    publication.recut_to(TRADES.of(10));
-    publication.poll(&state);
-    publication.runner.complete();
-    for (seconds, deals) in [(30, 130), (33, 150), (36, 200)] {
-        state.observe_deals(reading(seconds * 1000 + 500, deals));
-        for id in seconds + 1..seconds + 4 {
-            state.ingest_live(&trade(id as u64));
-        }
-        publication.poll(&state);
-    }
-    let cut = publication.take_recut(&state).expect("every live print");
-    state.set_spec(TRADES.of(10));
-    assert_eq!(cut.bars(), state.bars());
-    assert_eq!(cut.partial(), state.partial());
-    assert_eq!(cut.uncounted_trades(), state.uncounted_trades());
 }
 
 #[test]

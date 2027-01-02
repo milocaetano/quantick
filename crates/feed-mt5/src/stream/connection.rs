@@ -401,7 +401,6 @@ async fn announce_session(
             book_levels: hello.book_levels,
             rates: hello.rates.unwrap_or(false),
             history_paging: can_page,
-            deal_counter: hello.deal_counter.unwrap_or(false),
             digits: hello.digits,
         }))
         .await
@@ -462,7 +461,6 @@ struct Connection<'a> {
     tracker: SeqTracker,
     highest_tick_ms: Option<i64>,
     latency: LatencyTracker,
-    deals: crate::deals::DealSampler,
     /// This session's settlement readings, which window each new one.
     settlements: protocol::SettlementReadings,
     /// Whether the tape has already been reported late. Edge-triggered, so a
@@ -497,7 +495,6 @@ impl<'a> Connection<'a> {
         // cannot observe for itself must come from the side that can see it.
         let mapper =
             TickMapper::new(config.side_mode, hello.server_utc_offset_s).with_tape(hello.tape);
-        let deals = crate::deals::DealSampler::new(hello.server_utc_offset_s);
         let depth = DepthSession::new(hello, config.symbol.clone());
         depth.log_capability();
         Self {
@@ -509,7 +506,6 @@ impl<'a> Connection<'a> {
             tracker: SeqTracker::new(),
             highest_tick_ms: None,
             latency: LatencyTracker::new(),
-            deals,
             settlements: protocol::SettlementReadings::default(),
             lag_reported: false,
             backpressure_reported: false,
@@ -778,10 +774,6 @@ impl<'a> Connection<'a> {
         if advances {
             self.highest_tick_ms = Some(tick_ms);
         }
-        // Ahead of the print it stamps; quote-only ticks carry it too.
-        if let Some(sample) = self.deals.observe(tick) {
-            delivered(self.tx.send(Mt5Event::DealCounter(sample)).await)?;
-        }
         if let MapOutcome::Trade { trade, .. } = self.mapper.map(tick) {
             return self.route_trade(trade, tick).await;
         }
@@ -840,19 +832,12 @@ impl<'a> Connection<'a> {
         ControlFlow::Continue(())
     }
 
-    /// A heartbeat: the end of a deal round, a fresh clock offset, the latency
+    /// A heartbeat: a fresh clock offset, the latency
     /// report of a thin tape, and the depth capability check.
     async fn on_heartbeat(&mut self, hb: &protocol::Heartbeat) -> ControlFlow<ConnEnd> {
-        // A second without a tick ends the round a reading waits on
-        // — before the clock moves, so the reading is dated with the
-        // ticks it covered.
-        if let Some(sample) = self.deals.finish() {
-            delivered(self.tx.send(Mt5Event::DealCounter(sample)).await)?;
-        }
         if let Some(offset) = hb.server_utc_offset_s {
             self.mapper.set_server_utc_offset_s(offset);
             self.depth.set_server_utc_offset_s(offset);
-            self.deals.set_server_utc_offset_s(offset);
         }
         // The beat a thin tape is measured on: a symbol printing once
         // a minute never reaches the per-print sampling bound, and
@@ -1154,12 +1139,6 @@ impl<'a> Connection<'a> {
             );
         }
         self.mapper.stats.log_summary(&self.config.symbol);
-        // The reading a round was still waiting on, dated at the last tick it
-        // covered. Dropped, the next session would re-emit its value at its own
-        // first round, and the recording would carry the wrong time.
-        if let Some(sample) = self.deals.finish() {
-            let _ = self.tx.send(Mt5Event::DealCounter(sample)).await;
-        }
         // A consumer that was capturing depth must hear that this generation ended,
         // so it renders the discontinuity instead of connecting liquidity across it.
         self.depth.close(self.tx).await;

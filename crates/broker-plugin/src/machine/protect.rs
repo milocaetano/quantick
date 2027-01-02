@@ -72,7 +72,7 @@ const CORRECTS_MS: i64 = 2_000;
 pub(super) struct Want {
     /// Of the position they protect.
     side: Side,
-    stop: Option<Decimal>,
+    pub(super) stop: Option<Decimal>,
     target: Option<Decimal>,
     /// A set is owed. See the module doc.
     due: bool,
@@ -151,7 +151,7 @@ impl PluginCore {
 
     // --- wanted -----------------------------------------------------------
 
-    fn want(&self) -> Option<&Want> {
+    pub(super) fn want(&self) -> Option<&Want> {
         self.protection.wants.get(self.symbol()?)
     }
 
@@ -799,9 +799,9 @@ impl PluginCore {
         // No set leaves beside an order that would not go.
         let stuck = self.set_here().any(|one| one.cancel_failed);
         if coming || (stops.is_empty() && want.due && !stuck) {
-            Some(STOP_COMING)
+            Some(self.unless_cut_off(STOP_COMING))
         } else if stops.is_empty() || any(|one| one.stage() == Stage::InDoubt) {
-            Some(NO_STOP)
+            Some(self.unless_cut_off(NO_STOP))
         } else if any(|one| one.triggered) {
             Some(STOP_TRIGGERED)
         } else {
@@ -809,10 +809,11 @@ impl PluginCore {
         }
     }
 
-    /// The same with the ids of the orders it is about.
+    /// The same with the ids of the orders it is about, or else that the stop orders
+    /// do not cover the position.
     #[must_use]
     pub fn stop_trouble_in_full(&self) -> Option<String> {
-        let sentence = self.stop_trouble()?;
+        let sentence = self.stop_trouble().or_else(|| self.bare())?;
         let ids: Vec<&str> = self.set_here().map(|one| one.tag().as_str()).collect();
         Some(if ids.is_empty() {
             sentence.to_owned()
@@ -844,12 +845,13 @@ impl PluginCore {
             return;
         };
         let known = self.protection.trouble;
-        self.protection.trouble = self.stop_trouble().map(|sentence| {
+        self.protection.trouble = self.sentence_due().map(|sentence| {
             let known = known.filter(|(known, ..)| *known == sentence);
             let (_, since, said) = known.unwrap_or((sentence, now_ms, false));
             let stays = is_past(since, CORRECTS_MS, now_ms);
             if stays && !said {
                 events.extend(Self::blocked(sentence));
+                self.toasted(sentence);
             }
             (sentence, since, said || stays)
         });
@@ -864,8 +866,15 @@ impl PluginCore {
     /// Whether a stop and a target rest here that the broker does not link.
     #[must_use]
     pub fn pair_is_apart(&self) -> bool {
-        let holds = |stops: bool| self.set_here().any(|one| one.is_stop() == stops);
-        self.want().is_some_and(|want| want.apart) && holds(true) && holds(false)
+        self.symbol().is_some_and(|at| self.pair_is_apart_at(at))
+    }
+
+    pub(super) fn pair_is_apart_at(&self, contract: &str) -> bool {
+        let holds = |stops: bool| {
+            (self.shown_at(contract)).any(|one| one.is_protective() && one.is_stop() == stops)
+        };
+        let wanted = self.protection.wants.get(contract);
+        wanted.is_some_and(|want| want.apart) && holds(true) && holds(false)
     }
 
     /// Say once of such a pair, when the broker holds both, what depends on this core.

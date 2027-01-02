@@ -111,6 +111,8 @@ pub fn quote(symbol: &str, last: i64) -> PluginToHostMsg {
         tick_size: None,
         data_mode: PluginDataMode::default(),
         day_open: None,
+        valid_from_ms: None,
+        valid_until_ms: None,
     }
 }
 

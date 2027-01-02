@@ -54,7 +54,6 @@ impl QuantickApp {
             tz: &self.runtime.tz,
             dock: &self.surfaces.dock.model_state,
             switches: &self.runtime.switches,
-            record_deals: self.chrome.record_deals,
             history: &self.runtime.history,
             inspector: &self.surfaces.drawing_chrome.model_state.inspector,
         };

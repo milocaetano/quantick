@@ -189,7 +189,7 @@ impl Session {
             path: path.to_path_buf(),
             message: e.to_string(),
         })?;
-        Self::from_text(path, &text, options)
+        Self::from_text(path, &crate::recording::clean_tape(text), options)
     }
 
     /// Load `path` with the session day before it joined in front of its

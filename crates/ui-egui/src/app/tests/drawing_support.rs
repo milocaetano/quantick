@@ -113,7 +113,7 @@ pub(super) fn split_with_a_shared_line(
     pane.spec
         .update(
             quantick_engine::bar_selection::SelectionCommand::Select(TIME.id),
-            quantick_engine::bar_selection::BarInputAvailability::ALL,
+            quantick_engine::bar_selection::BarInputAvailability::PRINTS,
         )
         .unwrap();
     pane.spec.retain(TIME.of(1_000));

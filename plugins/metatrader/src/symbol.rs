@@ -16,7 +16,9 @@ use std::collections::BTreeMap;
 
 use quantick_engine::{Bar, Trade};
 use quantick_feed_mt5::session::SeqAnomaly;
-use quantick_feed_mt5::{BookCaptureSwitch, HistoryPager, Mt5Event, Mt5Status, TapeKind};
+use quantick_feed_mt5::{
+    BookCaptureSwitch, HistoryPager, Mt5Event, Mt5Status, Settlement, TapeKind,
+};
 use quantick_orderbook::{BookCoverage, DepthEvent, DepthStatus};
 use quantick_plugin_kit::candles::CandleRequest;
 use quantick_plugin_kit::session::{notice, quote};
@@ -104,11 +106,6 @@ impl Symbol {
                 Vec::new()
             }
             Mt5Event::Live(trade) => self.on_live(&trade),
-            Mt5Event::DealCounter(sample) => vec![PluginToHostMsg::DealCounter {
-                symbol: self.name.clone(),
-                timestamp_ms: sample.time_ms,
-                deals: sample.session_deals,
-            }],
             Mt5Event::SequenceAnomaly {
                 anomaly,
                 from_ms,
@@ -137,8 +134,31 @@ impl Symbol {
                 ),
                 Some(advice),
             )],
-            // The protocol has no field for either yet.
-            Mt5Event::Settlement(_) | Mt5Event::Latency(_) => Vec::new(),
+            // The protocol cannot withdraw one, so a reading without a price
+            // says nothing.
+            Mt5Event::Settlement(reading) => (reading.into_iter())
+                .map(|settled| self.settlement(settled))
+                .collect(),
+            // The protocol has no field for it yet.
+            Mt5Event::Latency(_) => Vec::new(),
+        }
+    }
+
+    /// A settlement as the reference over the window the listener gave it.
+    fn settlement(&self, settled: Settlement) -> PluginToHostMsg {
+        PluginToHostMsg::QuoteReference {
+            symbol: self.name.clone(),
+            timestamp_ms: settled.from_ms,
+            prev_close: Some(settled.price),
+            open: None,
+            high: None,
+            low: None,
+            last: None,
+            tick_size: None,
+            data_mode: PluginDataMode::Unknown,
+            day_open: None,
+            valid_from_ms: Some(settled.from_ms),
+            valid_until_ms: Some(settled.until_ms),
         }
     }
 
@@ -174,8 +194,9 @@ impl Symbol {
         }
     }
 
-    /// The protocol's `fetch_ohlcv`, answered from what the bridge pushed: the
-    /// block at the asked interval, else the finest one held.
+    /// The protocol's `fetch_ohlcv` from what the bridge pushed, for when the
+    /// terminal cannot be read: the block at the asked interval, else the
+    /// finest one held.
     #[must_use]
     pub fn candles(&self, mut request: CandleRequest) -> Vec<PluginToHostMsg> {
         let held = (self.candles.get_key_value(&request.interval_ms))
@@ -204,7 +225,6 @@ impl Symbol {
                 tape,
                 book_levels,
                 history_paging,
-                deal_counter,
                 ..
             } => {
                 self.connected = true;
@@ -214,8 +234,7 @@ impl Symbol {
                     book_capture: book_levels.is_some(),
                     history_paging,
                     traded_volume: tape == TapeKind::Trades,
-                    deal_counter,
-                    ohlcv_history: !self.candles.is_empty(),
+                    ohlcv_history: true,
                     ..PluginCapabilitiesWire::default()
                 };
                 vec![self.symbol_capabilities()]

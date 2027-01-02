@@ -1,5 +1,5 @@
 //! Catalog ownership of dock chrome; workspace retains every dock policy.
-use quantick_workspace::dock::{Dock, DockTab};
+use quantick_workspace::dock::{Dock, DockTab, TicketSection, TicketSections};
 
 /// The glyph of `tab` on the strip, from the icon font the window paints with.
 #[must_use]
@@ -16,6 +16,7 @@ pub const fn tab_icon(tab: DockTab) -> &'static str {
 #[derive(Debug, Default)]
 pub struct State {
     dock: Dock,
+    ticket: TicketSections,
 }
 impl State {
     pub const fn visible(&self) -> bool {
@@ -27,15 +28,28 @@ impl State {
     pub const fn width(&self, tab: DockTab) -> f32 {
         self.dock.width(tab)
     }
+    pub const fn ticket(&self) -> TicketSections {
+        self.ticket
+    }
 }
 #[derive(Debug)]
 pub enum Intent {
     ToggleVisible,
-    Restore { visible: bool, tab: Option<DockTab> },
+    Restore {
+        visible: bool,
+        tab: Option<DockTab>,
+    },
     OpenTab(DockTab),
+    /// A press on one of the Trading panel's rows.
+    ToggleTicket(TicketSection),
+    /// `dock.tab.open` naming a section: open it, or close all.
+    ShowTicket(Option<TicketSection>),
     Collapse,
     Select(DockTab),
-    RememberWidth { tab: DockTab, width: f32 },
+    RememberWidth {
+        tab: DockTab,
+        width: f32,
+    },
 }
 /// Host outputs of the complete borrowed paper-panel pass.
 #[derive(Default, Debug, PartialEq)]
@@ -131,6 +145,11 @@ impl crate::Model for Model {
             Intent::ToggleVisible => state.dock.toggle_visible(),
             Intent::Restore { visible, tab } => state.dock.restore(visible, tab),
             Intent::OpenTab(tab) => state.dock.open_tab(tab),
+            Intent::ToggleTicket(section) => state.ticket.toggle(section),
+            Intent::ShowTicket(section) => {
+                state.dock.open_tab(DockTab::Trading);
+                state.ticket.show(section);
+            }
             Intent::Collapse => state.dock.collapse(),
             Intent::Select(tab) => state.dock.select(tab),
             Intent::RememberWidth { tab, width } => state.dock.remember_width(tab, width),
@@ -164,5 +183,8 @@ impl<V, E> crate::Adapter<Model, V, E> {
     }
     pub fn open_tab(&mut self, tab: DockTab) {
         self.update(Intent::OpenTab(tab));
+    }
+    pub fn show_ticket(&mut self, section: Option<TicketSection>) {
+        self.update(Intent::ShowTicket(section));
     }
 }

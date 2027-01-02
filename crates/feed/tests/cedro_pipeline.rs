@@ -69,7 +69,6 @@ async fn cedro_winfut_feed_handle_receives_backfill_live_depth_and_ohlcv() {
                 assert_eq!(price, Decimal::new(130_000, 0));
             }
             // The hub's deal reading; its value is pinned in plugin-host's cedro_pipeline test.
-            FeedEvent::DealCounter(_) => {}
             _ => panic!("unexpected FeedEvent before book/ohlcv"),
         }
     }

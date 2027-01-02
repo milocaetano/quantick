@@ -829,22 +829,21 @@ fn a_workspace_pick_writes_a_pending_autosave_edit_first() {
     assert_eq!(host.book.tab_state(5).unwrap().workspace, "Swing");
 }
 
-/// A bar the pane would refuse once on the new market (a deal bar: the fresh
-/// timeline holds no deal count) is refused before the tab moves, so the
-/// switch is never half done.
+/// A bar rule that does not parse is refused before the tab moves, so the switch is never half
+/// done.
 #[test]
 fn a_bar_the_new_market_refuses_is_refused_before_the_switch() {
     let mut host = Host::new();
     host.book.open_tab(5);
     let refused = SwitchChoice {
-        bar: Some("trades:2000".to_owned()),
+        bar: Some("candles:2000".to_owned()),
         workspace: Some("Swing".to_owned()),
         ..switch_to("PEPEUSDT")
     };
     let reason = settle(&mut host, PaletteIntent::Switch(refused))
         .unwrap_err()
         .to_string();
-    assert!(reason.starts_with("Bars trades:2000: "), "{reason}");
+    assert!(reason.starts_with("Bars candles:2000: "), "{reason}");
     assert!(host.tab.switches.is_empty(), "the tab stays where it was");
     assert!(host.flow_bars.is_empty());
     assert_eq!(host.book.tab_state(5).unwrap().workspace, "Default");
@@ -865,7 +864,7 @@ fn a_refused_add_and_switch_adds_nothing() {
             ..switch_to("SOLUSDT")
         },
         SwitchChoice {
-            bar: Some("trades:2000".to_owned()),
+            bar: Some("candles:2000".to_owned()),
             ..switch_to("SOLUSDT")
         },
         SwitchChoice {

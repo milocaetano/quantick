@@ -2,7 +2,9 @@
 //! the replaying tab as its own command, every refusal sends nothing, and the
 //! folder listing is relative, coded and bounded.
 
+use crate::replay::wire::RecordOp;
 use quantick_control::envelope::ActorContext;
+use quantick_replay::recording::RecordStatus;
 use serde_json::{Value, json};
 
 use super::wire::{DayFetchInput, DayFetchResult};
@@ -69,6 +71,9 @@ impl ReplayTransportPort for &mut Window {
     }
     fn replay_folder(&self) -> PathBuf {
         self.folder.clone()
+    }
+    fn replay_record(&mut self, _: usize, _: RecordOp) -> Option<RecordStatus> {
+        None
     }
     fn replay_fetch(&mut self, _: &DayFetchInput) -> Result<DayFetchResult, ControlError> {
         Err(ControlError::invalid_request("no replay page here"))

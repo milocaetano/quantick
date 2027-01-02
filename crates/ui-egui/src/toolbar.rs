@@ -4,7 +4,7 @@
 //! Left to right, each group behind a full-height separator: `≡`, a second
 //! door to the window menu the title bar's `⋮` opens; the tab's market as a
 //! dropdown button that opens the palette in switch mode (or the amber
-//! session label while replaying), with REC beside it; HISTORY (a
+//! session label while replaying); HISTORY (a
 //! `+ older ▾` split button whose menu holds the page size); TRADE, the
 //! simulated BUY/SELL market buttons (`docs/ux/paper-trading.md`). Free
 //! space, then the [`capsule`] — the live layout miniature and the
@@ -53,8 +53,8 @@ pub const TOOLBAR_HEIGHT: f32 = 44.0;
 /// How far the tray's ink sits inside its hit target. The tray wears the
 /// dock strip's larger [`RAIL_ICON`], whose glyph inks 16 px (measured).
 const DOCK_INSET_PX: f32 = (RAIL_ICON.hit - 16.0) / 2.0;
-/// Gap between the market button and REC, in pixels.
-const MARKET_REC_GAP_PX: f32 = 10.0;
+/// Gap between the source group's items, in pixels.
+const SOURCE_GAP_PX: f32 = 10.0;
 /// The row's padding: `≡` centred on the tool rail's column 22 px in, 12 px
 /// after the tray's glyph.
 const ROW_MARGIN: egui::epaint::MarginF32 = egui::epaint::MarginF32 {
@@ -103,7 +103,6 @@ pub struct ToolbarModel<'a> {
     pub window_menu: WindowMenuDoor<'a>,
     pub capsule: capsule::CapsuleModel<'a>,
     pub capsule_rects: &'a mut capsule::CapsuleRects,
-    pub deal_recording_menu: bool,
     pub history_menu_rect: &'a mut Option<egui::Rect>,
 }
 impl std::ops::Deref for ToolbarModel<'_> {
@@ -140,14 +139,9 @@ pub fn draw(ui: &mut egui::Ui, model: &mut ToolbarModel) -> Vec<ToolbarAction> {
             |m| m.bottom = -1,
         ))
         .show(ui, |ui| {
-            let rec_width = if model.deal_recording.is_some() {
-                crate::deal_recording_ui::REC_BUTTON_MIN_WIDTH_PX + MARKET_REC_GAP_PX
-            } else {
-                0.0
-            };
             let lamps = &model.snapshot.lamps;
             let signal = quantick_ui_model::lamps::reserved(lamps);
-            let fixed = ui.available_width() - rec_width - WINDOW_MENU_RUN_PX + W_PICKER - signal;
+            let fixed = ui.available_width() - WINDOW_MENU_RUN_PX + W_PICKER - signal;
             let mut plan = collapse_plan(fixed - capsule::width(ui, &model.capsule), W_TRADE);
             if !plan.trade_inline {
                 model.capsule.compact = true;
@@ -166,7 +160,7 @@ pub fn draw(ui: &mut egui::Ui, model: &mut ToolbarModel) -> Vec<ToolbarAction> {
                 }
                 row_separator(ui, SEPARATOR_AIR_PX, SEPARATOR_AIR_PX);
                 ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.x = MARKET_REC_GAP_PX;
+                    ui.spacing_mut().item_spacing.x = SOURCE_GAP_PX;
                     draw_source(ui, model, plan, &mut actions);
                 });
                 if plan.history_inline {
@@ -244,14 +238,6 @@ fn draw_source(
     }
     if draw_market(ui, (model.market.0, &model.market.1), plan.feed_full_name).clicked() {
         actions.push(ToolbarAction::SwitchMarket);
-    }
-    if let Some(view) = &model.deal_recording {
-        actions.extend(crate::deal_recording_ui::draw_button(
-            ui,
-            view,
-            model.focused_bars.definition(),
-            model.deal_recording_menu,
-        ));
     }
 }
 
@@ -408,15 +394,6 @@ fn draw_history_menu(
             "{} 1-minute venue candles held",
             model.history_candles
         ));
-    }
-    if let Some(view) = &model.deal_recording
-        && !view.days.is_empty()
-    {
-        ui.separator();
-        ui.label("recorded deals");
-        let mut action = None;
-        crate::deal_recording_ui::draw_days(ui, view, &mut action);
-        actions.extend(action);
     }
 }
 

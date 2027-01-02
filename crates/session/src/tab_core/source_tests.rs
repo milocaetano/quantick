@@ -2,7 +2,6 @@
 //! and roll, every window effect written down in the order it was asked for.
 
 use quantick_drawings::DrawingId;
-use quantick_engine::DealSample;
 use quantick_sources::recovery::AutoRoll;
 use quantick_sources::seams::TimelineSeams;
 
@@ -22,10 +21,8 @@ enum Call {
     ResetPanes,
     MarkDrawings,
     AwaitFill,
-    Reset(bool),
-    Stash,
+    Reset,
     /// How many readings came back.
-    Restore(usize),
     Bubbles,
     DisableBook,
     EnsureBook,
@@ -105,14 +102,8 @@ impl SourceOwners for Owners {
     fn await_opening_fill(&mut self) {
         self.calls.push(Call::AwaitFill);
     }
-    fn reset_market_state(&mut self, keep_readings: bool) {
-        self.calls.push(Call::Reset(keep_readings));
-    }
-    fn stash_readings(&mut self) {
-        self.calls.push(Call::Stash);
-    }
-    fn restore_readings(&mut self, readings: &[DealSample]) {
-        self.calls.push(Call::Restore(readings.len()));
+    fn reset_market_state(&mut self) {
+        self.calls.push(Call::Reset);
     }
     fn apply_asset_bubbles(&mut self) {
         self.calls.push(Call::Bubbles);
@@ -336,7 +327,7 @@ fn a_reload_clears_the_floor_before_the_spawn_and_resets_the_timeline() {
         owners.calls,
         [
             Call::SpawnLive("binance".to_owned(), false, None),
-            Call::Reset(true),
+            Call::Reset,
             Call::EnsureBook,
         ],
         "the reset is what flattens and disarms"
@@ -356,8 +347,7 @@ fn opening_a_recording_flattens_before_the_spawn_and_takes_its_symbol() {
             Call::SpawnRecording,
             Call::Bubbles,
             Call::DisableBook,
-            Call::Stash,
-            Call::Reset(false),
+            Call::Reset,
         ]
     );
     assert_eq!(owners.core.symbol, "WINJ26");
@@ -370,14 +360,9 @@ fn opening_a_recording_flattens_before_the_spawn_and_takes_its_symbol() {
 }
 
 #[test]
-fn closing_a_recording_flattens_before_the_spawn_and_restores_the_readings_after_the_reset() {
+fn closing_a_recording_flattens_before_the_spawn_and_resets_after_it() {
     let mut owners = Owners::new();
     owners.run(SourceCommand::OpenRecording("WINJ26"), LIVE);
-    let reading = DealSample {
-        time_ms: 1,
-        session_deals: 7,
-    };
-    owners.core.deal_recorder.stash(vec![reading; 2]);
     owners.calls.clear();
     assert_eq!(
         owners.run(SourceCommand::CloseRecording, RECORDING),
@@ -391,17 +376,12 @@ fn closing_a_recording_flattens_before_the_spawn_and_restores_the_readings_after
             Call::Bubbles,
             Call::Flatten,
             Call::SpawnLive("binance".to_owned(), false, None),
-            Call::Reset(false),
-            Call::Restore(2),
+            Call::Reset,
         ]
     );
     assert_eq!(
         (owners.core.feed_id.as_str(), owners.core.symbol.as_str()),
         ("alpha", "AAA")
-    );
-    assert!(
-        owners.core.deal_recorder.take_stash().is_empty(),
-        "the stash is spent"
     );
 }
 
@@ -421,7 +401,7 @@ fn closing_a_recording_whose_feed_left_the_config_resets_without_spawning() {
             Call::Detach,
             Call::CandlesChanged,
             Call::Bubbles,
-            Call::Reset(false)
+            Call::Reset
         ]
     );
 }

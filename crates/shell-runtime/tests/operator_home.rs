@@ -20,5 +20,4 @@ fn the_first_install_holds_for_the_run() {
         ..OperatorPaths::default()
     });
     assert_eq!(operator_paths().replay_dir.as_deref(), Some("first-replay"));
-    assert_eq!(operator_paths().deals_dir, None);
 }

@@ -144,7 +144,6 @@ def environment(args, out):
         QUANTICK_CONFIG=str(out / "config" / "feeds.toml"),
         QUANTICK_INSTRUMENTS=str(out / "config" / "instruments.toml"),
         QUANTICK_TRADES_DIR=str(out / "trades"),
-        QUANTICK_DEALS_DIR=str(out / "deals"),
         QUANTICK_REPLAY_DIR=str(out / "replay" / args.symbol),
         QUANTICK_REPLAY_SESSION=args.session,
         QUANTICK_REPLAY_AUTOSTART="1",

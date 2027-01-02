@@ -2,9 +2,7 @@ use quantick_chart_interaction::drawing_model::ChartPoint;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::gesture::{SharedEdit, SharedInteraction};
 use quantick_drawings::{DRAWING_TOOLS, DrawingId};
-use quantick_engine::DealSample;
-use quantick_engine::bar_registry::definitions::{TICK, TIME, TRADES};
-use quantick_engine::bar_selection::{BarUnavailable, SelectionError};
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 use quantick_sources::config::FeedCapabilities;
 use quantick_strategy::presets::StoredPreset;
 use quantick_trading::{Command, OrderId};
@@ -227,58 +225,6 @@ fn strategy_cleanup_sweeps_orphans_and_takes_every_pane_of_the_stack() {
     );
 }
 
-fn reading(time_ms: i64, session_deals: u64) -> DealSample {
-    DealSample {
-        time_ms,
-        session_deals,
-    }
-}
-
-/// Every pane retains the batch; only a pane whose *applied* rule cuts by
-/// deals is named for a recut — a selector moved a frame ahead is not.
-#[test]
-fn retained_readings_reach_every_pane_and_name_the_panes_cutting_by_deals() {
-    let (mut flow, mut charts) = stack_of(2);
-    charts[0].series.state.set_spec(TRADES.of(20));
-    charts[1].spec.set(TRADES.of(20));
-    let batch = [reading(1_000, 100), reading(2_000, 140)];
-    let stack = PaneStackMut {
-        flow: &mut flow,
-        context: &mut charts,
-    };
-    assert_eq!(stack.retain_deals(&batch).as_slice(), &[1]);
-    let stack = PaneStack {
-        flow: &flow,
-        context: &charts,
-    };
-    for (pane, side) in stack.panes() {
-        assert_eq!(pane.series.state.deal_samples(), &batch, "{side:?}");
-    }
-    let stack = PaneStackMut {
-        flow: &mut flow,
-        context: &mut charts,
-    };
-    assert!(
-        stack.retain_deals(&[]).is_empty(),
-        "nothing retained, nothing to recut"
-    );
-}
-
-#[test]
-fn one_reading_reaches_every_pane() {
-    let (mut flow, mut charts) = stack_of(1);
-    PaneStackMut {
-        flow: &mut flow,
-        context: &mut charts,
-    }
-    .observe_deals(reading(1_000, 100));
-    assert_eq!(flow.series.state.deal_samples(), &[reading(1_000, 100)]);
-    assert_eq!(
-        charts[0].series.state.deal_samples(),
-        &[reading(1_000, 100)]
-    );
-}
-
 /// Flow first, then the context column in its order; the first visible
 /// slot is the host's answer for each pane.
 #[test]
@@ -400,11 +346,10 @@ fn an_arm_on_a_context_pane_keys_the_instance_by_that_panes_id() {
     assert!(!armed(FLOW) && !armed(200), "and no other pane");
 }
 
-/// A feed with traded volume and a deal counter.
+/// A feed with traded volume.
 fn counting() -> FeedCapabilities {
     FeedCapabilities {
         traded_volume: true,
-        deal_counter: true,
         ..FeedCapabilities::none()
     }
 }
@@ -417,29 +362,6 @@ fn a_spec_already_cut_is_unchanged() {
         context: &mut charts,
     };
     assert_eq!(stack.select_bar_spec(0, TICK.of(50), counting()), Ok(None));
-}
-
-/// `trades` asks for readings the pane holds, not only a feed that counts.
-#[test]
-fn deal_count_input_follows_the_panes_readings() {
-    let (mut flow, mut charts) = stack_of(0);
-    let trades = TRADES.of(20);
-    let refused = PaneStackMut {
-        flow: &mut flow,
-        context: &mut charts,
-    }
-    .select_bar_spec(0, trades, counting());
-    assert_eq!(
-        refused,
-        Err(SelectionError::Unavailable(BarUnavailable::DealCount))
-    );
-    flow.series.state.observe_deals(reading(1_000, 100));
-    let selected = PaneStackMut {
-        flow: &mut flow,
-        context: &mut charts,
-    }
-    .select_bar_spec(0, trades, counting());
-    assert_eq!(selected, Ok(Some(trades)));
 }
 
 #[test]

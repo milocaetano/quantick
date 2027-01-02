@@ -21,7 +21,6 @@ static TEST_ALLOCATOR: work_meter::Counting = work_meter::Counting;
 
 mod bar;
 mod builder;
-mod deals;
 mod dollar;
 mod footprint;
 mod imbalance;
@@ -41,8 +40,7 @@ pub use bar_registry::{
     DECIMAL_PARAM_FLOOR, DEFAULT_TIME_INTERVAL_MS, MAX_TIME_INTERVAL_MS, MIN_TIME_INTERVAL_MS,
     fmt_time_interval, parse_time_interval,
 };
-pub use builder::{BarBuilder, BarBuilderDiagnostics, BarProgress, DealCounterInput};
-pub use deals::{DealBarBuilder, DealSample, READING_MAX_AGE_MS};
+pub use builder::{BarBuilder, BarBuilderDiagnostics, BarProgress};
 pub use dollar::{DollarBarBuilder, DollarMeasure};
 pub use footprint::{
     BarFootprint, DEFAULT_LEVEL_CAP, Extreme, FootprintBuilder, FootprintLevel, Imbalance,

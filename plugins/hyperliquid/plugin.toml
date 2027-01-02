@@ -13,7 +13,6 @@ default_symbols = []
 asset_families = []
 recovery_hint = "Check this machine's internet connection, then reconnect, or pick another feed."
 opening_look = "Crypto default"
-may_count_deals = false
 
 [starting_capabilities]
 book_capture = true

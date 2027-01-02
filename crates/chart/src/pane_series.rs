@@ -140,22 +140,18 @@ impl<'a> PaneSeriesRead<'a> {
     fn attach_prints(
         &self,
         bar: &mut FootprintBar,
-        positions: (Range<usize>, &[usize]),
+        span: Range<usize>,
         after_ms: Option<i64>,
         through_ms: i64,
     ) {
         let ranges = self.state.print_ranges();
         if ranges.wanted() {
-            let (span, skipped) = positions;
             let tape = self.state.trades();
             let span = span.start.min(tape.len())..span.end.min(tape.len());
-            let (first, total) = (span.start, span.len().saturating_sub(skipped.len()));
+            let total = span.len();
             // A bar merged with a venue candle holds more than its prints.
             bar.flow.prints = if u64::try_from(total) == Ok(bar.bar.trade_count) {
-                let trades = (tape.range(span).enumerate())
-                    .filter(|(at, _)| skipped.binary_search(&(first + at)).is_err())
-                    .map(|(_, trade)| trade);
-                Prints::Given(Arc::new(BarPrints::of(trades, total)))
+                Prints::Given(Arc::new(BarPrints::of(tape.range(span), total)))
             } else {
                 Prints::Missing(PrintsMissing::Candle)
             };

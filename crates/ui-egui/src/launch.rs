@@ -5,7 +5,7 @@
 //! the process environment. What it captures is operator configuration a
 //! trader is told about in `README.md` and `docs/`: the config file, the
 //! opening market, the log format, and the folders for
-//! replays, deal recordings, indicator scripts, the paper journal and the
+//! replays, indicator scripts, the paper journal and the
 //! bubble presets. Each is handed down typed — `main` passes the config path,
 //! the selection and the log format; the folders are [`install`]ed once for the
 //! stores that resolve them. The parsing is
@@ -102,12 +102,10 @@ quantick_feed::hooks::declare_hooks![
     /// discovery reports as an issue rather than an instance
     "QUANTICK_CONTROL_ACCESS",
     /// `=<dir>`: the folder that stands in for `Documents/Quantick` for one run, in every build:
-    /// cockpit stores, trading lock and day, paper state, journal (`<dir>/paper-trades`), deals,
+    /// cockpit stores, trading lock and day, paper state, journal (`<dir>/paper-trades`),
     /// replay folder, broker clock cache and run logs. Nothing is rescued or consolidated into it. **Set it
     /// on every test or harness launch**; the per-file hooks then only seed or move single files.
     "QUANTICK_DATA_DIR",
-    /// `=<dir>`: redirects deal files to capture scratch
-    "QUANTICK_DEALS_DIR",
     /// startup feed: a feed id from the config; `QUANTICK_DEFAULT_SYMBOL` names its symbol
     "QUANTICK_DEFAULT_FEED",
     /// startup symbol on `QUANTICK_DEFAULT_FEED`

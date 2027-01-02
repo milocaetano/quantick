@@ -54,10 +54,6 @@ fn registered_definitions_preserve_all_legacy_wire_shapes() {
             "imbalance:dollar:100",
             serde_json::json!({"kind":"imbalance","parameter":"100","parameter_unit":"target_trades","imbalance_unit":"dollar"}),
         ),
-        (
-            "trades:2000",
-            serde_json::json!({"kind":"trades","parameter":"2000","parameter_unit":"deals"}),
-        ),
     ] {
         let config = BUILTIN_BARS.parse(text).unwrap();
         assert_eq!(

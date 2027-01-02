@@ -15,7 +15,6 @@ declare_stages! {
         PublishLatestPartial after [ReceiveAvailable],
         LandGap after [PublishLatestPartial],
         SettleReanchors after [LandGap],
-        TickDealRecording after [SettleReanchors],
     }
 }
 

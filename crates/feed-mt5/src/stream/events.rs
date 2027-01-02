@@ -47,8 +47,6 @@ pub enum Mt5Status {
         /// rest — the same quantick build talks to a bridge that pages and to
         /// one that does not, and the provider's name cannot tell them apart.
         history_paging: bool,
-        /// Whether live ticks carry the venue's deal counter (`Tick::deals`).
-        deal_counter: bool,
         /// The decimals the venue quotes this symbol's price in.
         digits: u32,
     },
@@ -79,10 +77,6 @@ pub enum Mt5Event {
         /// Current tick's UTC stamp (possibly earlier during history paging).
         to_ms: i64,
     },
-    /// A new deal-counter reading, ahead of the print that carried it — see
-    /// [`crate::DealSampler`] for the reduction and the engine's deal builder
-    /// for the join.
-    DealCounter(quantick_engine::DealSample),
     /// The terminal's settlement reading and the prints it holds for
     /// ([`crate::protocol::Settlement`]); `None` when it reports none.
     Settlement(Option<crate::protocol::Settlement>),

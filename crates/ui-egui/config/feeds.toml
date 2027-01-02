@@ -82,12 +82,9 @@ key_env = "OPENAI_API_KEY"
 #                   dollar:500000, imbalance:100 (also imbalance:volume:500 /
 #                   imbalance:dollar:500). Sets the flow pane's opening
 #                   spec; with a time-showing default_layout and a time spec,
-#                   the timeframe pane opens on that interval too. A spec that
-#                   does not parse is refused at load, like any config error.
-#                   `trades:2000` — a bar every N exchange deals, ProfitChart's
-#                   Trades periodicity — is accepted on MetaTrader feeds only:
-#                   it needs the venue's deal counter, which only a MetaTrader
-#                   bridge session declares.
+#                   the timeframe pane opens on that interval too. A kind this
+#                   build does not have opens on the default tick bar; any
+#                   other spec that does not parse is refused at load.
 #   symbol_widgets — optional: per asset, keyed like symbol_bubble_presets,
 #                   what the widget panes (Depth, Big Trades, ...) need to
 #                   know that no symbol in code may say. A table:
@@ -152,12 +149,6 @@ key_env = "OPENAI_API_KEY"
 #                                      absent, the palette's own ramp.
 #                   A built-in name cannot be redefined. An unknown name is
 #                   refused at load.
-#   record_deals  — optional, MetaTrader feeds only: `true` starts writing the
-#                   venue's session deal counter to disk the moment a symbol on
-#                   this feed connects, so `trades` bars cover the whole day and
-#                   a recorded day reopens as the same chart. The REC control
-#                   beside the symbol starts and stops it by hand either way,
-#                   and the trader's choice under Tools overrides this default.
 #   sync          — optional: how far behind this feed the chart may fall
 #                   before new entries pause (an order that only reduces the
 #                   position never does), as { max_latency_ms = 500,
@@ -284,12 +275,6 @@ symbol_asset_modes = { "WIN*" = { quantity_unit = "contracts", look_key = "WIN*"
 # contracts, not money; the chips sit near 10, 50 and 100 contracts.
 symbol_widgets = { "WIN*" = { tick = "5", big_trade_presets = [1600000, 8000000, 16000000] } }
 symbol_icons = { "WIN*" = { glyph = "W", colour = "#3B4250" }, "WDO*" = { glyph = "$", colour = "#3B4250" } }
-# MetaTrader folds several B3 deals into one tick and keeps no count per
-# tick, so a chart cut by deals — the Trades chart the trader reads on
-# ProfitChart — exists only for days somebody recorded the counter. Record
-# by default here: opening quantick before the session covers the whole day
-# without a click.
-record_deals = true
 
 # MetaTrader bridge settings (defaults shown; the section is optional).
 #   listen_addr — where quantick listens for any symbol `ports` does not name;

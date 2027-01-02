@@ -107,8 +107,8 @@ impl TabPane for ChartPane {
     fn time(id: u64, interval_ms: i64) -> Self {
         Self::new(id, TIME.of(interval_ms.max(1)), None)
     }
-    fn reset_series_with(&mut self, keep_readings: bool) {
-        self.core.reset_series_with(keep_readings);
+    fn reset_series(&mut self) {
+        self.core.reset_series();
         self.frame.auto_range = None;
         self.hover_pos = None;
     }

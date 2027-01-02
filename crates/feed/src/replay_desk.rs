@@ -250,7 +250,9 @@ impl GetDataPanel {
     pub fn choose(&mut self, provider: &str, symbol: &str, library: Option<&Library>) {
         if matches!(self.phase, Phase::Probing) {
             self.cancel();
+            // With no job to end it, nothing else would leave `Probing`.
             self.job = None;
+            self.phase = Phase::Idle;
         }
         // What one provider answered says nothing of another's.
         if self.provider != provider {

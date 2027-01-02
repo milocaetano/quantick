@@ -5,8 +5,8 @@ use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
     CANCEL_NOT_SENT, CLOSE_COVERED, CLOSE_FLAT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT,
     CLOSE_SETTLING, CLOSE_TURNED, CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED,
-    FLATTEN_RUNS, HALT_OWED, NO_ACCOUNT_TO_CLOSE, NOTHING_SENT, OTHER_ACCOUNT, REVERSE_CUT,
-    SESSION_ENDING, UNMAPPED_EXIT, WAIT_MS,
+    FLATTEN_RUNS, HALT_OWED, NO_ACCOUNT_TO_CLOSE, NO_STOP_ORDER, NOTHING_SENT, OTHER_ACCOUNT,
+    REVERSE_CUT, SESSION_ENDING, UNMAPPED_EXIT, WAIT_MS,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -1133,7 +1133,8 @@ fn blocked_among(events: &[VenueEvent]) -> Vec<&'static str> {
         VenueEvent::Rejected(RejectReason::Blocked(sentence)) => Some(*sentence),
         _ => None,
     });
-    reasons.collect()
+    // That a position has no stop is news of it, not a reason.
+    reasons.filter(|said| *said != NO_STOP_ORDER).collect()
 }
 
 /// The plugin closes what is open when it gets there, not what was when it was asked.

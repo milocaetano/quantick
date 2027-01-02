@@ -11,21 +11,19 @@ fn fill(ts: i64, price: i64, qty: i64, side: PluginTradeSide) -> PluginTradeWire
         quantity: Decimal::from(qty),
         side,
         trade_id: Some(format!("{ts}-{qty}")),
-        deal_count: Some(1),
+        deal_count: None,
     }
 }
 
-/// `(quantity, deal_count, trade_id)` of every print `fills` yield on one symbol, tail flushed.
-fn prints(fills: Vec<PluginTradeWire>) -> Vec<(Decimal, Option<u64>, Option<String>)> {
+/// `(quantity, trade_id)` of every print `fills` yield on one symbol, tail flushed.
+fn prints(fills: Vec<PluginTradeWire>) -> Vec<(Decimal, Option<String>)> {
     let mut coalescer = FillCoalescer::default();
     let mut out: Vec<_> = fills
         .into_iter()
         .filter_map(|f| coalescer.push("WIN", f))
         .collect();
     out.extend(coalescer.drain().into_iter().map(|(_, print)| print));
-    out.into_iter()
-        .map(|p| (p.quantity, p.deal_count, p.trade_id))
-        .collect()
+    out.into_iter().map(|p| (p.quantity, p.trade_id)).collect()
 }
 
 #[test]
@@ -38,13 +36,7 @@ fn fills_of_one_aggression_become_one_print_until_a_differing_fill() {
         fill(1_000, 130_005, 4, Buy),
     ]);
     let ids = |id: &str| Some(id.to_string());
-    assert_eq!(
-        out,
-        [
-            (11.into(), Some(4), ids("1000-2")),
-            (4.into(), Some(1), ids("1000-4"))
-        ]
-    );
+    assert_eq!(out, [(11.into(), ids("1000-2")), (4.into(), ids("1000-4"))]);
 }
 
 #[test]
@@ -72,11 +64,11 @@ fn a_fill_differing_in_time_price_or_side_or_of_unknown_side_starts_a_new_print(
         ),
     ];
     for (row, first, second) in rows {
-        let deals: Vec<_> = prints(vec![first, second])
+        let quantities: Vec<_> = prints(vec![first, second])
             .into_iter()
-            .map(|p| p.1)
+            .map(|p| p.0)
             .collect();
-        assert_eq!(deals, [Some(1), Some(1)], "{row}");
+        assert_eq!(quantities, [1.into(), 2.into()], "{row}");
     }
 }
 
@@ -89,11 +81,11 @@ fn symbols_coalesce_apart_and_drain_releases_each_once() {
     let drained: Vec<_> = coalescer
         .drain()
         .into_iter()
-        .map(|(s, p)| (s, p.deal_count))
+        .map(|(s, p)| (s, p.quantity))
         .collect();
     assert_eq!(
         drained,
-        [("WDO".to_string(), Some(1)), ("WIN".to_string(), Some(2))]
+        [("WDO".to_string(), 2.into()), ("WIN".to_string(), 4.into())]
     );
     assert!(coalescer.drain().is_empty());
 }
@@ -110,7 +102,7 @@ fn a_print_is_named_by_its_smallest_numeric_id_in_either_arrival_order() {
     ] {
         let ids: Vec<_> = prints(order.iter().map(|id| numbered(id)).collect())
             .into_iter()
-            .map(|p| p.2)
+            .map(|p| p.1)
             .collect();
         assert_eq!(ids, [Some("10".to_string())], "{row}");
     }

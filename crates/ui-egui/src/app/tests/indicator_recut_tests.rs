@@ -130,7 +130,7 @@ fn a_context_pane_spec_change_rebuilds_it_when_only_the_flow_prefix_moves() {
     time.spec
         .update(
             quantick_engine::bar_selection::SelectionCommand::Select(TICK.id),
-            quantick_engine::bar_selection::BarInputAvailability::ALL,
+            quantick_engine::bar_selection::BarInputAvailability::PRINTS,
         )
         .unwrap();
     app.active_tab_mut().apply_spec_changes();

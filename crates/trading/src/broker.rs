@@ -350,10 +350,9 @@ pub trait BrokerVenue: TradingVenue {
         Bracket::none()
     }
 
-    /// Whether a stop and a target rest that the broker does not link: only this
-    /// application cancels one when the other filled.
-    fn pair_is_apart(&self) -> bool {
-        false
+    /// What to say once before the app closes: what stays at the broker unwatched.
+    fn close_warning(&self) -> Option<String> {
+        None
     }
 
     /// The kill switch: this side's latch, and its bridge's where it has one.
@@ -374,6 +373,11 @@ pub trait BrokerVenue: TradingVenue {
     /// about, while the venue knows of something.
     fn stop_trouble_in_full(&self) -> Option<String> {
         None
+    }
+
+    /// Whether [`Self::protect_again`] has anything to set or to say.
+    fn has_stop_to_set_again(&self) -> bool {
+        true
     }
 
     /// The trader asks for the wanted stop and target to be set again. The

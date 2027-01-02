@@ -144,7 +144,7 @@ fn a_timeline_reset_disarms_the_armed_instances_by_name() {
     let form = StoredPreset::starting_point(quantick_engine::Side::Sell);
     let drawing = armed_region(&mut tab, PaneSide::Flow, 100.0, 110.0, &form);
 
-    tab.reset_market_state(true);
+    tab.reset_market_state();
 
     let instance = tab
         .anchors_on(PaneSide::Flow)

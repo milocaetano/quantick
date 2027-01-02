@@ -29,6 +29,7 @@ pub mod pending_write;
 #[path = "lib_tests.rs"]
 mod scratch;
 pub mod session;
+mod unknown_bars;
 pub mod workspace_book;
 pub mod workspace_colour;
 pub mod workspace_commit;

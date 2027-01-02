@@ -114,6 +114,8 @@ pub struct PluginCapabilitiesWire {
     pub book_capture: bool,
     pub history_paging: bool,
     pub traded_volume: bool,
+    /// Accepted and ignored.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub deal_counter: bool,
     pub ohlcv_history: bool,
     pub ohlcv_aggressor_split: bool,
@@ -169,7 +171,7 @@ pub struct PluginManifest {
     /// configured page.
     #[serde(default)]
     pub history_page_size: Option<usize>,
-    /// Whether a session may carry the venue's deal counter.
+    /// Accepted from plugin manifests; the host reads no deal counter.
     #[serde(default = "yes")]
     pub may_count_deals: bool,
     /// What the feed can do before `hello` says otherwise; transport is implied.
@@ -447,9 +449,8 @@ pub struct PluginTradeWire {
     pub side: PluginTradeSide,
     #[serde(default)]
     pub trade_id: Option<String>,
-    /// Exchange deals folded into this print; the host counts deals from it, so a plugin sends
-    /// either this or `deal_counter` messages for a symbol, never both.
-    #[serde(default)]
+    /// Accepted and ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deal_count: Option<u64>,
 }
 
@@ -811,6 +812,13 @@ pub enum PluginToHostMsg {
         /// measures its day from it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         day_open: Option<Decimal>,
+        /// The first millisecond `prev_close` holds for, and the first it no
+        /// longer does, for a broker whose trading day is not the UTC day.
+        /// Each absent end is that of the UTC day holding `timestamp_ms`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        valid_from_ms: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        valid_until_ms: Option<i64>,
     },
     DealCounter {
         symbol: String,
