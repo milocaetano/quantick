@@ -16,6 +16,6 @@ fn each_status_reads_its_label() {
     let ended = AlertStatus::Suspended(Unavailable::DrawingEnded);
     assert_eq!(
         ended.label(),
-        "Suspended: drawing ends before the current bar; extend it to the right"
+        "Suspended: drawing ends before the current bar; make it reach that bar"
     );
 }

@@ -717,3 +717,17 @@ fn each_alert_command_invokes_the_call_its_id_names() {
         "the delete removed it"
     );
 }
+
+/// The published reason list is closed, so an ended drawing reads as the
+/// reason it had before it was told apart.
+#[test]
+fn an_ended_drawing_publishes_the_outside_time_reason() {
+    let value = view(AlertView {
+        spec: read_spec(draft()).unwrap(),
+        revision: 1,
+        status: quantick_alerts::AlertStatus::Suspended(quantick_alerts::Unavailable::DrawingEnded),
+        summary: String::new(),
+    });
+    assert_eq!(value["status"], "suspended");
+    assert_eq!(value["reason"], "OutsideTimeDomain");
+}

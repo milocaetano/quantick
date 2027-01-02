@@ -95,7 +95,7 @@ impl AlertStatus {
                     "Suspended: price is outside the drawing's time range"
                 }
                 Unavailable::DrawingEnded => {
-                    "Suspended: drawing ends before the current bar; extend it to the right"
+                    "Suspended: drawing ends before the current bar; make it reach that bar"
                 }
                 Unavailable::InvalidGeometry => "Suspended: drawing geometry is invalid",
                 Unavailable::Hydrating => "Suspended: loading history",
