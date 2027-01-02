@@ -329,6 +329,7 @@ impl PluginCore {
                 self.move_to(id, Stage::Acknowledged, &mut Vec::new());
             }
             self.open_on.remove(&contract);
+            self.unnetted.remove(&contract);
             // It is asked about still. What opens there later is not of this press.
             self.halt.stated.remove(&contract);
             self.halt.left.remove(&contract);
@@ -378,7 +379,7 @@ impl PluginCore {
             return;
         }
         self.halt.heard.insert(symbol.to_owned(), request);
-        self.on_rows(rows, position, events);
+        self.on_rows(request, rows, position, events);
         self.note_over();
         let net = position.net.filter(|_| complete);
         if let Some(net) = net.filter(|_| !position.inferred) {

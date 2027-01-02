@@ -2,8 +2,9 @@
 
 use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
-    CLOSE_LAST_SEEN, CLOSE_NO_STOP, CLOSE_PAIR, CLOSE_STOP_NOT_KNOWN, CLOSE_UNSETTLED,
-    NO_STOP_NO_LINK, NO_STOP_ORDER, STOP_COMING, STOP_NOT_KNOWN, STOP_SHORT as SHORT,
+    CLOSE_LAST_SEEN, CLOSE_NO_STOP, CLOSE_PAIR, CLOSE_POSITION_NOT_KNOWN, CLOSE_STOP_NOT_KNOWN,
+    CLOSE_UNSETTLED, NO_STOP_NO_LINK, NO_STOP_ORDER, STOP_COMING, STOP_NOT_KNOWN,
+    STOP_SHORT as SHORT,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -468,4 +469,91 @@ fn read_apart() -> Rig {
     rig.after(0);
     assert!(rig.core.pair_is_apart());
     rig
+}
+
+/// `rig` with its entry filled while the chart shows the other contract.
+fn fills_away((mut rig, placed): (Rig, quantick_plugin_protocol::OrderPlace)) -> Rig {
+    rig.press(|core| core.set_symbol(OTHER_CHART));
+    rig.order(report(&placed, OrderStatus::Filled, 2));
+    rig
+}
+
+/// The words of a close, behind the contract.
+fn held(rig: &Rig) -> Option<String> {
+    let words = rig.core.close_warning()?;
+    let said = words.strip_prefix(&format!("{}: ", crate::rig::SYMBOL));
+    Some(said.unwrap_or(&words).to_owned())
+}
+
+#[test]
+fn a_close_holds_for_a_fill_the_broker_said_no_net_for() {
+    let last_seen = Some(CLOSE_LAST_SEEN);
+    let mut limit = holding(0);
+    let intent = OrderIntent::limit(Side::Buy, dec(2), dec(crate::rig::PRICE - 50));
+    let (_, placed) = limit.submit(intent);
+    limit.order(report(&placed, OrderStatus::Working, 0));
+    let left_before_the_line = away(filled_with_a_stop());
+    let mut said_flat = fills_away(entry_in_flight());
+    said_flat.say(PluginToHostMsg::PositionReport(position(0)));
+    let cases = [
+        ("filled away", fills_away(entry_in_flight()), last_seen),
+        ("limit filled away", fills_away((limit, placed)), last_seen),
+        ("left before the net", left_before_the_line, last_seen),
+        ("the broker said flat since", said_flat, None),
+    ];
+    let said = cases.each_ref().map(|(case, rig, _)| (*case, held(rig)));
+    let wanted = cases
+        .each_ref()
+        .map(|(case, _, said)| (*case, said.map(str::to_owned)));
+    assert_eq!(said, wanted);
+}
+
+#[test]
+fn a_close_holds_for_a_position_never_known() {
+    let mut rig = Rig::unconnected(crate::rig::config());
+    rig.connect(LOGIN);
+    rig.say(PluginToHostMsg::PositionReport(no_net()));
+    let said = held(&rig);
+    assert_eq!(said.as_deref(), Some(CLOSE_POSITION_NOT_KNOWN));
+}
+
+#[test]
+fn a_cancel_never_answered_is_settled_only_by_a_later_list() {
+    let (mut rig, set) = protected(2, stop_only());
+    set_levels(&mut rig, Bracket::none());
+    // Asked for before the time-out.
+    rig.say(PluginToHostMsg::PositionReport(position(3)));
+    let early = *rig.asked().last().expect("asked");
+    rig.wait_out();
+    rig.cancel(quantick_trading::OrderId(2));
+    assert_eq!(rig.cancels().len(), 2);
+    let request = rig.cancels()[1].0;
+    rig.result(request, Some("no such order"));
+    let bare = |rig: &Rig| held(rig).is_some_and(|said| said.ends_with(CLOSE_NO_STOP));
+    assert!(bare(&rig), "a second cancel settles nothing");
+    let rows = crate::protect::rows(&set, OrderStatus::Working);
+    rig.answer_to(early, crate::rig::SYMBOL, &rows, position(2), true);
+    assert!(bare(&rig), "a list asked for before the time-out");
+    rig.next_snapshot_of(&rows, 2);
+    assert_eq!(rig.core.close_warning(), None);
+}
+
+#[test]
+fn a_close_says_an_unlinked_pair_on_a_contract_left() {
+    let rig = away(read_apart());
+    assert_eq!(held(&rig).as_deref(), Some(CLOSE_PAIR));
+}
+
+#[test]
+fn a_fill_after_the_chart_left_gets_its_stop_on_return_only() {
+    let (mut rig, placed) = entry_in_flight();
+    let left = rig.press(|core| core.set_symbol(OTHER_CHART));
+    let filled = rig.order(report(&placed, OrderStatus::Filled, 2));
+    let mut later = rig.after(1_000);
+    later.extend(rig.wait_out());
+    println!("AT SWITCH {left:?}\nAT FILL {filled:?}\nLATER {later:?}");
+    assert_eq!(rig.sets().len(), 0);
+    rig.press(|core| core.set_symbol(CHART));
+    rig.next_snapshot(2);
+    assert_eq!(rig.sets().len(), 1);
 }
