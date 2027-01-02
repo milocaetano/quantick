@@ -68,7 +68,10 @@ impl PluginCore {
         let Some(net) = said.net else {
             return;
         };
-        self.unnetted.remove(&said.symbol);
+        // One the plugin infers may lack a fill it reported already.
+        if !said.inferred {
+            self.unnetted.remove(&said.symbol);
+        }
         if !net.is_zero() {
             self.open_on.insert(said.symbol.clone(), net);
         } else if let Some(last) = self.open_on.get_mut(&said.symbol) {

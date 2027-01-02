@@ -379,7 +379,7 @@ impl PluginCore {
             return;
         }
         self.halt.heard.insert(symbol.to_owned(), request);
-        self.on_rows(request, rows, position, events);
+        self.on_rows(complete.then_some(request), rows, position, events);
         self.note_over();
         let net = position.net.filter(|_| complete);
         if let Some(net) = net.filter(|_| !position.inferred) {

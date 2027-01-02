@@ -233,8 +233,8 @@ pub struct PluginCore {
     lost: bool,
     /// The contracts where the account named has something open, as last known.
     open_on: BTreeMap<String, Decimal>,
-    /// By contract, what our orders filled, bought positive, from an entry's fill
-    /// until the broker says a net there.
+    /// By contract, what our orders filled, bought positive, since the broker
+    /// stated a net there.
     unnetted: BTreeMap<String, Decimal>,
     /// The orders of ours that were first heard of when they had filled and ended.
     ended_unseen: BTreeSet<String>,
@@ -867,7 +867,7 @@ impl PluginCore {
         complete: bool,
         events: &mut Vec<VenueEvent>,
     ) {
-        self.on_rows(request, rows, position, events);
+        self.on_rows(complete.then_some(request), rows, position, events);
         if !complete {
             self.on_position(position);
             self.sweep(&position.symbol, position.net, false, events);
@@ -910,7 +910,7 @@ impl PluginCore {
 
     fn on_rows(
         &mut self,
-        request: u64,
+        listed: Option<u64>,
         rows: &[OrderReport],
         position: &PositionReport,
         events: &mut Vec<VenueEvent>,
@@ -920,7 +920,9 @@ impl PluginCore {
             if let Some(tag) = tag_of(row) {
                 self.move_adopted(tag, row);
                 self.on_order(tag, row, events);
-                self.keep_a_stop_listed(request, tag, row);
+                if let Some(request) = listed {
+                    self.keep_a_stop_listed(request, tag, row);
+                }
             }
         }
         // Last, as this net counts what the rows filled.

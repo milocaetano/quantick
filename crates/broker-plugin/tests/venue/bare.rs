@@ -485,6 +485,64 @@ fn held(rig: &Rig) -> Option<String> {
     Some(said.unwrap_or(&words).to_owned())
 }
 
+/// Long 2 with its stop, and a limit on `side` resting beside it.
+fn with_a_limit(side: Side, quantity: i64) -> (Rig, [OrderReport; 2]) {
+    let (mut rig, set) = protected(2, stop_only());
+    let price = crate::rig::PRICE + if side == Side::Buy { -50 } else { 50 };
+    let (_, placed) = rig.submit(OrderIntent::limit(side, dec(quantity), dec(price)));
+    rig.order(report(&placed, OrderStatus::Working, 0));
+    let stop = crate::protect::rows(&set, OrderStatus::Working).remove(0);
+    (rig, [stop, report(&placed, OrderStatus::Filled, quantity)])
+}
+
+fn limit_fills_away(side: Side, quantity: i64) -> Rig {
+    let (rig, [_, fill]) = with_a_limit(side, quantity);
+    let mut rig = away(rig);
+    rig.order(fill);
+    rig
+}
+
+fn stop_fills_away() -> Rig {
+    let (rig, set) = protected(2, stop_only());
+    let mut rig = away(rig);
+    let role = quantick_plugin_protocol::OrderRole::Stop;
+    rig.order(leg(&set, role, OrderStatus::Filled, 2));
+    rig
+}
+
+/// A limit that fills on the chart shown, after the position was taken as said.
+fn counted_add() -> Rig {
+    let (rig, [stop, fill]) = with_a_limit(Side::Buy, 1);
+    let mut rig = away(rig);
+    rig.press(|core| core.set_symbol(CHART));
+    let resting = OrderReport {
+        status: OrderStatus::Working,
+        filled: dec(0),
+        avg_price: None,
+        ..fill.clone()
+    };
+    rig.next_snapshot_of(&[stop, resting], 2);
+    rig.order(fill);
+    rig
+}
+
+/// The net that has the fill comes before the fill. The chart leaves at once, or
+/// after the next list.
+fn net_first(read_since: bool) -> Rig {
+    let (mut rig, placed) = entry_in_flight();
+    rig.say(PluginToHostMsg::PositionReport(position(2)));
+    rig.order(report(&placed, OrderStatus::Filled, 2));
+    let set = rig.sets()[0].clone();
+    let rows = crate::protect::rows(&set, OrderStatus::Working);
+    for row in rows.clone() {
+        rig.order(row);
+    }
+    if read_since {
+        rig.next_snapshot_of(&rows, 2);
+    }
+    away(rig)
+}
+
 #[test]
 fn a_close_holds_for_a_fill_the_broker_said_no_net_for() {
     let last_seen = Some(CLOSE_LAST_SEEN);
@@ -495,7 +553,27 @@ fn a_close_holds_for_a_fill_the_broker_said_no_net_for() {
     let left_before_the_line = away(filled_with_a_stop());
     let mut said_flat = fills_away(entry_in_flight());
     said_flat.say(PluginToHostMsg::PositionReport(position(0)));
+    let mut inferred = fills_away(entry_in_flight());
+    inferred.say(PluginToHostMsg::PositionReport(PositionReport {
+        inferred: true,
+        ..position(0)
+    }));
     let cases = [
+        ("inferred flat since", inferred, last_seen),
+        (
+            "add beyond the stop",
+            limit_fills_away(Side::Buy, 1),
+            last_seen,
+        ),
+        (
+            "a limit closed it away",
+            limit_fills_away(Side::Sell, 2),
+            None,
+        ),
+        ("the stop filled away", stop_fills_away(), None),
+        ("add already counted, shown", counted_add(), last_seen),
+        ("net before the fill, left", net_first(false), last_seen),
+        ("net before the fill, read since", net_first(true), None),
         ("filled away", fills_away(entry_in_flight()), last_seen),
         ("limit filled away", fills_away((limit, placed)), last_seen),
         ("left before the net", left_before_the_line, last_seen),
@@ -534,6 +612,9 @@ fn a_cancel_never_answered_is_settled_only_by_a_later_list() {
     let rows = crate::protect::rows(&set, OrderStatus::Working);
     rig.answer_to(early, crate::rig::SYMBOL, &rows, position(2), true);
     assert!(bare(&rig), "a list asked for before the time-out");
+    rig.after(1_000);
+    rig.answer(&rows, position(2), false);
+    assert!(bare(&rig), "an incomplete list");
     rig.next_snapshot_of(&rows, 2);
     assert_eq!(rig.core.close_warning(), None);
 }
@@ -547,11 +628,10 @@ fn a_close_says_an_unlinked_pair_on_a_contract_left() {
 #[test]
 fn a_fill_after_the_chart_left_gets_its_stop_on_return_only() {
     let (mut rig, placed) = entry_in_flight();
-    let left = rig.press(|core| core.set_symbol(OTHER_CHART));
-    let filled = rig.order(report(&placed, OrderStatus::Filled, 2));
-    let mut later = rig.after(1_000);
-    later.extend(rig.wait_out());
-    println!("AT SWITCH {left:?}\nAT FILL {filled:?}\nLATER {later:?}");
+    rig.press(|core| core.set_symbol(OTHER_CHART));
+    rig.order(report(&placed, OrderStatus::Filled, 2));
+    rig.after(1_000);
+    rig.wait_out();
     assert_eq!(rig.sets().len(), 0);
     rig.press(|core| core.set_symbol(CHART));
     rig.next_snapshot(2);

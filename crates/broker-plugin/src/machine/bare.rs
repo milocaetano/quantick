@@ -75,7 +75,8 @@ impl PluginCore {
             return Some(format!("{}: {CLOSE_UNSETTLED}", one.symbol));
         }
         // The book speaks for the contract shown once it took in what was said of it.
-        let taken = self.baselined && !self.unknown && self.said_net.is_none();
+        let booked = self.said_net.is_none() && self.unbooked.is_empty();
+        let taken = self.baselined && !self.unknown && booked;
         let read = self.symbol().filter(|_| taken);
         let bare = |(contract, net): &(&String, &Decimal)| {
             let closes = if net.is_sign_positive() {
@@ -91,8 +92,13 @@ impl PluginCore {
                 .fold(Decimal::ZERO, Decimal::saturating_add);
             read != Some(contract.as_str()) && covered < net.abs()
         };
-        // What filled since the broker said a net there counts as open too.
-        if let Some((contract, _)) = self.open_on.iter().chain(&self.unnetted).find(bare) {
+        // The broker's last net there, with what filled since.
+        let mut nets = self.open_on.clone();
+        for (contract, filled) in &self.unnetted {
+            let net = nets.entry(contract.clone()).or_default();
+            *net = net.saturating_add(*filled);
+        }
+        if let Some((contract, _)) = nets.iter().find(bare) {
             return Some(format!("{contract}: {CLOSE_LAST_SEEN}"));
         }
         let apart = (self.protection.wants.keys()).find(|at| self.pair_is_apart_at(at));

@@ -503,7 +503,12 @@ impl PluginCore {
                 .filled
                 .saturating_sub(one.said_filled.max(one.filled));
             let entry = one.role == wire::OrderRole::Entry;
-            if !new.is_zero() && (entry || self.unnetted.contains_key(&one.symbol)) {
+            // An exit alone opens nothing to speak of.
+            let open = self
+                .open_on
+                .get(&one.symbol)
+                .is_some_and(|net| !net.is_zero());
+            if !new.is_zero() && (entry || open || self.unnetted.contains_key(&one.symbol)) {
                 let net = self.unnetted.entry(one.symbol.clone()).or_default();
                 *net = net.saturating_add(match one.order.side {
                     Side::Buy => new,
@@ -757,7 +762,7 @@ impl PluginCore {
         });
     }
 
-    /// A list asked for after a cancel timed out still has the order working.
+    /// A complete list asked for after a cancel timed out still has the order working.
     pub(super) fn keep_a_stop_listed(&mut self, request: u64, tag: &str, row: &OrderReport) {
         let named = self.named.as_ref();
         let listed = |one: &&mut Tracked| one.tag == tag && one.is_on(named) && one.is_as_said(row);
