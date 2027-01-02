@@ -9,6 +9,37 @@ mod declared {
 }
 use declared::*;
 
+/// The name of the folder a scratch directory is removed with.
+fn folder_name(path: &std::path::Path) -> &std::ffi::OsStr {
+    path.parent()
+        .and_then(std::path::Path::file_name)
+        .expect("a directory name")
+}
+
+/// The code under test keeps folders beside the one it is given (the broker
+/// journal beside the trades folder). Beside a scratch directory must be a
+/// place of its own, or one run reads what an earlier one left there.
+#[test]
+fn what_is_written_beside_a_scratch_directory_is_private_and_goes_with_it() {
+    let sibling = |dir: &std::path::Path| {
+        let beside = dir.parent().expect("a parent").join("real-trades");
+        fs::create_dir_all(&beside).expect("a sibling is creatable");
+        beside
+    };
+    let beside = {
+        let first = ScratchDir::new("beside");
+        let second = ScratchDir::new("beside");
+        let beside = sibling(first.path());
+        assert_ne!(beside, sibling(second.path()), "never shared");
+        beside
+    };
+    assert!(!beside.exists(), "it went with its directory: {beside:?}");
+    let shared = std::thread::spawn(move || sibling(&thread_dir("beside")))
+        .join()
+        .expect("the thread finished");
+    assert!(!shared.exists(), "it went with its thread: {shared:?}");
+}
+
 #[test]
 fn two_scratch_directories_never_share_a_path() {
     let first = ScratchDir::new("same-label");
@@ -30,7 +61,7 @@ fn a_scratch_directory_is_gone_once_it_is_dropped() {
 #[test]
 fn a_scratch_path_opens_with_the_mounting_package_name() {
     let scratch = ScratchDir::new("prefix");
-    let name = scratch.path().file_name().expect("a directory name");
+    let name = folder_name(scratch.path());
     let name = name.to_string_lossy();
     assert!(
         name.starts_with(&format!("{}-{}-", env!("CARGO_PKG_NAME"), run_token())),
@@ -97,7 +128,7 @@ fn a_scratch_path_opens_with_the_package_it_was_declared_for() {
         const NAME: &'static str = "quantick-other";
     }
     let scratch = super::ScratchDir::<Other>::new("other-prefix");
-    let name = scratch.path().file_name().expect("a directory name");
+    let name = folder_name(scratch.path());
     assert!(
         name.to_string_lossy()
             .starts_with(&format!("quantick-other-{}-", run_token())),
