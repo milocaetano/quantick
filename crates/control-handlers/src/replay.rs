@@ -188,7 +188,7 @@ pub const RECORD_SET: Spec = Spec {
     module: REPLAY_MODULE_ID,
     title: "Record a market for replay",
     description: spec_text!(Text(
-        "Records what a live tab's feed delivers, trades and order book, into the replay folder as `<provider>/<symbol>/recorded-YYYYMMDD.csv` and `.book` (UTC days). `op` is `start`, `stop` or `status`. Only live prints are kept, never backfilled history. The book is kept while the tab receives it (`book` says so); without it the day replays with no heatmap. Starting again the same day appends and marks the hole between. Closing the tab, switching its market or reconnecting its feed ends the recording. Play it with `replay.day.fetch` and `play`. A replaying tab is refused with details code `replay.record_refused`."
+        "Records what a live tab's feed delivers, trades and order book, into the replay folder as `<provider>/<symbol>/recorded-YYYYMMDD.csv` and `.book` (UTC days). `op` is `start`, `stop` or `status`. Only live prints are kept, never backfilled history. The book is kept while the tab receives it (`book` says so); without it the day replays with no heatmap. Starting again the same day appends and marks the hole between. Reconnecting or reloading the tab's feed keeps it going, with the missed stretch marked as a hole; closing the tab, switching its market or opening a replay in it ends it. Play it with `replay.day.fetch` and `play`. A replaying tab is refused with details code `replay.record_refused`."
     )),
     permissions: LAYOUT_PERMISSIONS,
     stale_input_safety: Some(
