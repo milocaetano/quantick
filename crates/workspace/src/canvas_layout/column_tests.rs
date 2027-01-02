@@ -7,13 +7,7 @@ const START: f32 = 44.0;
 const WIDTH: f32 = 1320.0;
 
 fn frame(folds: (bool, bool)) -> ColumnFrame {
-    column_frame(
-        CanvasLayout::TimeAndFlow,
-        1,
-        (START, WIDTH),
-        &mut 0.4,
-        folds,
-    )
+    column_frame(CanvasLayout::TimeAndFlow, 1, (START, WIDTH), 0.4, folds)
 }
 
 #[test]
@@ -36,32 +30,41 @@ fn a_folded_side_leaves_the_whole_width_to_the_other() {
     );
 }
 
-/// A fraction left below the pane floor (an older, wider window) is raised
-/// to the floor once the column is open; folded, it is kept as the width the
-/// rail reopens to.
+/// The pane floor widens what a narrow or stale split draws, never the
+/// trader's own number: the window widened again shows what was stored.
 #[test]
-fn an_open_split_raises_a_stale_fraction_to_the_floor() {
-    const STALE: f32 = 0.072;
-    let mut fraction = STALE;
-    let lay = |fraction: &mut f32, folds| {
+fn the_floor_is_drawn_and_never_stored() {
+    let lay = |fraction, width, folds| {
         column_frame(
             CanvasLayout::TimeAndFlow,
             1,
-            (START, WIDTH),
+            (START, width),
             fraction,
             folds,
         )
     };
-    assert!(lay(&mut fraction, (true, false)).context_folded);
-    assert_eq!(fraction, STALE, "a folded column keeps its width");
-    let open = lay(&mut fraction, (false, false));
+    let column = |frame: ColumnFrame| {
+        let time = frame.time.expect("the context column is open");
+        time.1 - time.0
+    };
+    let stored = 0.35;
+    let wide = lay(stored, 1100.0, (false, false));
+    let narrow = column(lay(stored, 430.0, (false, false)));
     assert!(
-        fraction * WIDTH >= MIN_PANE_WIDTH_PX - 1e-3,
-        "{} px is below the {MIN_PANE_WIDTH_PX} px floor",
-        fraction * WIDTH
+        narrow >= MIN_PANE_WIDTH_PX - CANVAS_DIVIDER_PX / 2.0 - 1e-3,
+        "{narrow} px at a 430 px canvas"
     );
-    let time = open.time.expect("the context column is open");
-    assert!(time.1 - time.0 > STALE * WIDTH, "the column is drawn wider");
+    assert_eq!(lay(stored, 1100.0, (false, false)), wide);
+
+    let stale = 0.072;
+    let open = column(lay(stale, WIDTH, (false, false)));
+    assert!(
+        open >= MIN_PANE_WIDTH_PX - CANVAS_DIVIDER_PX / 2.0 - 1e-3,
+        "{open} px for a stale split"
+    );
+    let folded = lay(stale, WIDTH, (true, false));
+    assert!(folded.context_folded);
+    assert_eq!(folded.flow, (START, START + WIDTH));
 }
 
 /// However many neighbours fold, the open charts either side keep the one
