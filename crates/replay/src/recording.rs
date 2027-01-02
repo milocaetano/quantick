@@ -191,6 +191,18 @@ impl BookShadow {
         }
     }
 
+    /// The word that this book's source is gone, as a feed would say it.
+    #[must_use]
+    pub fn lost(&self) -> DepthEvent {
+        DepthEvent::Status {
+            symbol: self.symbol.clone(),
+            generation: self.generation,
+            status: DepthStatus::Disconnected {
+                error_class: "feed_replaced",
+            },
+        }
+    }
+
     fn lose(&mut self) -> Change {
         self.book = OrderBook::default();
         Change::Lost

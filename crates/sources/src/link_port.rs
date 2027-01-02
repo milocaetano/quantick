@@ -38,4 +38,7 @@ pub trait LinkPort {
     /// Put `request` on the feed's command channel without waiting; say what
     /// the channel did with it.
     fn request(&mut self, request: LinkRequest) -> Delivery;
+    /// Take over from `previous`, this tab's port on the same market, what
+    /// outlives a respawn of the feed. A host with nothing such does nothing.
+    fn succeed(&mut self, _previous: &mut Self) {}
 }

@@ -700,3 +700,18 @@ fn a_position_never_moves_the_gutter() {
     assert!(tab.paper.account().venue().position().is_none());
     assert_eq!(gutter_after(&mut tab, 167_615), flat, "flat again");
 }
+
+/// What a port hands on (a recording) follows the market: a respawn of the
+/// same one takes it over, a switch to another does not.
+#[test]
+fn only_a_respawn_of_the_same_market_takes_over_the_port() {
+    let mut tab = tab();
+    let config = test_config();
+    reconnect_onto_fresh_feed(&mut tab);
+    assert_eq!(tab.port.inherited, 1, "reconnect");
+    assert!(tab.reload_feed(&config));
+    assert_eq!(tab.port.inherited, 2, "reload");
+    tab.core.symbol = "ETHUSDT".to_owned();
+    assert!(tab.maybe_switch_feed(&config).applied());
+    assert_eq!(tab.port.inherited, 0, "switch");
+}
