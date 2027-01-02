@@ -86,11 +86,6 @@ pub struct FeedConfig {
     /// time spec, that pane opens on its interval too. Absent, the factory spec.
     #[serde(default)]
     pub default_bars: Option<String>,
-    /// Whether a tab on this feed records the venue's session deal counter as soon as
-    /// the bridge declares one, without a click on REC. MetaTrader feeds only; a
-    /// default the trader's saved workspace choice overrides. Off when absent.
-    #[serde(default)]
-    pub record_deals: bool,
     /// The venue's short code on a market tab's tag (`BIN`, `HL`, `MT5`);
     /// the full [`name`](Self::name) stays in the tab's hover. Absent, the tag
     /// reads the name's initials ([`AppConfig::feed_code`](super::AppConfig::feed_code)).
@@ -206,7 +201,6 @@ impl FeedConfig {
             contract_rolls: BTreeMap::new(),
             default_layout: None,
             default_bars: None,
-            record_deals: false,
             short_name: None,
             sync: quantick_sources::sync::SyncLimits::default(),
             idle_timeout_secs: None,

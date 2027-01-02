@@ -533,9 +533,8 @@ impl Mt5Feed {
                 let event = crate::continuity::from_mt5(anomaly, from_ms, to_ms);
                 self.live_event(FeedEvent::Continuity(event)).await
             }
-            // Ahead of the prints it stamps, in the same channel, so the
-            // consumer holds the reading before the print.
-            Mt5Event::DealCounter(sample) => self.live_event(FeedEvent::DealCounter(sample)).await,
+            // The chart reads no deal counter.
+            Mt5Event::DealCounter(_) => EventFlow::Handled,
             Mt5Event::Settlement(reading) => self.on_settlement(reading).await,
             Mt5Event::Live(trade) => self.live_event(FeedEvent::Live(trade)).await,
         }
@@ -591,7 +590,6 @@ impl Mt5Feed {
                 tape,
                 book_levels,
                 history_paging,
-                deal_counter,
                 digits,
                 ..
             } => {
@@ -610,7 +608,6 @@ impl Mt5Feed {
                     self.candles.generation(),
                     self.candles.daily_generation(),
                     *history_paging,
-                    *deal_counter,
                 ));
                 if let EventFlow::UiGone = self.open_quote(*digits).await {
                     return EventFlow::UiGone;

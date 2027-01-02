@@ -330,7 +330,6 @@ impl BarBuilder for RenkoBarBuilder {
             held_prints: self.held.len() as u64,
             off_grid_prints: self.off_grid,
             late_prints: self.late_prints.count(),
-            ..BarBuilderDiagnostics::default()
         }
     }
 

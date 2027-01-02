@@ -18,7 +18,6 @@ use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::gesture::{PaneIndex, SharedEdit, SharedInteraction};
 use quantick_drawings::{DrawingBand, DrawingId};
-use quantick_engine::DealSample;
 use quantick_engine::bar_selection::{
     BarInputAvailability, SelectionCommand, SelectionEffect, SelectionError,
 };
@@ -63,14 +62,8 @@ pub trait TabPane: StackPane + Sized {
     /// The time pane: the context view beside the flow pane. Time bars of
     /// `interval_ms`, no tape and no flow layers.
     fn time(id: u64, interval_ms: i64) -> Self;
-    /// The core's reset, and the framing the draw measured with it;
-    /// `keep_readings` keeps deal-counter readings for a rebuild of the same
-    /// market.
-    fn reset_series_with(&mut self, keep_readings: bool);
-    /// [`Self::reset_series_with`], dropping the readings.
-    fn reset_series(&mut self) {
-        self.reset_series_with(false);
-    }
+    /// The core's reset, and the framing the draw measured with it.
+    fn reset_series(&mut self);
     /// The `[start, end)` slots the last frame showed; `None` before it laid the pane out.
     fn visible_slots(&self) -> Option<(usize, usize)>;
     /// Where the last frame drew the pane; `None` while it is off screen.
@@ -445,34 +438,6 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
         )
     }
 
-    /// One reading from the feed, retained by every pane so a later switch
-    /// to `trades` cuts from it.
-    pub fn observe_deals(self, sample: DealSample) {
-        for pane in self.panes_mut() {
-            pane.core_mut().series.state.observe_deals(sample);
-        }
-    }
-
-    /// Retain `samples` on every pane; the panes whose bars now need a
-    /// recut. Only a pane cutting by deals reads the readings now — the
-    /// others replay them on their next switch, and a rebuild over a day of
-    /// prints is not free. The rule read is the one the builder cuts under,
-    /// never the selector: a combo mid-flick moves it a frame ahead.
-    pub fn retain_deals(self, samples: &[DealSample]) -> SmallVec<[PaneIndex; MAX_CANVAS_PANES]> {
-        let mut recut = SmallVec::new();
-        if samples.is_empty() {
-            return recut;
-        }
-        for (index, pane) in self.panes_mut().enumerate() {
-            let state = &mut pane.core_mut().series.state;
-            state.observe_deals_batch(samples);
-            if state.spec().kind().needs_deal_counter() {
-                recut.push(index);
-            }
-        }
-        recut
-    }
-
     /// Let the selector of the pane at `index` settle against the rule chosen
     /// ([`PaneCore::chosen_spec`]), so a cut under way leaves nothing pending
     /// for a tab no longer drawn: the rule to rebuild on, once the selector held it
@@ -491,9 +456,8 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
         }
     }
 
-    /// Select `spec` on the pane at `index` against what the feed offers and
-    /// what the pane's readings hold: the rule to recut on, or `None` when no
-    /// pane is there or the series already cuts by it. The toolbar and the
+    /// Select `spec` on the pane at `index` against what the feed offers: the
+    /// rule to recut on, or `None` when no pane is there or the series already cuts by it. The toolbar and the
     /// control plane both select through here.
     ///
     /// # Errors
@@ -511,8 +475,6 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
         let core = pane.core_mut();
         let inputs = BarInputAvailability {
             traded_volume: capabilities.traded_volume,
-            deal_counter: capabilities.deal_counter,
-            deal_count: !core.series.state.deal_samples().is_empty(),
         };
         let effect = core.spec.update(SelectionCommand::Replace(spec), inputs)?;
         let spec = core.spec.spec();

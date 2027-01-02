@@ -96,7 +96,6 @@ impl State {
             SettingRow::Appearance => Control::Appearance(facts.theme),
             SettingRow::Timezone => Control::Timezone(facts.timezone),
             SettingRow::Switch(setting) => switch(facts.switches.on(setting)),
-            SettingRow::RecordDeals => switch(facts.record_deals),
             SettingRow::AgentSwitch => {
                 let (on, enabled) = self.facts.agent.switch_state();
                 Control::Switch { on, enabled }
@@ -219,7 +218,6 @@ fn flip(state: &State, row: SettingRow, on: bool) -> Option<Action> {
     }
     let act = match row {
         SettingRow::Switch(switch) => SettingsAct::Switch(switch, on),
-        SettingRow::RecordDeals => SettingsAct::RecordDeals(on),
         SettingRow::AgentSwitch => return Some(Action::AgentSwitch(on)),
         _ => return None,
     };

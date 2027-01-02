@@ -120,16 +120,6 @@ pub(crate) fn declared<'a, V>(
     })
 }
 
-/// Deal-recording options (`[deals]` in the TOML).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
-#[serde(default)]
-pub struct DealsSettings {
-    /// Where recordings go, one folder per symbol. Relative paths resolve against the
-    /// working directory; `QUANTICK_DEALS_DIR` overrides for one run. Absent,
-    /// `deals/` in the cockpit home (`Documents/Quantick`).
-    pub dir: Option<String>,
-}
-
 /// Paper-trading options (`[paper]` in the TOML).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(default)]
@@ -237,8 +227,6 @@ pub struct AppConfig {
     #[serde(default)]
     pub paper: PaperSettings,
     #[serde(default)]
-    pub deals: DealsSettings,
-    #[serde(default)]
     pub history: HistorySettings,
     /// Heat profiles this config defines (`[heat_profiles.<name>]`), beside
     /// the built-in ones an asset may also name
@@ -276,7 +264,6 @@ impl AppConfig {
             metatrader: MetaTraderSettings::default(),
             broker: BrokerSettings::default(),
             paper: PaperSettings::default(),
-            deals: DealsSettings::default(),
             history: HistorySettings::default(),
             heat_profiles: BTreeMap::new(),
             declared_market: None,
@@ -590,22 +577,6 @@ impl AppConfig {
     #[must_use]
     pub fn sync_limits(&self, id: &str) -> quantick_sources::sync::SyncLimits {
         self.feed(id).map(|f| f.sync).unwrap_or_default()
-    }
-
-    #[must_use]
-    pub fn records_deals(&self, id: &str) -> bool {
-        self.feed(id).is_some_and(|f| f.record_deals)
-    }
-
-    /// Whether feed `id`'s markets record unasked: the saved choice, else the feed's.
-    #[must_use]
-    pub fn records_by_default(&self, saved: Option<bool>, id: &str) -> bool {
-        saved.unwrap_or_else(|| self.records_deals(id))
-    }
-
-    #[must_use]
-    pub fn deals_dir(&self) -> Option<&str> {
-        self.deals.dir.as_deref()
     }
 
     /// The bar spec feed `id` declares its tabs open on. A spec that no longer parses

@@ -45,7 +45,7 @@ pub(super) fn draw_tree(
 ) -> (CanvasFrame, PaneRects) {
     tab.canvas.last_canvas = floating_panes::model_rect(area);
     let palette = theme::get(ui.ctx());
-    let bar_inputs = bar_inputs(tab, chrome);
+    let bar_inputs = bar_inputs(chrome);
     let canvas = CanvasRect::new(area.left(), area.top(), area.width(), area.height());
     let bands = tree_bands(
         &tab.canvas.model.state,
@@ -199,9 +199,8 @@ pub(super) fn draw_tree_seams(
 }
 
 /// What the bars controls may offer on this tab's feed.
-pub(super) fn bar_inputs(tab: &Tab, chrome: &CanvasChrome<'_>) -> BarInputAvailability {
-    let recording = tab.deal_recording_view();
-    crate::toolbar::available_bar_inputs(chrome.capabilities, recording.as_ref())
+pub(super) fn bar_inputs(chrome: &CanvasChrome<'_>) -> BarInputAvailability {
+    crate::toolbar::available_bar_inputs(chrome.capabilities)
 }
 
 /// The flow pane's surface, header and panel.
@@ -214,7 +213,7 @@ pub(super) fn draw_flow_band(
     rects: &mut PaneRects,
 ) {
     let palette = theme::get(ui.ctx());
-    let bar_inputs = bar_inputs(tab, chrome);
+    let bar_inputs = bar_inputs(chrome);
     rects.pane_bands.push((PaneSide::Flow, band));
     let areas = split_flow_pane(flow_rect(band), palette.layout(1.0));
     let prim = canvas_chrome_scene::surface_fill(boxed(band), Token::FlowSurface.into());
@@ -319,7 +318,7 @@ fn draw_solo(
     };
     match side {
         PaneSide::Time(seat) if seat < built => {
-            let bar_inputs = bar_inputs(tab, chrome);
+            let bar_inputs = bar_inputs(chrome);
             let height = palette.layout(crate::time_header::HEIGHT_PX);
             let areas = split_pane_header(flow_rect(content), height);
             let header = areas.header.egui();

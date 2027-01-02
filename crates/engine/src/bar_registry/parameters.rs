@@ -50,7 +50,6 @@ pub struct ParameterDescriptor {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct InputRequirements {
     pub traded_volume: bool,
-    pub deal_counter: bool,
 }
 
 #[derive(Debug, Clone, Copy)]

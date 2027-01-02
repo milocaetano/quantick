@@ -40,8 +40,6 @@ pub struct FakeWindow {
     pub layer_switches: Vec<(u64, String, bool)>,
     /// The window's shared chart style.
     pub style: ChartStyle,
-    /// The record-by-default setting, once a call kept one.
-    pub record_by_default: Option<bool>,
     /// The bound workspace's indicator owner.
     pub indicators: FakeIndicators,
     /// The tabs whose market has the price tag's progress switched off; each
@@ -66,7 +64,6 @@ impl FakeWindow {
             settings_asked: Vec::new(),
             layer_switches: Vec::new(),
             style: ChartStyle::default(),
-            record_by_default: None,
             indicators: FakeIndicators::default(),
             progress_off: Vec::new(),
             menu_choices: Vec::new(),

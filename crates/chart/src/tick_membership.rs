@@ -18,19 +18,11 @@ impl TickMembership {
         spec.id() == "tick"
     }
 
-    pub(crate) fn observe(
-        &mut self,
-        admitted: bool,
-        closed: bool,
-        included: bool,
-        trade: &quantick_engine::Trade,
-    ) {
+    pub(crate) fn observe(&mut self, closed: bool, included: bool, trade: &quantick_engine::Trade) {
         if trade.quantity > rust_decimal::Decimal::ZERO {
             self.openings.observe(trade.timestamp_ms);
             self.opening_anchors.observe(trade.timestamp_ms, self.next);
         }
-        // This owner is installed only for fixed tick bars, which admit every print.
-        debug_assert!(admitted);
         if closed && !included {
             self.closed.push(self.start..self.next);
             self.start = self.next;

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::{BarConfiguration, ChartState};
-use crate::footprint_series::{FootprintSeries, fold_print, seed_deal_counter};
+use crate::footprint_series::{FootprintSeries, fold_print};
 use quantick_engine::Trade;
 const CANCELLATION_CHECK_TRADES: usize = 4096;
 
@@ -22,7 +22,6 @@ impl ChartState {
         state.trades = self.trades.clone();
         state.backfill_trade_count = self.backfill_trade_count;
         state.backfill_done = self.backfill_done;
-        state.deal_samples.clone_from(&self.deal_samples);
         state.price_grid = self.price_grid.clone();
         state.tape_reference_price = self.tape_reference_price;
         state.footprint_enabled = self.footprint_enabled;
@@ -88,11 +87,7 @@ impl HistoryRebuild {
 }
 
 pub(super) fn rebuild_until(state: &mut ChartState, mut cancelled: impl FnMut() -> bool) -> bool {
-    state.readings_held = false;
     let mut builder = state.spec.build();
-    // Readings first, prints after: the builder joins each print to the newest
-    // reading strictly before it, so only having every reading in hand matters.
-    seed_deal_counter(&mut *builder, &state.deal_samples);
     let mut bars = Vec::new();
     let mut boundary = None;
     state.footprints.reset(state.footprints.base_group());

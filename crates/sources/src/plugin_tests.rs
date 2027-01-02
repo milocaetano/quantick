@@ -19,7 +19,6 @@ fn wire_capabilities_convert_to_feed_capabilities() {
     assert!(caps.history_paging);
     assert_eq!(caps.history_boundary, None);
     assert!(caps.traded_volume);
-    assert!(caps.deal_counter);
     assert!(caps.ohlcv_history);
     assert!(!caps.ohlcv_aggressor_split);
     assert!(caps.native_candle_intervals);

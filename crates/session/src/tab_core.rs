@@ -12,7 +12,6 @@ use std::path::Path;
 
 use quantick_chart::connection_state::ConnectionTracker;
 use quantick_drawings::LentMarks;
-use quantick_replay::recorder::DealRecorder;
 use quantick_stores::config::{AppConfig, FeedConfig};
 use quantick_stores::script_alarms::{AlarmLabels, SourceRef};
 use quantick_strategy::DisarmReason;
@@ -24,7 +23,6 @@ use crate::market::TabMarket;
 
 pub mod book;
 pub mod bus;
-pub mod deals;
 pub mod drain;
 pub mod source;
 
@@ -59,8 +57,6 @@ pub struct TabCore<D> {
 
     /// What every surface says about this feed; read after the frame observed.
     pub connection: ConnectionTracker,
-    /// The venue's deal counter and its optional durable recording.
-    pub deal_recorder: DealRecorder,
 
     // How many older trades to pull per "load older" click, and how many
     // trades have been backfilled in total (for the readout).
@@ -109,7 +105,6 @@ impl<D> TabCore<D> {
         Self {
             active: (feed_id.clone(), symbol.clone()),
             connection: ConnectionTracker::new(),
-            deal_recorder: DealRecorder::placeholder(symbol.clone()),
             history_step: DEFAULT_HISTORY_STEP,
             history_trades: 0,
             session: TabSession::new(),

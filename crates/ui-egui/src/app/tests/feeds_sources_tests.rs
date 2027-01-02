@@ -50,7 +50,7 @@ fn confirmed_feed_loss_reaches_gap_and_health_snapshots_without_changing_trades(
     let gaps = &after.scopes[&scopes[1]].value["tabs"][0]["tape_gaps"];
     assert_eq!(gaps.as_array().unwrap().len(), 1);
     assert_eq!(gaps[0]["duration_ms"], 0);
-    app.active_tab_mut().reset_market_state(true);
+    app.active_tab_mut().reset_market_state();
     assert_eq!(
         app.active_tab().link.feed_integrity,
         quantick_sources::feed_event::FeedIntegrity::default()

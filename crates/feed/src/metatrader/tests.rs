@@ -636,7 +636,7 @@ async fn a_taken_port_is_retried_until_it_frees() {
 fn a_session_reports_exactly_what_its_symbol_offers() {
     // An exchange contract on the Python bridge: prints trades, publishes
     // a book, sends candles, answers "load older".
-    let exchange = session_capabilities(TapeKind::Trades, Some(10), true, 0, 0, true, false);
+    let exchange = session_capabilities(TapeKind::Trades, Some(10), true, 0, 0, true);
     assert!(exchange.traded_volume);
     assert!(exchange.book_capture);
     assert!(exchange.ohlcv_history);
@@ -645,7 +645,7 @@ fn a_session_reports_exactly_what_its_symbol_offers() {
     // A broker-quoted CFD behind the Expert Advisor: none of the four.
     // Every fact comes from the same hello, and none is inferable from the
     // provider being MetaTrader.
-    let cfd = session_capabilities(TapeKind::Quotes, None, false, 0, 0, false, false);
+    let cfd = session_capabilities(TapeKind::Quotes, None, false, 0, 0, false);
     assert!(!cfd.traded_volume);
     assert!(!cfd.book_capture);
     assert!(!cfd.ohlcv_history);
@@ -653,20 +653,18 @@ fn a_session_reports_exactly_what_its_symbol_offers() {
 
     // A bridge that subscribed to a DOM with no levels in it has no book
     // either — "declared" is not "has".
-    assert!(!session_capabilities(TapeKind::Trades, Some(0), true, 0, 0, true, false).book_capture);
+    assert!(!session_capabilities(TapeKind::Trades, Some(0), true, 0, 0, true).book_capture);
 
     // The four are independent: a CFD the Python bridge serves still has
     // candles and still pages, because the terminal keeps rates and ticks
     // for quoted symbols too.
-    let quoted = session_capabilities(TapeKind::Quotes, None, true, 0, 0, true, false);
+    let quoted = session_capabilities(TapeKind::Quotes, None, true, 0, 0, true);
     assert!(quoted.ohlcv_history);
     assert!(quoted.history_paging);
 
     // And paging follows the bridge, not the venue: the same exchange
     // contract behind a bridge too old to read its socket offers no button.
-    assert!(
-        !session_capabilities(TapeKind::Trades, Some(10), true, 0, 0, false, false).history_paging
-    );
+    assert!(!session_capabilities(TapeKind::Trades, Some(10), true, 0, 0, false).history_paging);
 }
 
 #[tokio::test]

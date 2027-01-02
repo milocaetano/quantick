@@ -123,6 +123,9 @@ pub struct Workspace {
     /// must not rewrite which files the trader visited.
     #[serde(default)]
     pub recent_workspaces: Vec<String>,
+    /// Whether reading the file put an unknown bar rule on the default.
+    #[serde(skip)]
+    pub replaced_bars: bool,
 }
 
 /// One named arrangement: everything a workspace records about the window,
@@ -194,6 +197,7 @@ impl Default for Workspace {
             replay_day_before: None,
             favorite_tools: Vec::new(),
             recent_workspaces: Vec::new(),
+            replaced_bars: false,
         }
     }
 }
@@ -253,6 +257,7 @@ impl Workspace {
             replay_day_before: None,
             favorite_tools: Vec::new(),
             recent_workspaces: Vec::new(),
+            replaced_bars: false,
         }
     }
 

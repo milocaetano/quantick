@@ -21,7 +21,6 @@ static TEST_ALLOCATOR: work_meter::Counting = work_meter::Counting;
 
 mod bar;
 mod builder;
-mod deals;
 mod dollar;
 mod footprint;
 mod imbalance;
@@ -41,8 +40,7 @@ pub use bar_registry::{
     DECIMAL_PARAM_FLOOR, DEFAULT_TIME_INTERVAL_MS, MAX_TIME_INTERVAL_MS, MIN_TIME_INTERVAL_MS,
     fmt_time_interval, parse_time_interval,
 };
-pub use builder::{BarBuilder, BarBuilderDiagnostics, BarProgress, DealCounterInput};
-pub use deals::{DealBarBuilder, DealSample, READING_MAX_AGE_MS};
+pub use builder::{BarBuilder, BarBuilderDiagnostics, BarProgress};
 pub use dollar::{DollarBarBuilder, DollarMeasure};
 pub use footprint::{
     BarFootprint, DEFAULT_LEVEL_CAP, Extreme, FootprintBuilder, FootprintLevel, Imbalance,
@@ -56,7 +54,7 @@ pub use renko::{MAX_BRICKS_PER_PRINT, RenkoBarBuilder, STEP_EVIDENCE_DISTANCES};
 pub use threshold::{Measure, ThresholdBarBuilder};
 pub use tick::{TickBarBuilder, TickMeasure};
 pub use time::TimeBarBuilder;
-pub use trade::{Side, Trade};
+pub use trade::{DealSample, Side, Trade};
 pub use volume::{VolumeBarBuilder, VolumeMeasure};
 
 /// Source-to-consumer delay when an event arrives; `None` without an event timestamp.

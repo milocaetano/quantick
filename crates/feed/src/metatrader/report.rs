@@ -25,7 +25,6 @@ pub(super) fn session_capabilities(
     ohlcv_generation: u64,
     ohlcv_daily_generation: u64,
     history_paging: bool,
-    deal_counter: bool,
 ) -> FeedCapabilities {
     FeedCapabilities {
         transport: true,
@@ -38,10 +37,6 @@ pub(super) fn session_capabilities(
         history_paging,
         history_boundary: None,
         traded_volume: tape == TapeKind::Trades,
-        // Whether this session's bridge stamps its live ticks with the
-        // venue's deal counter — the only count a deal bar can be cut from.
-        // A fact about the session like `history_paging`, never the provider.
-        deal_counter,
         ohlcv_history: has_block,
         // Carried across the hello rather than reset: a reconnect does not
         // un-deliver the blocks that came before it.
@@ -120,7 +115,6 @@ pub(super) fn log_status(symbol: &str, status: &Mt5Status) {
             book_levels,
             rates,
             history_paging,
-            deal_counter,
             ..
         } => info!(
             target: "quantick::app",
@@ -136,8 +130,6 @@ pub(super) fn log_status(symbol: &str, status: &Mt5Status) {
             rates,
             // And the one that decides whether "load older" does anything.
             history_paging,
-            // And the one that decides whether `trades` bars are offered.
-            deal_counter,
             "bridge connected and streaming"
         ),
         Mt5Status::Lost { reason } => warn!(

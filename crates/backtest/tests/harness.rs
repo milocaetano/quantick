@@ -14,7 +14,7 @@ use quantick_backtest::report::{NOT_AVAILABLE, render_run, render_session};
 use quantick_backtest::run::{RunOutcome, run_session, run_session_with_costs};
 use quantick_backtest::strategies::{EmaCross, ForceRegion, Protection};
 use quantick_backtest::strategy::{Signals, SimPort, Strategy};
-use quantick_engine::bar_registry::definitions::{TICK, TRADES};
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::{Bar, Side, Trade};
 use quantick_indicators::{
     Indicator, PlotId, SourceId,
@@ -883,19 +883,6 @@ fn a_renko_session_that_never_shows_its_step_reports_every_print_uncut() {
         run.anomalies
     );
     assert_eq!(run.anomalies.bar_rule.get("prints_held_uncut"), None);
-}
-
-/// The parser refuses a deal-count spec by name; a caller that builds one in
-/// code and runs it anyway hits the same refusal rather than a run that cuts
-/// no bar and reports an empty session as if it had traded nothing.
-#[test]
-#[should_panic(
-    expected = "trades:10 needs the venue's deal counter, which a recorded session does not carry; bars::parse_configuration refuses it before a run"
-)]
-fn a_deal_count_spec_is_refused_by_the_run_itself() {
-    let session = synthetic(&tape_of(&["100", "101", "102"]));
-    let mut strategy = EmaCross::new(3, 9, Decimal::ONE, Protection::default(), false);
-    let _ = run_session(&session, TRADES.of(10), &mut strategy);
 }
 
 /// Costs on: the entry slips two ticks, the conservative target waits for a

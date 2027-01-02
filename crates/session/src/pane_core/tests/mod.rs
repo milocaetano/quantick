@@ -177,34 +177,6 @@ fn slot_of(bar: f32) -> usize {
     Viewport::slot_of(bar).expect("a placed anchor sits on a slot")
 }
 
-/// A plain reset is a new market: the counter readings go with the series.
-/// The keeping reset is the same market restarting — a reload, a seek — and
-/// the readings stay for the prints about to be replayed.
-#[test]
-fn a_reset_drops_the_readings_unless_the_market_is_the_same() {
-    let reading = quantick_engine::DealSample {
-        time_ms: 1_000,
-        session_deals: 5_000_400,
-    };
-    let mut pane = pane_of_prints(4, 2);
-    pane.series.state.observe_deals(reading);
-    pane.reset_series_with(true);
-    assert_eq!(
-        pane.series.state.deal_samples(),
-        &[reading],
-        "the same market keeps them"
-    );
-    assert!(
-        pane.series.state.bars().is_empty(),
-        "the series itself is gone"
-    );
-    pane.reset_series();
-    assert!(
-        pane.series.state.deal_samples().is_empty(),
-        "a new market starts clean"
-    );
-}
-
 fn finish_prefix_indicators(pane: &mut ChartPane) {
     let (tx, rx) = std::sync::mpsc::channel();
     pane.indicator_worker

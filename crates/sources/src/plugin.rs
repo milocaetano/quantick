@@ -15,7 +15,6 @@ impl From<PluginCapabilitiesWire> for FeedCapabilities {
                 .history_retention_reached
                 .then_some(HistoryBoundary::VenueRetention),
             traded_volume: wire.traded_volume,
-            deal_counter: wire.deal_counter,
             ohlcv_history: wire.ohlcv_history,
             ohlcv_generation: 0,
             ohlcv_daily_generation: 0,

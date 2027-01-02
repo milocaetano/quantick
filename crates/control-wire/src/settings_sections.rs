@@ -24,6 +24,7 @@ pub enum SettingsSection {
     #[default]
     Display,
     Data,
+    // Retired with the deal recorder, its only row; kept because `v0.1.0` published it.
     Recording,
     AgentAccess,
 }
@@ -90,9 +91,6 @@ macro_rules! setting_switches {
                 #[serde(default, skip_serializing_if = "Option::is_none")]
                 pub $id: Option<bool>,
             )+
-            /// Record deals by default, wherever a feed carries a deal counter.
-            #[serde(default, skip_serializing_if = "Option::is_none")]
-            pub record_deals: Option<bool>,
         }
 
         impl SettingsSetInput {
@@ -112,6 +110,7 @@ macro_rules! setting_switches {
         }
 
         /// What the Settings rows show after the call.
+        #[allow(deprecated)] // the derives read the retired field
         #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
         pub struct SettingsResult {
             pub timezone_offset_minutes: i32,
@@ -119,17 +118,21 @@ macro_rules! setting_switches {
             /// The bundled theme's key, or `custom`.
             pub theme: String,
             $(pub $id: bool,)+
+            /// Retired with the deal recorder; `v0.1.0` published it as required.
+            #[deprecated(note = "retired: always `false`")]
+            #[schemars(extend("x-retired" = true))]
             pub record_deals: bool,
         }
 
         impl From<SettingsReadings> for SettingsResult {
+            #[allow(deprecated)] // the retired field is still sent until its removal
             fn from(readings: SettingsReadings) -> Self {
                 Self {
                     timezone_offset_minutes: readings.timezone.minutes(),
                     timezone_label: readings.timezone.label(),
                     theme: readings.theme.map_or("custom", Builtin::key).to_owned(),
                     $($id: readings.switches.on(SettingSwitch::$switch),)+
-                    record_deals: readings.record_deals,
+                    record_deals: false,
                 }
             }
         }
@@ -210,19 +213,13 @@ pub enum SettingRow {
     Appearance,
     Timezone,
     Switch(SettingSwitch),
-    RecordDeals,
     AgentSwitch,
     ManageClients,
 }
 
 impl SettingsSection {
     /// Every section, in the order the window lists them.
-    pub const ALL: [Self; 4] = [
-        Self::Display,
-        Self::Data,
-        Self::Recording,
-        Self::AgentAccess,
-    ];
+    pub const ALL: [Self; 3] = [Self::Display, Self::Data, Self::AgentAccess];
 
     /// What the window's list calls it.
     #[must_use]
@@ -252,7 +249,7 @@ impl SettingsSection {
         let own: &[SettingRow] = match self {
             Self::Display => &[SettingRow::Appearance, SettingRow::Timezone],
             Self::Data => &[],
-            Self::Recording => &[SettingRow::RecordDeals],
+            Self::Recording => &[],
             Self::AgentAccess => &[SettingRow::AgentSwitch, SettingRow::ManageClients],
         };
         let switches = SettingSwitch::ALL
@@ -271,7 +268,6 @@ impl SettingRow {
             Self::Appearance => "Appearance…",
             Self::Timezone => "Timezone",
             Self::Switch(switch) => switch.row().label,
-            Self::RecordDeals => "Record deals by default",
             Self::AgentSwitch => "Local agent access",
             Self::ManageClients => "Manage clients…",
         }
@@ -284,9 +280,6 @@ impl SettingRow {
             Self::Appearance => "Colours, fonts and the bubble look",
             Self::Timezone => "Axis and status-bar clock",
             Self::Switch(switch) => switch.row().description,
-            Self::RecordDeals => {
-                "Start writing the venue's deal counter when a MetaTrader B3 symbol connects"
-            }
             Self::AgentSwitch => {
                 "Lets a local tool such as Codex or Claude read this window, with the scopes \
                  chosen under Manage clients…. Granted data may be sent to the model provider."
@@ -306,7 +299,6 @@ pub enum SettingsAct {
     OpenAppearance,
     Timezone(TzOffset),
     Switch(SettingSwitch, bool),
-    RecordDeals(bool),
 }
 
 /// What the two settings windows show, each while it is up.
@@ -334,7 +326,6 @@ pub struct SettingsReadings {
     /// The bundled theme in use; `None` when a custom one is.
     pub theme: Option<Builtin>,
     pub switches: SwitchValues,
-    pub record_deals: bool,
 }
 
 #[cfg(test)]

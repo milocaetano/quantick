@@ -31,10 +31,8 @@ fn tape() -> Vec<Trade> {
 }
 
 /// The bar the prints at `positions` fold to, in arrival order.
-fn folded(trades: &[Trade], (span, skipped): (Range<usize>, &[usize])) -> Option<Bar> {
-    let mut prints = span
-        .filter(|at| !skipped.contains(at))
-        .map(|at| &trades[at]);
+fn folded(trades: &[Trade], span: Range<usize>) -> Option<Bar> {
+    let mut prints = span.map(|at| &trades[at]);
     let mut bar = Bar::opened_by(prints.next()?);
     prints.for_each(|trade| bar.extend(trade));
     Some(bar)
@@ -99,28 +97,6 @@ fn ladders_on_or_off_leave_the_ranges_alone() {
     assert_eq!(state.print_ranges(), &before);
     state.set_footprint_enabled(false);
     assert_eq!(state.print_ranges(), &before);
-}
-
-fn bar_of(count: u64) -> Bar {
-    Bar {
-        trade_count: count,
-        ..quantick_engine::test_support::flat_bar(0, 1)
-    }
-}
-
-#[test]
-fn an_uncounted_print_belongs_to_no_bar() {
-    let mut ranges = PrintRanges::default();
-    // Prints 0 and 1 before any reading; 2 opens a bar; 3 falls in a
-    // counter silence inside it; 4 closes it with 2 and itself.
-    ranges.observe(0, true, false, &[]);
-    ranges.observe(1, true, false, &[]);
-    ranges.observe(2, false, true, &[]);
-    ranges.observe(3, true, true, &[]);
-    assert_eq!(ranges.forming(4), (2..4, &[3][..]));
-    ranges.observe(4, false, false, &[bar_of(2)]);
-    assert_eq!(ranges.closed(0), Some((2..5, &[3][..])));
-    assert_eq!(ranges.forming(5), (5..5, &[][..]));
 }
 
 #[test]

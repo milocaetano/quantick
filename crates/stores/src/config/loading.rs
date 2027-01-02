@@ -134,12 +134,29 @@ pub(super) fn parse(
         message: e.to_string(),
     })?;
     config.merge_added_symbols(added);
+    replace_unknown_default_bars(&mut config);
     config.validate().map_err(|message| ConfigError::Invalid {
         source: source.clone(),
         message: message.to_string(),
     })?;
     warn_of_ignored_settings(&config);
     Ok(config)
+}
+
+/// A `default_bars` naming a bar kind this build does not have opens on the
+/// default tick bar, so an older config still starts the app.
+fn replace_unknown_default_bars(config: &mut AppConfig) {
+    for feed in &mut config.feeds {
+        let Some(bars) = &mut feed.default_bars else {
+            continue;
+        };
+        if quantick_engine::bar_registry::BUILTIN_BARS.replace_unknown(bars) {
+            tracing::warn!(target: "quantick::app", schema_version = 1_u8,
+                event_code = "DEFAULT_BARS_REPLACED", feed = %feed.id,
+                spec = %bars, action = "open_default_tick_bar",
+                "default_bars names a bar kind that does not exist; opening on tick");
+        }
+    }
 }
 
 /// One warning for each feed that still sets a line nothing reads.

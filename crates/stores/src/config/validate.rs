@@ -167,7 +167,7 @@ impl AppConfig {
             }
             // An opening spec must be one the live controls could produce.
             if let Some(bars) = &feed.default_bars {
-                let spec = quantick_engine::bar_registry::BUILTIN_BARS
+                quantick_engine::bar_registry::BUILTIN_BARS
                     .parse(bars)
                     .map_err(|message| {
                         StoreError::invalid(format!(
@@ -175,21 +175,6 @@ impl AppConfig {
                             feed.id
                         ))
                     })?;
-                // A deal bar needs a deal counter only some providers carry.
-                if spec.kind().needs_deal_counter() && !feed.manifest().may_count_deals {
-                    return Err(StoreError::invalid(format!(
-                        "feed '{}' opens on '{bars}', but trades bars need a deal counter and \
-                         only MetaTrader feeds carry one",
-                        feed.id
-                    )));
-                }
-            }
-            if feed.record_deals && !feed.manifest().may_count_deals {
-                return Err(StoreError::invalid(format!(
-                    "feed '{}' sets record_deals, but only MetaTrader feeds carry a deal \
-                     counter to record",
-                    feed.id
-                )));
             }
         }
         // Needs the catalog validated first.

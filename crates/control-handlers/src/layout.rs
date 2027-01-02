@@ -100,7 +100,7 @@ pub struct BarSpecInput {
     /// The pane's address (`0` is the flow pane).
     pub pane: WireU64,
     /// The same stable spelling configuration and workspace files use, such
-    /// as `tick:50`, `time:60000`, or `trades:2000`.
+    /// as `tick:50`, `time:60000`, or `dollar:500000`.
     pub spec: String,
 }
 
@@ -243,7 +243,7 @@ pub trait LayoutTab {
     fn focus(&mut self, side: PaneSide) -> bool;
     /// The bar selection of the chart at `pane`.
     fn bars_mut(&mut self, pane: usize) -> Option<&mut SpecSelector>;
-    /// The toolbar's and the REC popover's one bar-spec path.
+    /// The toolbar's one bar-spec path.
     fn set_pane_bar_spec(
         &mut self,
         pane: usize,

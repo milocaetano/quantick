@@ -3,7 +3,6 @@ use super::{FakePane, loading};
 use crate::analysis::{AnalysisPane, AnalysisTab};
 use crate::attention::MarkTab;
 use crate::contract_roll::AutoRoll;
-use crate::deal_recorder::DealRecorder;
 use crate::market_tab::{FeedSelection, MarketTab, RecoveredFeed, SourceOutcome};
 use crate::session::{ReplayReading, SessionTab};
 use crate::trade::TradeDesk;
@@ -11,7 +10,6 @@ use quantick_control::annotation::PaneSideDto;
 use quantick_control::wire::WireU64;
 use quantick_control::wire::unavailable;
 use quantick_control_wire::interaction::CursorSnapshot;
-use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecordingView};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::candles::OlderCandles;
 use quantick_sources::history_reach::HistoryReach;
@@ -46,12 +44,6 @@ pub struct FakeTab {
     /// The recording's symbol while one plays, as a replay puts it on the
     /// tab; `symbol` keeps the live pair parked beneath it.
     pub replay_symbol: Option<String>,
-    /// The deal recorder's view; `None` on a feed with no counter.
-    pub recording: Option<RecordingView>,
-    /// What the recorder refuses to start or load with, when it refuses.
-    pub recorder_refusal: Option<DealRecordingError>,
-    /// Every recorder act the tab took, by name.
-    pub recorder_acts: Vec<String>,
     pub auto_roll: AutoRoll,
     /// What the last History act on the tab did.
     pub last_history: Option<HistoryOutcome>,
@@ -79,23 +71,11 @@ impl FakeTab {
             market_clock_ms: None,
             replaying: false,
             replay_symbol: None,
-            recording: None,
-            recorder_refusal: None,
-            recorder_acts: Vec::new(),
             auto_roll: AutoRoll::default(),
             last_history: None,
             older_candles: (true, OlderCandles::Fetching),
             older_candle_asks: Vec::new(),
         }
-    }
-
-    /// The recorder's act `act`, unless it refuses.
-    fn record_act(&mut self, act: String) -> Result<(), DealRecordingError> {
-        if let Some(refusal) = self.recorder_refusal.clone() {
-            return Err(refusal);
-        }
-        self.recorder_acts.push(act);
-        Ok(())
     }
 
     /// A press judged the way the session judges one: refused while a run
@@ -210,25 +190,6 @@ impl SessionTab for FakeTab {
     }
     fn replay(&self) -> Option<ReplayReading<'_>> {
         None
-    }
-}
-
-impl DealRecorder for FakeTab {
-    fn replaying(&self) -> bool {
-        self.replaying
-    }
-    fn recorded_symbol(&self) -> &str {
-        &self.symbol
-    }
-    fn recorder_view(&self) -> Option<RecordingView> {
-        self.recording.clone()
-    }
-    fn act_on_recorder(
-        &mut self,
-        action: DealRecordingAction,
-        _: i64,
-    ) -> Result<(), DealRecordingError> {
-        self.record_act(format!("{action:?}"))
     }
 }
 
