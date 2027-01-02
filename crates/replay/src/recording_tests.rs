@@ -182,7 +182,7 @@ fn a_restart_after_a_crash_keeps_every_whole_part_and_marks_the_hole() {
     let read = Session::load(&tape, ParseOptions::default()).expect("loads");
     assert_eq!(read.trades.len(), 30, "nothing lost by starting again");
     assert_eq!(again.status.holes, 1);
-    let gaps: Vec<_> = (read.gaps().iter()).copied().collect();
+    let gaps = read.gaps().to_vec();
     assert_eq!(gaps, [(NOON + 20_000, NOON + 61_000)]);
 
     // The player says the book was lost, then opens a newer capture.

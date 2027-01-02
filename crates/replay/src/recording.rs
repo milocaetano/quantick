@@ -583,11 +583,20 @@ fn open_book(path: &Path) -> io::Result<(File, bool)> {
     let (found, end) = frames(&mut file)?;
     // Only what a crash leaves is cut: a frame cut short, or zeros. Anything
     // else is data this build cannot read, and it is left as it is.
-    let mut tail = Vec::new();
     file.seek(SeekFrom::Start(end))?;
-    file.read_to_end(&mut tail)?;
-    let torn = tail.iter().zip(MAGIC).all(|(byte, magic)| byte == magic);
-    if !torn && tail.iter().any(|&byte| byte != 0) {
+    let (mut chunk, mut at, mut torn, mut zeros) = ([0_u8; 4096], 0, true, true);
+    loop {
+        let read = file.read(&mut chunk)?;
+        if read == 0 {
+            break;
+        }
+        for (index, &byte) in chunk.iter().take(read).enumerate() {
+            torn &= MAGIC.get(at + index).is_none_or(|&magic| byte == magic);
+            zeros &= byte == 0;
+        }
+        at += read;
+    }
+    if !torn && !zeros {
         let why = "this day's book file holds what cannot be read";
         return Err(io::Error::new(io::ErrorKind::InvalidData, why));
     }
