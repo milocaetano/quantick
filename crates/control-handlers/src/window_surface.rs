@@ -373,6 +373,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         keys: &[
             (Source::Hotkey, "REPLAY_SHORTCUT"),
             (Source::MenuEntry, "Market Replay…"),
+            (Source::ToolbarAction, "OpenReplay"),
         ],
         mapping: Mapping::Capabilities(&["replay.browser.open"]),
     },

@@ -14,7 +14,9 @@ use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::indicator_ops::toolbar_act;
 use quantick_sources::feed_event::FeedConnectionState;
 
+use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::toolbar::{self, ToolbarAction};
+use quantick_ui_model::replay_browser::Intent as ReplayIntent;
 
 use crate::app::{GatewayPort, QuantickApp};
 
@@ -164,6 +166,10 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
 impl QuantickApp {
     /// One toolbar side effect, run as the menu and the control call run it.
     pub(in crate::app) fn apply_toolbar_action(&mut self, action: ToolbarAction) {
+        // A folder already read this session would miss the day just recorded.
+        if matches!(action, ToolbarAction::OpenReplay) {
+            self.surfaces.replay_browser.dispatch(ReplayIntent::Rescan);
+        }
         if let Some(call) = action.invoke() {
             let answer = self.as_window().invoke(call);
             // The desk toasts a refused trade itself.

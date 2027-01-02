@@ -8,7 +8,6 @@ use quantick_ui_model::chrome_toolbar::record::{Button, Record, Tone};
 use super::ToolbarAction;
 use crate::theme;
 
-/// The icon's width on the row.
 pub(super) const WIDTH_PX: f32 = 26.0;
 const DOT_RADIUS_PX: f32 = 4.5;
 const POPOVER_WIDTH_PX: f32 = 300.0;

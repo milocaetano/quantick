@@ -40,7 +40,6 @@ impl Button {
     }
 }
 
-/// What the popover shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Face {
     pub text: String,
@@ -102,7 +101,6 @@ impl Record {
         face(text, None, Button::Start)
     }
 
-    /// The action a press of `button` asks for.
     #[must_use]
     pub fn press(&self, button: Button) -> ToolbarAction {
         let tab = self.tab;
