@@ -34,6 +34,7 @@ pub(crate) mod bar_parameters;
 pub mod capsule;
 pub(crate) mod lamps;
 pub mod layout_popover;
+mod record;
 use crate::scene_painter::{self, boxed};
 use crate::theme;
 use crate::widgets::{IconButton, RAIL_ICON, TOOLBAR_ICON};
@@ -141,7 +142,11 @@ pub fn draw(ui: &mut egui::Ui, model: &mut ToolbarModel) -> Vec<ToolbarAction> {
         .show(ui, |ui| {
             let lamps = &model.snapshot.lamps;
             let signal = quantick_ui_model::lamps::reserved(lamps);
-            let fixed = ui.available_width() - WINDOW_MENU_RUN_PX + W_PICKER - signal;
+            let icon = model
+                .record
+                .as_ref()
+                .map_or(0.0, |_| record::WIDTH_PX + SOURCE_GAP_PX);
+            let fixed = ui.available_width() - WINDOW_MENU_RUN_PX + W_PICKER - signal - icon;
             let mut plan = collapse_plan(fixed - capsule::width(ui, &model.capsule), W_TRADE);
             if !plan.trade_inline {
                 model.capsule.compact = true;
@@ -238,6 +243,9 @@ fn draw_source(
     }
     if draw_market(ui, (model.market.0, &model.market.1), plan.feed_full_name).clicked() {
         actions.push(ToolbarAction::SwitchMarket);
+    }
+    if let Some(record) = &model.snapshot.record {
+        record::draw(ui, record, actions);
     }
 }
 

@@ -89,7 +89,7 @@ macro_rules! control_families {
             price_tag_progress { wire: [catalog], handlers: [], actions: [] }
             readback { wire: [], handlers: [], actions: [] }
             recovery { wire: [], handlers: [pub recovery], actions: [register] }
-            replay { wire: none, handlers: [pub replay], actions: [register] }
+            replay { wire: none, handlers: [pub replay], actions: [register], ui: BEHAVIOURS }
             retry_matrix { wire: [], handlers: [pub retry_matrix], actions: [] }
             scene { wire: [catalog], handlers: [pub scene], actions: [] }
             schema_documents { wire: none, handlers: [pub schema_documents], actions: [] }

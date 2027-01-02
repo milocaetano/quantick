@@ -8,10 +8,15 @@
 
 use eframe::egui;
 use quantick_paper::route::RoutePress;
+use quantick_replay::clock::ReplayTransport as _;
+use quantick_replay::recording::RecordAsk;
 use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::indicator_ops::toolbar_act;
+use quantick_sources::feed_event::FeedConnectionState;
 
+use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::toolbar::{self, ToolbarAction};
+use quantick_ui_model::replay_browser::Intent as ReplayIntent;
 
 use crate::app::{GatewayPort, QuantickApp};
 
@@ -24,6 +29,24 @@ fn toolbar_caps(
     let mut caps = tab.capabilities(config);
     caps.history_paging |= tab.panes().any(|(pane, _)| pane.history_failed());
     caps
+}
+
+/// The record icon's reading of the active tab's port; none while it replays.
+fn record_state(
+    app: &mut QuantickApp,
+    book_feed: bool,
+) -> Option<quantick_ui_model::chrome_toolbar::record::Record> {
+    let id = app.runtime.tabs.id_at(app.runtime.tabs.active_index());
+    let tab = app.active_tab_mut();
+    if tab.link.replay.is_some() {
+        return None;
+    }
+    Some(quantick_ui_model::chrome_toolbar::record::Record {
+        tab: id,
+        status: tab.port.record(RecordAsk::Status)?,
+        book_feed,
+        reconnecting: tab.link.feed_connection == FeedConnectionState::Reconnecting,
+    })
 }
 
 /// Build the toolbar's model from the app's state, draw it, and carry
@@ -57,6 +80,7 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
     };
 
     let capsule = crate::app::chrome::capsule::snapshot(app, ctx);
+    let record = record_state(app, capabilities.book_capture);
 
     #[cfg(any(feature = "harness", test))]
     if app.chrome.harness.take_bars_menu() {
@@ -91,6 +115,7 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
             .trade_bar(&ctx.format_shortcut(&crate::app::menu_bar::PAPER_REVERSE_SHORTCUT))
             .with_notice(notice),
         lamps: app.runtime.lamps(tab.paper.account()),
+        record,
     };
     app.surfaces.update_scoped(
         scope,
@@ -141,6 +166,10 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
 impl QuantickApp {
     /// One toolbar side effect, run as the menu and the control call run it.
     pub(in crate::app) fn apply_toolbar_action(&mut self, action: ToolbarAction) {
+        // A folder already read this session would miss the day just recorded.
+        if matches!(action, ToolbarAction::OpenReplay) {
+            self.surfaces.replay_browser.dispatch(ReplayIntent::Rescan);
+        }
         if let Some(call) = action.invoke() {
             let answer = self.as_window().invoke(call);
             // The desk toasts a refused trade itself.
@@ -195,7 +224,9 @@ impl QuantickApp {
             | ToolbarAction::PaperReverse
             | ToolbarAction::ToggleDock
             | ToolbarAction::OpenIndicatorSettings(_)
-            | ToolbarAction::LampAct(_) => {}
+            | ToolbarAction::LampAct(_)
+            | ToolbarAction::Record { .. }
+            | ToolbarAction::OpenReplay => {}
         }
     }
 }

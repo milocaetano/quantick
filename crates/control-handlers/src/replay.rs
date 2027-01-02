@@ -44,6 +44,7 @@ use crate::spec_text::spec_text;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::session::RATIO_DECIMAL_PLACES;
+use quantick_operability::{Mapping, Source, UiBehaviour};
 
 /// The details code of a transport call on a tab playing no recording.
 pub const NOT_ACTIVE_CODE: &str = "replay.not_active";
@@ -429,6 +430,14 @@ pub fn listing(library: &Library) -> LibraryListResult {
         scan_truncated: library.is_truncated(),
     }
 }
+
+/// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "replay.record",
+    title: "Start or stop recording the market on screen",
+    keys: &[(Source::ToolbarAction, "Record")],
+    mapping: Mapping::Capabilities(&[RECORD_SET_CAPABILITY_ID]),
+}];
 
 #[cfg(test)]
 #[path = "replay_tests.rs"]
