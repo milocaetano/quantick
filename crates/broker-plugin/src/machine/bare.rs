@@ -18,14 +18,15 @@ pub const CLOSE_NO_STOP: &str =
     "NO CONFIRMED STOP at the broker for all of this position. Close again to leave anyway.";
 pub const CLOSE_STOP_NOT_KNOWN: &str =
     "whether the open position has a stop at the broker is NOT KNOWN. Close again to leave anyway.";
+pub const CLOSE_POSITION_NOT_KNOWN: &str = "whether a position is open and has a stop at the broker is NOT KNOWN. Close again to leave anyway.";
 pub const CLOSE_PAIR: &str = "the stop and target at the broker are not linked. With quantick closed, the one left can open a position. Cancel one, or close the window again to leave";
-pub const CLOSE_UNSETTLED: &str = "an order is not settled at the broker, and its stop is only looked after while quantick runs. Close again to leave anyway.";
+pub const CLOSE_UNSETTLED: &str = "an order is not settled at the broker, and if it fills after quantick closes, quantick sets no stop for it. Close again to leave anyway.";
 pub const CLOSE_LAST_SEEN: &str = "last seen with an open position at the broker, and quantick knows no stop for all of it. Close again to leave anyway.";
 
 /// Whether the broker was seen holding `one` as a stop that closes on `side`. A cancel
 /// it refused leaves it there; one it never answered may have taken it.
 fn holds(one: &Tracked, side: Side) -> bool {
-    let refused = one.cancel_failed && !one.cancel_unanswered;
+    let refused = one.cancel_failed && one.cancel_unanswered.is_none();
     let kept = one.stage() == Stage::Working && (!one.cancelled || refused);
     one.is_stop() && one.side() == side && kept && !one.triggered
 }
@@ -59,8 +60,12 @@ impl PluginCore {
                 return Some(format!("{here} ({held}): {CLOSE_NO_STOP}"));
             }
         }
-        if self.unknown && self.last_known.is_some() {
-            return say(CLOSE_STOP_NOT_KNOWN);
+        if self.unknown && self.symbol().is_some() {
+            return say(if self.last_known.is_some() {
+                CLOSE_STOP_NOT_KNOWN
+            } else {
+                CLOSE_POSITION_NOT_KNOWN
+            });
         }
         // On any contract: leaving a chart does not settle what was sent from it.
         let unsettled = |one: &&Tracked| {
@@ -70,7 +75,8 @@ impl PluginCore {
             return Some(format!("{}: {CLOSE_UNSETTLED}", one.symbol));
         }
         // The book speaks for the contract shown once it took in what was said of it.
-        let taken = self.baselined && !self.unknown && self.said_net.is_none();
+        let booked = self.said_net.is_none() && self.unbooked.is_empty();
+        let taken = self.baselined && !self.unknown && booked;
         let read = self.symbol().filter(|_| taken);
         let bare = |(contract, net): &(&String, &Decimal)| {
             let closes = if net.is_sign_positive() {
@@ -86,10 +92,17 @@ impl PluginCore {
                 .fold(Decimal::ZERO, Decimal::saturating_add);
             read != Some(contract.as_str()) && covered < net.abs()
         };
-        if let Some((contract, _)) = self.open_on.iter().find(bare) {
+        // The broker's last net there, alone and with what filled since: it may have them.
+        let mut nets = self.open_on.clone();
+        for (contract, filled) in &self.unnetted {
+            let net = nets.entry(contract.clone()).or_default();
+            *net = net.saturating_add(*filled);
+        }
+        if let Some((contract, _)) = self.open_on.iter().chain(&nets).find(bare) {
             return Some(format!("{contract}: {CLOSE_LAST_SEEN}"));
         }
-        say(CLOSE_PAIR).filter(|_| self.pair_is_apart())
+        let apart = (self.protection.wants.keys()).find(|at| self.pair_is_apart_at(at));
+        apart.map(|contract| format!("{contract}: {CLOSE_PAIR}"))
     }
 
     /// Said where [`PluginCore::stop_trouble`] is not. Stops placed outside count.

@@ -2,8 +2,9 @@
 
 use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
-    CLOSE_LAST_SEEN, CLOSE_NO_STOP, CLOSE_PAIR, CLOSE_STOP_NOT_KNOWN, CLOSE_UNSETTLED,
-    NO_STOP_NO_LINK, NO_STOP_ORDER, STOP_COMING, STOP_NOT_KNOWN, STOP_SHORT as SHORT,
+    CLOSE_LAST_SEEN, CLOSE_NO_STOP, CLOSE_PAIR, CLOSE_POSITION_NOT_KNOWN, CLOSE_STOP_NOT_KNOWN,
+    CLOSE_UNSETTLED, NO_STOP_NO_LINK, NO_STOP_ORDER, STOP_COMING, STOP_NOT_KNOWN,
+    STOP_SHORT as SHORT,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -468,4 +469,204 @@ fn read_apart() -> Rig {
     rig.after(0);
     assert!(rig.core.pair_is_apart());
     rig
+}
+
+/// `rig` with its entry filled while the chart shows the other contract.
+fn fills_away((mut rig, placed): (Rig, quantick_plugin_protocol::OrderPlace)) -> Rig {
+    rig.press(|core| core.set_symbol(OTHER_CHART));
+    rig.order(report(&placed, OrderStatus::Filled, 2));
+    rig
+}
+
+/// The words of a close, behind the contract.
+fn held(rig: &Rig) -> Option<String> {
+    let words = rig.core.close_warning()?;
+    let said = words.strip_prefix(&format!("{}: ", crate::rig::SYMBOL));
+    Some(said.unwrap_or(&words).to_owned())
+}
+
+/// Long 2 with its stop, and a limit on `side` resting beside it.
+fn with_a_limit(side: Side, quantity: i64) -> (Rig, [OrderReport; 2]) {
+    let (mut rig, set) = protected(2, stop_only());
+    let price = crate::rig::PRICE + if side == Side::Buy { -50 } else { 50 };
+    let (_, placed) = rig.submit(OrderIntent::limit(side, dec(quantity), dec(price)));
+    rig.order(report(&placed, OrderStatus::Working, 0));
+    let stop = crate::protect::rows(&set, OrderStatus::Working).remove(0);
+    (rig, [stop, report(&placed, OrderStatus::Filled, quantity)])
+}
+
+fn limit_fills_away(side: Side, quantity: i64) -> Rig {
+    let (rig, [_, fill]) = with_a_limit(side, quantity);
+    let mut rig = away(rig);
+    rig.order(fill);
+    rig
+}
+
+/// Long 4 with no stop, and 2 of it sold away by a limit. The net of 2 comes
+/// inferred after the fill, or stated before it.
+fn half_sold_away(inferred: bool) -> Rig {
+    let mut rig = holding(4);
+    let limit = OrderIntent::limit(Side::Sell, dec(2), dec(crate::rig::PRICE + 50));
+    let (_, placed) = rig.submit(limit);
+    rig.order(report(&placed, OrderStatus::Working, 0));
+    let mut rig = away(rig);
+    let net = PluginToHostMsg::PositionReport(PositionReport {
+        inferred,
+        ..position(2)
+    });
+    let fill = report(&placed, OrderStatus::Filled, 2);
+    if inferred {
+        rig.order(fill);
+        rig.say(net);
+    } else {
+        rig.say(net);
+        rig.order(fill);
+    }
+    rig
+}
+
+fn stop_fills_away() -> Rig {
+    let (rig, set) = protected(2, stop_only());
+    let mut rig = away(rig);
+    let role = quantick_plugin_protocol::OrderRole::Stop;
+    rig.order(leg(&set, role, OrderStatus::Filled, 2));
+    rig
+}
+
+/// A limit that fills on the chart shown, after the position was taken as said.
+fn counted_add() -> Rig {
+    let (rig, [stop, fill]) = with_a_limit(Side::Buy, 1);
+    let mut rig = away(rig);
+    rig.press(|core| core.set_symbol(CHART));
+    let resting = OrderReport {
+        status: OrderStatus::Working,
+        filled: dec(0),
+        avg_price: None,
+        ..fill.clone()
+    };
+    rig.next_snapshot_of(&[stop, resting], 2);
+    rig.order(fill);
+    rig
+}
+
+/// The net that has the fill comes before the fill. The chart leaves at once, or
+/// after the next list.
+fn net_first(read_since: bool) -> Rig {
+    let (mut rig, placed) = entry_in_flight();
+    rig.say(PluginToHostMsg::PositionReport(position(2)));
+    rig.order(report(&placed, OrderStatus::Filled, 2));
+    let set = rig.sets()[0].clone();
+    let rows = crate::protect::rows(&set, OrderStatus::Working);
+    for row in rows.clone() {
+        rig.order(row);
+    }
+    if read_since {
+        rig.next_snapshot_of(&rows, 2);
+    }
+    away(rig)
+}
+
+#[test]
+fn a_close_holds_for_a_fill_the_broker_said_no_net_for() {
+    let last_seen = Some(CLOSE_LAST_SEEN);
+    let mut limit = holding(0);
+    let intent = OrderIntent::limit(Side::Buy, dec(2), dec(crate::rig::PRICE - 50));
+    let (_, placed) = limit.submit(intent);
+    limit.order(report(&placed, OrderStatus::Working, 0));
+    let left_before_the_line = away(filled_with_a_stop());
+    let mut said_flat = fills_away(entry_in_flight());
+    said_flat.say(PluginToHostMsg::PositionReport(position(0)));
+    let mut inferred = fills_away(entry_in_flight());
+    inferred.say(PluginToHostMsg::PositionReport(PositionReport {
+        inferred: true,
+        ..position(0)
+    }));
+    let cases = [
+        ("inferred flat since", inferred, last_seen),
+        (
+            "add beyond the stop",
+            limit_fills_away(Side::Buy, 1),
+            last_seen,
+        ),
+        (
+            "a limit closed it away",
+            limit_fills_away(Side::Sell, 2),
+            None,
+        ),
+        ("the stop filled away", stop_fills_away(), last_seen),
+        (
+            "inferred net after an exit",
+            half_sold_away(true),
+            last_seen,
+        ),
+        (
+            "stated net before the exit",
+            half_sold_away(false),
+            last_seen,
+        ),
+        ("add already counted, shown", counted_add(), last_seen),
+        ("net before the fill, left", net_first(false), last_seen),
+        ("net before the fill, read since", net_first(true), None),
+        ("filled away", fills_away(entry_in_flight()), last_seen),
+        ("limit filled away", fills_away((limit, placed)), last_seen),
+        ("left before the net", left_before_the_line, last_seen),
+        ("the broker said flat since", said_flat, None),
+    ];
+    let said = cases.each_ref().map(|(case, rig, _)| (*case, held(rig)));
+    let wanted = cases
+        .each_ref()
+        .map(|(case, _, said)| (*case, said.map(str::to_owned)));
+    assert_eq!(said, wanted);
+}
+
+#[test]
+fn a_close_holds_for_a_position_never_known() {
+    let mut rig = Rig::unconnected(crate::rig::config());
+    rig.connect(LOGIN);
+    rig.say(PluginToHostMsg::PositionReport(no_net()));
+    let said = held(&rig);
+    assert_eq!(said.as_deref(), Some(CLOSE_POSITION_NOT_KNOWN));
+}
+
+#[test]
+fn a_cancel_never_answered_is_settled_only_by_a_later_list() {
+    let (mut rig, set) = protected(2, stop_only());
+    set_levels(&mut rig, Bracket::none());
+    // Asked for before the time-out.
+    rig.say(PluginToHostMsg::PositionReport(position(3)));
+    let early = *rig.asked().last().expect("asked");
+    rig.wait_out();
+    rig.cancel(quantick_trading::OrderId(2));
+    assert_eq!(rig.cancels().len(), 2);
+    let request = rig.cancels()[1].0;
+    rig.result(request, Some("no such order"));
+    let bare = |rig: &Rig| held(rig).is_some_and(|said| said.ends_with(CLOSE_NO_STOP));
+    assert!(bare(&rig), "a second cancel settles nothing");
+    let rows = crate::protect::rows(&set, OrderStatus::Working);
+    rig.answer_to(early, crate::rig::SYMBOL, &rows, position(2), true);
+    assert!(bare(&rig), "a list asked for before the time-out");
+    rig.after(1_000);
+    rig.answer(&rows, position(2), false);
+    assert!(bare(&rig), "an incomplete list");
+    rig.next_snapshot_of(&rows, 2);
+    assert_eq!(rig.core.close_warning(), None);
+}
+
+#[test]
+fn a_close_says_an_unlinked_pair_on_a_contract_left() {
+    let rig = away(read_apart());
+    assert_eq!(held(&rig).as_deref(), Some(CLOSE_PAIR));
+}
+
+#[test]
+fn a_fill_after_the_chart_left_gets_its_stop_on_return_only() {
+    let (mut rig, placed) = entry_in_flight();
+    rig.press(|core| core.set_symbol(OTHER_CHART));
+    rig.order(report(&placed, OrderStatus::Filled, 2));
+    rig.after(1_000);
+    rig.wait_out();
+    assert_eq!(rig.sets().len(), 0);
+    rig.press(|core| core.set_symbol(CHART));
+    rig.next_snapshot(2);
+    assert_eq!(rig.sets().len(), 1);
 }

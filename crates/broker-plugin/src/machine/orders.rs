@@ -131,8 +131,9 @@ pub(super) struct Tracked {
     pub(super) cancelled: bool,
     /// That of a protective order was refused or never answered.
     pub(super) cancel_failed: bool,
-    /// The last cancel of it was never answered.
-    pub(super) cancel_unanswered: bool,
+    /// A cancel of it was never answered, and no snapshot asked for above this
+    /// number has listed it as working since: it may be gone.
+    pub(super) cancel_unanswered: Option<u64>,
     /// The position was taken as the plugin said it since this was known, so it may
     /// include a fill that is reported later.
     pub(super) maybe_counted: bool,
@@ -393,7 +394,7 @@ impl PluginCore {
             venue_ref: None,
             cancelled: false,
             cancel_failed: false,
-            cancel_unanswered: false,
+            cancel_unanswered: None,
             maybe_counted: false,
             armed: false,
             triggered: false,
@@ -498,6 +499,22 @@ impl PluginCore {
             return;
         };
         if report.filled > one.said_filled {
+            let new = report
+                .filled
+                .saturating_sub(one.said_filled.max(one.filled));
+            let entry = one.role == wire::OrderRole::Entry;
+            // An exit alone opens nothing to speak of.
+            let open = self
+                .open_on
+                .get(&one.symbol)
+                .is_some_and(|net| !net.is_zero());
+            if !new.is_zero() && (entry || open || self.unnetted.contains_key(&one.symbol)) {
+                let net = self.unnetted.entry(one.symbol.clone()).or_default();
+                *net = net.saturating_add(match one.order.side {
+                    Side::Buy => new,
+                    Side::Sell => -new,
+                });
+            }
             one.said_filled = report.filled;
             if !here {
                 // Who acknowledges what is open there did not read of this fill yet.
@@ -686,7 +703,6 @@ impl PluginCore {
             return vec![VenueEvent::Rejected(RejectReason::UnknownOrder(id))];
         };
         (one.cancelled, one.cancel_failed) = (true, false);
-        one.cancel_unanswered = false;
         let (account, tag) = (one.account.clone(), one.tag.clone());
         let request = self.take_request(sent_ms);
         self.cancels.insert(request, (id, sent_ms));
@@ -729,7 +745,7 @@ impl PluginCore {
     /// Stop waiting for the cancels sent [`super::WAIT_MS`] before `now_ms`, or
     /// for all. The orders themselves are as known as before.
     pub(super) fn drop_cancels(&mut self, now_ms: Option<i64>, events: &mut Vec<VenueEvent>) {
-        let orders = &mut self.orders;
+        let (orders, asked) = (&mut self.orders, self.last_request);
         self.cancels.retain(|_, (id, sent_ms)| {
             let over = now_ms.is_none_or(|now_ms| waited(*sent_ms, now_ms));
             if over {
@@ -739,11 +755,24 @@ impl PluginCore {
                 }));
                 if let Some(one) = orders.get_mut(id) {
                     one.cancel_failed = one.is_protective();
-                    one.cancel_unanswered = true;
+                    one.cancel_unanswered = Some(asked);
                 }
             }
             !over
         });
+    }
+
+    /// A complete list asked for after a cancel timed out still has the order working.
+    pub(super) fn keep_a_stop_listed(&mut self, request: u64, tag: &str, row: &OrderReport) {
+        let named = self.named.as_ref();
+        let listed = |one: &&mut Tracked| one.tag == tag && one.is_on(named) && one.is_as_said(row);
+        let working = Stage::Queued.after(row.status) == Stage::Working;
+        if let Some(one) = self.orders.values_mut().find(listed)
+            && working
+            && one.cancel_unanswered.is_some_and(|asked| request > asked)
+        {
+            one.cancel_unanswered = None;
+        }
     }
 
     // --- doubts -----------------------------------------------------------

@@ -22,8 +22,8 @@ mod readout;
 
 pub use amend::{CHANGE_PENDING, NOT_CONFIRMED};
 pub use bare::{
-    CLOSE_LAST_SEEN, CLOSE_NO_STOP, CLOSE_PAIR, CLOSE_STOP_NOT_KNOWN, CLOSE_UNSETTLED,
-    NO_STOP_NO_LINK, NO_STOP_ORDER, STOP_NOT_KNOWN, STOP_SHORT,
+    CLOSE_LAST_SEEN, CLOSE_NO_STOP, CLOSE_PAIR, CLOSE_POSITION_NOT_KNOWN, CLOSE_STOP_NOT_KNOWN,
+    CLOSE_UNSETTLED, NO_STOP_NO_LINK, NO_STOP_ORDER, STOP_NOT_KNOWN, STOP_SHORT,
 };
 pub use exit::{
     CLOSE_COVERED, CLOSE_FLAT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT, CLOSE_SETTLING, CLOSE_TURNED,
@@ -233,6 +233,9 @@ pub struct PluginCore {
     lost: bool,
     /// The contracts where the account named has something open, as last known.
     open_on: BTreeMap<String, Decimal>,
+    /// By contract, what our orders filled, bought positive, since the broker
+    /// stated a net there.
+    unnetted: BTreeMap<String, Decimal>,
     /// The orders of ours that were first heard of when they had filled and ended.
     ended_unseen: BTreeSet<String>,
 
@@ -291,6 +294,7 @@ impl PluginCore {
             proven: false,
             lost: false,
             open_on: BTreeMap::new(),
+            unnetted: BTreeMap::new(),
             ended_unseen: BTreeSet::new(),
             mark: None,
             mark_heard_ms: None,
@@ -842,6 +846,7 @@ impl PluginCore {
             events.push(VenueEvent::Notice(VenueNotice::AccountChanged));
             self.leave_place(events);
             self.open_on.clear();
+            self.unnetted.clear();
             self.protection.wants.clear();
             self.ended_unseen.clear();
             self.halt.checked.clear();
@@ -862,7 +867,7 @@ impl PluginCore {
         complete: bool,
         events: &mut Vec<VenueEvent>,
     ) {
-        self.on_rows(rows, position, events);
+        self.on_rows(complete.then_some(request), rows, position, events);
         if !complete {
             self.on_position(position);
             self.sweep(&position.symbol, position.net, false, events);
@@ -905,18 +910,23 @@ impl PluginCore {
 
     fn on_rows(
         &mut self,
+        listed: Option<u64>,
         rows: &[OrderReport],
         position: &PositionReport,
         events: &mut Vec<VenueEvent>,
     ) {
-        self.note_net(position);
         for row in rows {
             self.note_order(row);
             if let Some(tag) = tag_of(row) {
                 self.move_adopted(tag, row);
                 self.on_order(tag, row, events);
+                if let Some(request) = listed {
+                    self.keep_a_stop_listed(request, tag, row);
+                }
             }
         }
+        // Last, as this net counts what the rows filled.
+        self.note_net(position);
     }
 
     // --- the market -------------------------------------------------------
