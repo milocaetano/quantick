@@ -138,17 +138,51 @@ pub fn installed(id: &str) -> Option<(PluginManifest, PathBuf)> {
 /// name the user knows it by. Asked while painting: nothing is read or copied
 /// beyond the name.
 pub fn replay_provider(provider: &str) -> (bool, String) {
+    with_manifest(provider, |manifest, found| {
+        // One nothing is known of goes by its own id, not the stand-in's name.
+        let known = found || manifest.id == provider;
+        let name = known.then_some(&manifest.name);
+        let name = name.map_or_else(|| provider.to_owned(), Clone::clone);
+        (manifest.replay.is_some(), name)
+    })
+}
+
+/// Read `provider`'s manifest, installed or built in: whether it was found, or
+/// is the stand-in.
+fn with_manifest<T>(provider: &str, read: impl FnOnce(&PluginManifest, bool) -> T) -> T {
     let guard = installed_plugins()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let listed = || guard.values().find(|(one, _)| one.answers(provider));
     let found = guard.get(provider).or_else(listed).map(|(one, _)| one);
     let manifest = found.unwrap_or_else(|| provider_manifest(provider));
-    // One nothing is known of goes by its own id, not the stand-in's name.
-    let known = found.is_some() || manifest.id == provider;
-    let name = known.then_some(&manifest.name);
-    let name = name.map_or_else(|| provider.to_owned(), Clone::clone);
-    (manifest.replay.is_some(), name)
+    read(manifest, found.is_some())
+}
+
+/// What `provider`'s feed takes, when it would not take `symbol`.
+#[must_use]
+pub fn refused_symbol(provider: &str, symbol: &str) -> Option<String> {
+    with_manifest(provider, |manifest, _| {
+        manifest.refused_symbol(provider, symbol)
+    })
+}
+
+/// `symbol` as `provider`'s feed reads it, `None` when it would not take it.
+/// A feed's own suffix is read in whatever case it was typed.
+#[must_use]
+pub fn taken_symbol(provider: &str, symbol: &str) -> Option<String> {
+    let cased = with_manifest(provider, |manifest, _| {
+        let own = manifest.feeds.iter().find(|feed| feed.id == provider);
+        let suffix = own.and_then(|feed| feed.symbol_suffix.as_deref())?;
+        let at = symbol.len().checked_sub(suffix.len())?;
+        let (stem, end) = (symbol.get(..at)?, symbol.get(at..)?);
+        let typed = end.eq_ignore_ascii_case(suffix);
+        typed.then(|| format!("{}{suffix}", stem.to_ascii_uppercase()))
+    });
+    let symbol = cased.unwrap_or_else(|| symbol.to_owned());
+    refused_symbol(provider, &symbol)
+        .is_none()
+        .then_some(symbol)
 }
 
 /// Spawn a live [`FeedHandle`] for `symbol` backed by the installed plugin
