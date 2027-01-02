@@ -7,6 +7,7 @@
 //! plugin process, and automatically shuts it down when the last tab closes.
 
 use quantick_engine::invariant::Invariant;
+use quantick_workspace::market_list::{MissingPlugin, PluginMissing};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -138,17 +139,51 @@ pub fn installed(id: &str) -> Option<(PluginManifest, PathBuf)> {
 /// name the user knows it by. Asked while painting: nothing is read or copied
 /// beyond the name.
 pub fn replay_provider(provider: &str) -> (bool, String) {
+    with_manifest(provider, |manifest, found| {
+        // One nothing is known of goes by its own id, not the stand-in's name.
+        let known = found || manifest.id == provider;
+        let name = known.then_some(&manifest.name);
+        let name = name.map_or_else(|| provider.to_owned(), Clone::clone);
+        (manifest.replay.is_some(), name)
+    })
+}
+
+/// Read `provider`'s manifest, installed or built in: whether it was found, or
+/// is the stand-in.
+fn with_manifest<T>(provider: &str, read: impl FnOnce(&PluginManifest, bool) -> T) -> T {
     let guard = installed_plugins()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let listed = || guard.values().find(|(one, _)| one.answers(provider));
     let found = guard.get(provider).or_else(listed).map(|(one, _)| one);
     let manifest = found.unwrap_or_else(|| provider_manifest(provider));
-    // One nothing is known of goes by its own id, not the stand-in's name.
-    let known = found.is_some() || manifest.id == provider;
-    let name = known.then_some(&manifest.name);
-    let name = name.map_or_else(|| provider.to_owned(), Clone::clone);
-    (manifest.replay.is_some(), name)
+    read(manifest, found.is_some())
+}
+
+/// What `provider`'s feed takes, when it would not take `symbol`.
+#[must_use]
+pub fn refused_symbol(provider: &str, symbol: &str) -> Option<String> {
+    with_manifest(provider, |manifest, _| {
+        manifest.refused_symbol(provider, symbol)
+    })
+}
+
+/// `symbol` as `provider`'s feed reads it, `None` when it would not take it.
+/// A feed's own suffix is read in whatever case it was typed.
+#[must_use]
+pub fn taken_symbol(provider: &str, symbol: &str) -> Option<String> {
+    let cased = with_manifest(provider, |manifest, _| {
+        let own = manifest.feeds.iter().find(|feed| feed.id == provider);
+        let suffix = own.and_then(|feed| feed.symbol_suffix.as_deref())?;
+        let at = symbol.len().checked_sub(suffix.len())?;
+        let (stem, end) = (symbol.get(..at)?, symbol.get(at..)?);
+        let typed = end.eq_ignore_ascii_case(suffix);
+        typed.then(|| format!("{}{suffix}", stem.to_ascii_uppercase()))
+    });
+    let symbol = cased.unwrap_or_else(|| symbol.to_owned());
+    refused_symbol(provider, &symbol)
+        .is_none()
+        .then_some(symbol)
 }
 
 /// Spawn a live [`FeedHandle`] for `symbol` backed by the installed plugin
@@ -363,6 +398,15 @@ pub fn spawn_with_hub(symbol: &str, hub: &PluginSessionHub) -> FeedHandle {
     }
 }
 
+/// The providers with no running plugin, as the launch read them.
+static MISSING: OnceLock<BTreeMap<String, MissingPlugin>> = OnceLock::new();
+
+/// Say why each provider has no running plugin, for the notice of
+/// [`spawn_unconfigured`]; any other is said not to be installed.
+pub fn configure_missing_plugins(missing: impl IntoIterator<Item = (String, MissingPlugin)>) {
+    let _ = MISSING.set(missing.into_iter().collect());
+}
+
 /// Return an honest unconfigured [`FeedHandle`] carrying a
 /// [`FeedNotice::Attention`] when no installed manifest is available for
 /// `plugin_id`.
@@ -373,15 +417,18 @@ pub fn spawn_unconfigured(plugin_id: &str, symbol: &str) -> FeedHandle {
     let (notices_tx, notices) = mpsc::channel(4);
     let (commands, _commands_rx) = mpsc::channel(1);
 
-    // The chart shows only the headline, so it says how to turn it on.
-    let headline = format!(
-        "Plugin '{plugin_id}' for {symbol} is off or not installed: turn it on in the plugin \
-         list, then restart"
+    let told = MISSING.get().and_then(|missing| missing.get(plugin_id));
+    let advice = told.map_or_else(
+        || {
+            let plugin = plugin_id.to_owned();
+            let why = PluginMissing::NotInstalled;
+            MissingPlugin { plugin, why }.advice()
+        },
+        MissingPlugin::advice,
     );
-    let next_step = format!(
-        "Turn '{plugin_id}' on in the plugin list (or install it), then restart quantick; or pick \
-         another feed."
-    );
+    // The chart shows only the headline, so it says what to do.
+    let headline = format!("{symbol}: {advice}");
+    let next_step = format!("{advice}; or pick another feed.");
     let _ = notices_tx.try_send(FeedNotice::attention(headline, next_step));
 
     FeedHandle {

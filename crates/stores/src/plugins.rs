@@ -20,6 +20,7 @@ use std::sync::OnceLock;
 
 use quantick_sources::config::built_in_providers;
 use quantick_sources::plugin::{PluginFeed, PluginManifest, validate_plugin_id};
+use quantick_workspace::market_list::{MissingPlugin, PluginMissing};
 use serde::{Deserialize, Serialize};
 
 /// Filename of each plugin's static manifest inside its install directory.
@@ -75,6 +76,26 @@ static ROOT: OnceLock<PathBuf> = OnceLock::new();
 
 /// The folder of the plugins quantick ships, set once by the launch.
 static SHIPPED_ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// The providers the loaded config's feeds name, each with its first feed's
+/// name, whether or not anything here answers for them.
+static NAMED: OnceLock<Vec<(String, String)>> = OnceLock::new();
+
+/// [`NAMED`]; empty before the launch loaded the config.
+#[must_use]
+pub fn named_providers() -> &'static [(String, String)] {
+    NAMED.get().map_or(&[], Vec::as_slice)
+}
+
+pub(crate) fn set_named_providers<'a>(feeds: impl Iterator<Item = (&'a str, &'a str)>) {
+    let mut named: Vec<(String, String)> = Vec::new();
+    for (provider, name) in feeds {
+        if !named.iter().any(|(seen, _)| seen == provider) {
+            named.push((provider.to_owned(), name.to_owned()));
+        }
+    }
+    let _ = NAMED.set(named);
+}
 
 /// Name the folder of the shipped plugins, for every later discovery.
 pub fn set_shipped_root(root: PathBuf) {
@@ -375,6 +396,41 @@ impl PluginRegistry {
         self.installed
             .iter()
             .any(|plugin| plugin.manifest.answers(id))
+    }
+
+    /// Why no feed of `provider` can stream, from what is installed and
+    /// switched; `None` when an enabled plugin answers it. A built-in provider
+    /// switched off has no feeds left to ask for.
+    #[must_use]
+    pub fn missing(&self, provider: &str) -> Option<MissingPlugin> {
+        let installed = self.installed.iter();
+        let answers: Vec<&InstalledPlugin> = installed
+            .filter(|plugin| plugin.manifest.answers(provider))
+            .collect();
+        if answers.iter().any(|one| self.is_on(&one.manifest.id)) {
+            return None;
+        }
+        let own = answers.iter().find(|one| one.manifest.id == provider);
+        if let Some(off) = own.or_else(|| answers.first()) {
+            return Some(MissingPlugin {
+                plugin: off.manifest.name.clone(),
+                why: PluginMissing::Off,
+            });
+        }
+        if built_in_providers().iter().any(|one| one.id == provider) {
+            return None;
+        }
+        let mut problems = self.diagnostics.iter();
+        let unread = problems.any(|problem| {
+            !problem.path.ends_with(PLUGINS_STATE_FILE) && !self.loaded(&problem.path)
+        });
+        Some(MissingPlugin {
+            plugin: provider.to_owned(),
+            why: match unread {
+                true => PluginMissing::Unreadable,
+                false => PluginMissing::NotInstalled,
+            },
+        })
     }
 
     /// The built-in providers, each with whether it is on. An installed plugin

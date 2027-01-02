@@ -14,6 +14,56 @@ pub enum VenueKind {
     ComingSoon,
 }
 
+/// Why a venue's markets cannot stream in this run: its broker's plugin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginMissing {
+    /// Installed and switched off.
+    Off,
+    NotInstalled,
+    /// None answers, and a plugin folder there could not be read.
+    Unreadable,
+}
+
+impl PluginMissing {
+    /// What a row says.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "plugin off",
+            Self::NotInstalled | Self::Unreadable => "not installed",
+        }
+    }
+}
+
+/// A venue's missing plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingPlugin {
+    /// The installed plugin's name when it is off, else the venue's provider.
+    pub plugin: String,
+    pub why: PluginMissing,
+}
+
+impl MissingPlugin {
+    /// What to do about it.
+    #[must_use]
+    pub fn advice(&self) -> String {
+        let name = &self.plugin;
+        let state = match self.why {
+            PluginMissing::Off => {
+                return format!(
+                    "Plugin '{name}' is off: turn it on in the plugin list, then restart quantick"
+                );
+            }
+            PluginMissing::NotInstalled => "is not installed",
+            PluginMissing::Unreadable => "is not installed, or its folder could not be read",
+        };
+        format!(
+            "The plugin for '{name}' {state}: put its folder in the plugins folder of \
+             quantick's data folder, then restart quantick"
+        )
+    }
+}
+
 /// One configured feed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Venue {
@@ -27,6 +77,8 @@ pub struct Venue {
     pub bar: Option<String>,
     /// Whether a market here waits on a terminal bridge before it streams.
     pub bridged: bool,
+    /// Why nothing here streams; `None` when it can.
+    pub missing: Option<MissingPlugin>,
 }
 
 /// One market the config offers.

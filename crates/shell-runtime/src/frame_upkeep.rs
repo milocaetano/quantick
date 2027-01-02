@@ -40,13 +40,14 @@ pub fn listed_markets<H: Lend<MarketPalette> + ?Sized>(host: &mut H) -> MarketSn
 
 /// The list the palette surface draws this frame: none while it is closed and
 /// no hook asks. With the palette open on `query`, what the plugins say of it;
-/// closed, the search ends.
+/// closed, the search ends, unless the replay page's field is asking it.
 pub fn palette_markets<H: Lend<MarketPalette> + ?Sized>(
     host: &mut H,
     hooks_pending: bool,
     query: Option<&str>,
+    field_open: bool,
 ) -> Option<MarketSnapshot> {
-    if query.is_none() {
+    if query.is_none() && !field_open {
         quantick_feed::plugin_search::close();
     }
     let mut listed = (hooks_pending || query.is_some()).then(|| listed_markets(host))?;

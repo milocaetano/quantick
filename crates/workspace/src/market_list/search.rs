@@ -61,7 +61,7 @@ fn list_groups(world: &MarketWorld<'_>, query: &str) -> Vec<MarketGroup> {
         let adds = world
             .venues
             .iter()
-            .filter(|venue| venue.kind == VenueKind::Live)
+            .filter(|venue| venue.kind == VenueKind::Live && venue.missing.is_none())
             .map(|venue| add_row(venue, query))
             .collect();
         // What the venues answered comes before adding the text blind.

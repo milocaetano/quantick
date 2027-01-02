@@ -143,6 +143,16 @@ pub enum MarketKind {
     ComingSoon,
 }
 
+/// Why a venue cannot stream in this run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MarketPluginMissing {
+    /// Its plugin is installed and switched off.
+    PluginOff,
+    /// Not installed, or its folder could not be read.
+    NotInstalled,
+}
+
 /// What a row says about its market, by its `state` name.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -182,6 +192,10 @@ pub struct MarketListRow {
     /// The trader added it; `catalog.remove` can take it back out.
     pub user_added: bool,
     pub status: MarketListStatus,
+    /// Present when the venue's plugin is off or not installed: `market.open`
+    /// opens no tab on the row, whatever `status` says; one open is focused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_missing: Option<MarketPluginMissing>,
     /// The bar `market.open` opens it on when none is named; absent when a
     /// new tab takes `inherited_bar`.
     #[serde(skip_serializing_if = "Option::is_none")]

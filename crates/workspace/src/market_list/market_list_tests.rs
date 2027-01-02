@@ -8,6 +8,7 @@ fn venue(feed_id: &str, name: &str, chip: char, kind: VenueKind, bar: Option<&st
         kind,
         bar: bar.map(str::to_owned),
         bridged: feed_id == "b3",
+        missing: None,
     }
 }
 
@@ -1116,4 +1117,56 @@ mod palette_tests {
         palette.set_query(">");
         assert_eq!(palette.submit(&fixture.list(">"), false), None);
     }
+}
+
+/// The fixture with acme's plugin not installed.
+fn without_acme() -> Fixture {
+    let mut fixture = Fixture::new();
+    let acme = (fixture.venues.iter_mut()).find(|venue| venue.feed_id == "acme");
+    let why = PluginMissing::NotInstalled;
+    let plugin = "acme".to_owned();
+    acme.expect("acme").missing = Some(MissingPlugin { plugin, why });
+    fixture
+}
+
+#[test]
+fn enter_says_what_to_do_when_every_match_is_blocked() {
+    let fixture = without_acme();
+    let mut palette = MarketPalette::opened("acme", None);
+    let listing = palette.listing(&fixture.world());
+    assert_eq!(palette.submit(&listing, false), None);
+    assert!(palette.refusal().is_some());
+    assert_eq!(palette.primary_label(&listing), "Cannot open");
+}
+
+#[test]
+fn an_open_tab_of_a_missing_plugin_is_still_focused_and_only_opening_is_refused() {
+    let mut fixture = without_acme();
+    fixture.open = vec![open(7, 1, "acme", "BTC")];
+    let listing = fixture.list("acme");
+    let row = (listing.rows().find(|row| row.symbol == "BTC")).expect("the row");
+    assert_eq!(row.status, MarketStatus::OpenTab(1));
+    let focus = PrimaryAction::Focus {
+        tab_id: 7,
+        position: 1,
+    };
+    assert_eq!(primary_action(row, "tick:50", "Default"), Some(focus));
+    assert_eq!(
+        primary_action(row, "tick:10", "Default"),
+        None,
+        "a second tab"
+    );
+    let snapshot = MarketSnapshot {
+        venues: fixture.venues.clone(),
+        markets: fixture.markets.clone(),
+        open: fixture.open.clone(),
+        workspaces: vec!["Default".to_owned()],
+        ..MarketSnapshot::default()
+    };
+    let choose = |bar: &str| {
+        let bar = Some(bar.to_owned());
+        snapshot.choice(("acme", "BTC"), bar, None, false)
+    };
+    assert!(choose("tick:50").is_ok(), "the tab it focuses");
+    assert!(choose("tick:10").is_err(), "a second tab");
 }

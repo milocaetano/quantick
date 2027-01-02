@@ -27,16 +27,7 @@ impl AppConfig {
         let installed = registry.installed();
         // A plugin's feed runs while an installed plugin that answers is on.
         let runs = |feed: &FeedConfig| {
-            let provider = feed.provider.as_str();
-            let answering = installed.iter();
-            let mut answers = answering
-                .filter(|one| one.manifest.answers(provider))
-                .peekable();
-            let answered = match answers.peek() {
-                None => !feed.is_plugin(),
-                Some(_) => answers.any(|one| registry.is_on(&one.manifest.id)),
-            };
-            registry.is_on(provider) && answered
+            registry.is_on(&feed.provider) && registry.missing(&feed.provider).is_none()
         };
         // Its feed stays listed, so that its chart can say the plugin is off;
         // a switch of one offered feed alone takes that feed out.

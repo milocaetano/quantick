@@ -366,9 +366,10 @@ mod lifecycle {
             });
             page_window(&mut registry.replay_browser, ctx);
         });
+        let row = registry.replay_browser.model_state.saved_days[0].line("");
         assert!(
-            text_position(&output, "WINJ26").is_some(),
-            "the completed scan offers its market on the same frame"
+            text_position(&output, &row).is_some(),
+            "the completed scan lists its day on the same frame"
         );
         assert!(
         response.model_effects.iter().all(
