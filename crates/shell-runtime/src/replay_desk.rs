@@ -154,6 +154,7 @@ pub fn day_end(
         provider: provider.clone(),
         symbol: symbol.to_owned(),
         play: day.is_some(),
+        paused: state.opens_paused,
         day,
     };
     let ours = page && panel.provider == provider;
@@ -297,7 +298,7 @@ pub fn fetch(
     }
     if let Some(day) = ask.day.as_deref() {
         if let Some(path) = play_now {
-            apply(state, io, Intent::WantPlay);
+            apply(state, io, Intent::WantPlay(ask.paused));
             apply(state, io, Intent::Landed(path));
         } else {
             let picked = BTreeSet::from([day.to_owned()]);
@@ -305,7 +306,7 @@ pub fn fetch(
             selection.press(day, &picked, false, false);
             if ask.play {
                 io.get_data.download_and_play(&state.folder);
-                apply(state, io, Intent::WantPlay);
+                apply(state, io, Intent::WantPlay(ask.paused));
             } else {
                 io.get_data.download(&state.folder);
             }

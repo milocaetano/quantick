@@ -20,6 +20,8 @@ use quantick_ui_model::{
     replay_browser::{Effects, Intent, Model, State},
 };
 use std::sync::Arc;
+#[path = "replay_browser/calendar.rs"]
+mod calendar;
 #[path = "replay_browser/page.rs"]
 mod page;
 

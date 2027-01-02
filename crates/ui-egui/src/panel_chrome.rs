@@ -120,6 +120,26 @@ pub(crate) fn panel_footer<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)
     plate(ui, chrome::FOOTER, reach, CornerRadius::ZERO, add)
 }
 
+/// A footer that closes the panel: [`panel_footer`] reaching down across
+/// the bottom margin too.
+pub(crate) fn panel_foot<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let reach = [PANEL_MARGIN_X_PX, 0.0, PANEL_MARGIN_Y_PX];
+    plate(ui, chrome::FOOTER, reach, CornerRadius::ZERO, add)
+}
+
+/// A [`block`]'s fixed head: a [`band`] that never folds.
+pub(crate) fn block_head<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let top = BLOCK_RADIUS_PX - BLOCK_EDGE_PX;
+    let rounding: egui::CornerRadius = egui::epaint::CornerRadiusF32 {
+        nw: top,
+        ne: top,
+        sw: 0.0,
+        se: 0.0,
+    }
+    .into();
+    plate(ui, chrome::BAND, [0.0; 3], rounding, add)
+}
+
 /// A block's footer plate: the last thing in a [`band`]'s body, reaching
 /// the block's edges and its rounded foot.
 pub(crate) fn block_footer<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {

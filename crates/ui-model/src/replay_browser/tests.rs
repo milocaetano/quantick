@@ -554,7 +554,7 @@ fn a_landed_day_plays_only_where_play_was_pressed() {
         for before_landing in [true, false] {
             let mut state = State::default();
             observe(&mut state, SAME);
-            Model::update(&mut state, Intent::WantPlay);
+            Model::update(&mut state, Intent::WantPlay(false));
             if before_landing {
                 observe(&mut state, change);
             }
@@ -615,4 +615,22 @@ fn saved_days_are_one_row_per_source_symbol_and_day_newest_first() {
             "3.csv WINJ26 · no source · 2026-03-13 · 50 B",
         ]
     );
+}
+
+#[test]
+fn a_paused_choice_governs_the_hands_play_and_never_a_calls() {
+    let mut state = State {
+        folder: "replay".into(),
+        ..State::default()
+    };
+    Model::update(&mut state, Intent::ScanCompleted(library(&["20260313"])));
+    let path = state.library.as_ref().unwrap().sessions[0].path.clone();
+    Model::update(&mut state, Intent::SetOpensPaused(true));
+    Model::update(&mut state, Intent::Play(path.clone()));
+    assert!(!state.autoplay, "the page's Play opens paused");
+    for paused in [false, true] {
+        Model::update(&mut state, Intent::WantPlay(paused));
+        Model::update(&mut state, Intent::Landed(path.clone()));
+        assert_eq!(state.autoplay, !paused, "the press carries its choice");
+    }
 }

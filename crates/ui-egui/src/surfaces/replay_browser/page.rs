@@ -5,28 +5,18 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_engine::civil::{CivilDate, parse_iso_date};
+use quantick_engine::civil::parse_iso_date;
 use quantick_feed::plugin::replay_provider;
-use quantick_feed::replay_desk::{CONTEXT_CHOICES, DayBeforeStage, GetDataPanel, Phase};
-use quantick_paper::report::calendar::month_name;
+use quantick_feed::replay_desk::{CONTEXT_CHOICES, DayBeforeStage, Phase};
 use quantick_replay::download_selection::{DayStatus, prints};
-use quantick_replay::{Library, SessionEntry, clock::SPEEDS, format};
+use quantick_replay::{SessionEntry, format};
 use quantick_ui_model::replay_browser::Intent;
 
-use super::BrowserPaint;
-use crate::replay_view::speed_chip;
+use super::{BrowserPaint, calendar};
 use crate::theme::{self, supporting_label};
 
 /// The Downloaded list's rows on screen; the rest scroll.
 const SAVED_ROWS: f32 = 6.0;
-
-/// A day of the chosen market already in the folder: its file and what it holds.
-fn on_disk(page: &BrowserPaint<'_, '_>, day: &str) -> Option<(PathBuf, String)> {
-    let panel = &page.view.io.get_data;
-    let library = page.session.state().library.as_ref()?;
-    let entry = library.day(&panel.provider, panel.symbol.trim(), day)?;
-    Some((entry.path.clone(), entry.detail_line()))
-}
 
 impl BrowserPaint<'_, '_> {
     /// The drawer's replay page.
@@ -44,19 +34,24 @@ impl BrowserPaint<'_, '_> {
                 self.choose_market(&provider, &symbol);
             }
         }
-        egui::ScrollArea::vertical()
-            .id_salt("replay_page")
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 6.0;
-                self.draw_market(ui);
-                self.draw_calendar(ui);
-                self.draw_actions(ui);
-                // Below the buttons, so that progress never moves them.
-                self.draw_status(ui);
-                self.draw_saved(ui);
-                self.draw_more(ui);
+        // The footer stands at the dock's foot; the rest scrolls above it.
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            self.draw_foot(ui);
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("replay_page")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        self.draw_market(ui);
+                        self.draw_card(ui);
+                        // Below the buttons, so that progress never moves them.
+                        self.draw_status(ui);
+                        self.draw_saved(ui);
+                        self.draw_more(ui);
+                    });
             });
+        });
     }
 
     /// `provider`'s `symbol` becomes the page's market, opened on its latest
@@ -72,7 +67,7 @@ impl BrowserPaint<'_, '_> {
     }
 
     /// Whether the chosen market's provider downloads no days.
-    fn unserved(&self) -> bool {
+    pub(super) fn unserved(&self) -> bool {
         !replay_provider(&self.view.io.get_data.provider).0
     }
 
@@ -130,7 +125,7 @@ impl BrowserPaint<'_, '_> {
         }
     }
 
-    fn draw_calendar(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn draw_calendar(&mut self, ui: &mut egui::Ui) {
         let (mut look_up, mut cancel) = (false, false);
         let unserved = self.unserved();
         let problem = self.session.state().folder_problem();
@@ -140,7 +135,7 @@ impl BrowserPaint<'_, '_> {
         let library = self.session.state().library.as_ref();
         // Nothing to pick from is no calendar, rather than an empty month.
         if days {
-            month_grid(ui, panel, &source, library);
+            calendar::month_grid(ui, panel, &source, library);
         }
         let symbol = panel.symbol.trim();
         // One line of one height, whatever it says: Play stays put.
@@ -254,67 +249,6 @@ impl BrowserPaint<'_, '_> {
         }
         if cancel {
             panel.cancel();
-        }
-    }
-
-    fn draw_actions(&mut self, ui: &mut egui::Ui) {
-        let palette = theme::get(ui.ctx());
-        ui.horizontal(|ui| {
-            muted(ui, "Start at");
-            for speed in SPEEDS {
-                let selected = (self.session.state().speed - speed).abs() < f32::EPSILON;
-                if speed_chip(ui, speed, selected).clicked() {
-                    self.dispatch(Intent::SetSpeed(speed));
-                }
-            }
-        });
-        if let Some(loading) = &self.session.state().loading {
-            ui.horizontal(|ui| crate::loading::inline(ui, &format!("loading {loading}")));
-            return;
-        }
-        let saved =
-            (self.view.io.get_data.days.selection.only()).and_then(|day| on_disk(self, day));
-        // The line is always there, so a pick never moves Play.
-        let line = match &saved {
-            Some((_, detail)) => Some(detail.clone()),
-            None => self.view.io.get_data.estimate_line(),
-        };
-        muted(ui, line.as_deref().unwrap_or(" "));
-        let blocked = if self.unserved() {
-            Some("No download")
-        } else {
-            self.view.io.get_data.download_block()
-        };
-        let saved = saved.map(|(path, _)| path);
-        let (mut play, mut download) = (false, false);
-        ui.horizontal(|ui| {
-            let one = self.view.io.get_data.days.selection.only().is_some();
-            let label = egui::RichText::new("Play").color(palette.replay_plate_ink());
-            let button = egui::Button::new(label).fill(palette.replay_plate());
-            play = ui
-                .add_enabled(saved.is_some() || (one && blocked.is_none()), button)
-                .on_disabled_hover_text(blocked.unwrap_or("Pick one day"))
-                .clicked();
-            let mut button = ui.add_enabled(blocked.is_none(), egui::Button::new("Download"));
-            if saved.is_some() {
-                button = button.on_hover_text("Replaces the saved file");
-            }
-            download = button
-                .on_disabled_hover_text(blocked.unwrap_or_default())
-                .clicked();
-        });
-        if let Some(error) = &self.session.state().error {
-            ui.colored_label(palette.warn(), error);
-        }
-        let folder = self.session.state().folder.clone();
-        match saved {
-            Some(path) if play => self.dispatch(Intent::Play(path)),
-            _ if play => {
-                self.view.io.get_data.download_and_play(&folder);
-                self.dispatch(Intent::WantPlay);
-            }
-            _ if download => self.view.io.get_data.download(&folder),
-            _ => {}
         }
     }
 
@@ -513,84 +447,12 @@ impl BrowserPaint<'_, '_> {
     }
 }
 
-/// One month of the offered days, the saved ones marked; a click picks.
-fn month_grid(
-    ui: &mut egui::Ui,
-    panel: &mut GetDataPanel,
-    source: &str,
-    library: Option<&Library>,
-) {
-    let palette = theme::get(ui.ctx());
-    let shown = panel.month;
-    ui.horizontal(|ui| {
-        if ui.small_button(icons::CARET_LEFT).clicked() {
-            panel.month = shown.offset_months(-1);
-        }
-        let (year, month, _) = shown.ymd();
-        ui.label(format!("{} {year}", month_name(month)));
-        if ui.small_button(icons::CARET_RIGHT).clicked() {
-            panel.month = shown.offset_months(1);
-        }
-    });
-    egui::Grid::new("replay_calendar")
-        .num_columns(7)
-        .spacing([2.0, 2.0])
-        .show(ui, |ui| {
-            for name in ["M", "T", "W", "T", "F", "S", "S"] {
-                muted(ui, name);
-            }
-            ui.end_row();
-            let first = panel.month;
-            for _ in 0..first.weekday() {
-                ui.label("");
-            }
-            let end = first.offset_months(1).day_number();
-            for date in (first.day_number()..end).map(CivilDate::from_day_number) {
-                let iso = date.iso();
-                let number = format!("{:>2}", date.ymd().2);
-                let mut text = egui::RichText::new(number).monospace();
-                if !panel.offers(&iso) {
-                    // A button like its neighbours, so the columns line up.
-                    let cell = egui::Button::selectable(false, text.color(palette.text_muted()));
-                    ui.add_enabled(false, cell);
-                } else {
-                    let saved = panel.days.held.contains(&iso);
-                    if saved {
-                        text = text.color(palette.amber()).underline();
-                    }
-                    let tape = library
-                        .filter(|_| saved)
-                        .and_then(|held| held.day(&panel.provider, panel.symbol.trim(), &iso));
-                    let holed = tape.is_some_and(|entry| entry.holed);
-                    if holed {
-                        text = text.color(palette.warn());
-                    }
-                    let picked = panel.days.selection.contains(&iso);
-                    let cell = ui.selectable_label(picked, text);
-                    let hover = match (holed, saved) {
-                        (true, _) => "saved, with holes",
-                        (_, true) => "saved",
-                        _ => source,
-                    };
-                    if cell.on_hover_text(format!("{iso} · {hover}")).clicked() {
-                        let keys = ui.input(|i| i.modifiers);
-                        let days = panel.shown_days();
-                        (panel.days.selection).press(&iso, &days, keys.command, keys.shift);
-                    }
-                }
-                if date.weekday() == 6 {
-                    ui.end_row();
-                }
-            }
-        });
-}
-
 /// An undated recording's row.
 fn row(entry: &SessionEntry) -> String {
     format!("{}      {}", entry.label(), entry.size_label())
 }
 
-fn muted(ui: &mut egui::Ui, text: &str) {
+pub(super) fn muted(ui: &mut egui::Ui, text: &str) {
     let ink = theme::get(ui.ctx()).text_muted();
     ui.label(egui::RichText::new(text).color(ink).small());
 }

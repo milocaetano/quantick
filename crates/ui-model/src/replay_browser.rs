@@ -28,6 +28,8 @@ pub struct State {
     pub show_format: bool,
     pub speed: f32,
     pub autoplay: bool,
+    /// A Play by hand opens the recording paused.
+    pub opens_paused: bool,
     pub day_before: bool,
     pub day_before_stored: Option<bool>,
     pub stored: Option<String>,
@@ -42,6 +44,7 @@ pub struct State {
     stand: Stand,
     /// The tab a download's Play was pressed in, then the one its file loads for.
     wanted: Option<Stand>,
+    wanted_paused: bool,
     landed: Option<Stand>,
 }
 
@@ -84,6 +87,7 @@ impl Default for State {
             show_format: false,
             speed: 1.0,
             autoplay: false,
+            opens_paused: false,
             day_before: true,
             day_before_stored: None,
             stored: None,
@@ -94,6 +98,7 @@ impl Default for State {
             scan_selection: ScanSelection::First,
             stand: Stand::default(),
             wanted: None,
+            wanted_paused: false,
             landed: None,
         }
     }
@@ -259,9 +264,9 @@ impl State {
     }
 
     /// Open `path`, listed by the last scan or not.
-    fn play(&mut self, path: PathBuf) -> Effects {
+    fn play(&mut self, path: PathBuf, paused: bool) -> Effects {
         self.select_path(&path);
-        self.autoplay = true;
+        self.autoplay = !paused;
         let listed = self.selected_entry().map(SessionEntry::label);
         let label = listed.unwrap_or_else(|| path.display().to_string());
         self.load(path, label)
@@ -380,12 +385,14 @@ pub enum Intent {
     LookUp(String),
     /// Play this recording now.
     Play(PathBuf),
-    /// Play was pressed on a day still to be downloaded.
-    WantPlay,
+    /// Play was pressed on a day still to be downloaded; `true` to open it
+    /// paused.
+    WantPlay(bool),
     /// That day is on disk: play it if the tab still stands as it did.
     Landed(PathBuf),
     SetSpeed(f32),
     SetAutoplay(bool),
+    SetOpensPaused(bool),
     SetShowFormat(bool),
     PickFolder,
     PickerCompleted(Option<String>),
@@ -522,8 +529,11 @@ impl crate::Model for Model {
                     symbol,
                 });
             }
-            Intent::Play(path) => return state.play(path),
-            Intent::WantPlay => state.wanted = Some(state.stand.clone()),
+            Intent::Play(path) => return state.play(path, state.opens_paused),
+            Intent::WantPlay(paused) => {
+                state.wanted = Some(state.stand.clone());
+                state.wanted_paused = paused;
+            }
             Intent::Landed(path) => {
                 let Some(pressed) = state.wanted.take() else {
                     return Effects::default();
@@ -531,13 +541,14 @@ impl crate::Model for Model {
                 if let Some(why) = pressed.refusal(&state.stand) {
                     state.keep_unplayed(why);
                 } else {
-                    let effects = state.play(path);
+                    let effects = state.play(path, state.wanted_paused);
                     state.landed = Some(pressed);
                     return effects;
                 }
             }
             Intent::SetSpeed(speed) => state.speed = speed,
             Intent::SetAutoplay(autoplay) => state.autoplay = autoplay,
+            Intent::SetOpensPaused(paused) => state.opens_paused = paused,
             Intent::SetShowFormat(show) => state.show_format = show,
             Intent::PickFolder => {
                 if !state.picker_pending {

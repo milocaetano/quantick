@@ -27,6 +27,7 @@ fn a_fetch_that_plays_is_refused_over_a_position_and_starts_nothing() {
         symbol: "ABC".into(),
         day: Some("2026-03-16".into()),
         play: true,
+        paused: false,
     };
     let held = Some("a position or order is open");
 
