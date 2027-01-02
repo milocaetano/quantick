@@ -1,6 +1,8 @@
 use super::*;
 use egui_phosphor::regular as icons;
-use quantick_alerts::{Expiration, Frequency, MAX_CONDITIONS, MarketRef, TargetRef, sound};
+use quantick_alerts::{
+    AlertStatus, Expiration, Frequency, MAX_CONDITIONS, MarketRef, TargetRef, Unavailable, sound,
+};
 use quantick_ui_model::alerts::{CUSTOM_EXPIRATION, EXPIRATION_LABELS, market_words, summary};
 
 /// The draft's editor; `draft` is a copy the caller hands back if it changed.
@@ -52,6 +54,10 @@ pub(super) fn draw_editor(
                 for issue in &view.errors {
                     error(ui, &issue.words());
                 }
+            }
+            let saved = book.status_of(draft.spec.id);
+            if let Some(status @ AlertStatus::Suspended(Unavailable::DrawingEnded)) = saved {
+                error(ui, status.label());
             }
             if let Some(message) = surface_error {
                 error(ui, message);

@@ -94,6 +94,9 @@ impl AlertStatus {
                 Unavailable::OutsideTimeDomain => {
                     "Suspended: price is outside the drawing's time range"
                 }
+                Unavailable::DrawingEnded => {
+                    "Suspended: drawing ends before the current bar; make it reach that bar"
+                }
                 Unavailable::InvalidGeometry => "Suspended: drawing geometry is invalid",
                 Unavailable::Hydrating => "Suspended: loading history",
                 Unavailable::ReplayPaused => "Suspended: replay is paused",
@@ -289,6 +292,16 @@ impl AlertBook {
             .iter()
             .filter(|entry| entry.saved.spec.uses_drawing(target))
             .count()
+    }
+
+    /// The state of one definition as of the last observed time.
+    #[must_use]
+    pub fn status_of(&self, id: AlertId) -> Option<AlertStatus> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| entry.saved.spec.id == id)?;
+        Some(entry.status(self.utc_ms))
     }
 
     pub(crate) fn drawing_targets<'a>(

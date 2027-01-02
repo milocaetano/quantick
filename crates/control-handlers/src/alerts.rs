@@ -353,6 +353,10 @@ fn view(value: AlertView) -> Value {
         quantick_alerts::AlertStatus::Paused => ("paused", None),
         quantick_alerts::AlertStatus::Completed => ("completed", None),
         quantick_alerts::AlertStatus::Expired => ("expired", None),
+        // The published reason list is closed: an ended drawing keeps its old one.
+        quantick_alerts::AlertStatus::Suspended(quantick_alerts::Unavailable::DrawingEnded) => {
+            ("suspended", Some("OutsideTimeDomain".to_owned()))
+        }
         quantick_alerts::AlertStatus::Suspended(reason) => {
             ("suspended", Some(format!("{reason:?}")))
         }

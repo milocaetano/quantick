@@ -16,10 +16,11 @@ fn line_value(line: Line, x: f64) -> Result<f64, Unavailable> {
     {
         return Err(Unavailable::InvalidGeometry);
     }
-    if (x < a.coordinate.min(b.coordinate) && !line.extend_left)
-        || (x > a.coordinate.max(b.coordinate) && !line.extend_right)
-    {
+    if x < a.coordinate.min(b.coordinate) && !line.extend_left {
         return Err(Unavailable::OutsideTimeDomain);
+    }
+    if x > a.coordinate.max(b.coordinate) && !line.extend_right {
+        return Err(Unavailable::DrawingEnded);
     }
     let value =
         a.price + (b.price - a.price) * ((x - a.coordinate) / (b.coordinate - a.coordinate));
@@ -66,10 +67,11 @@ fn bounds(
                     {
                         return Err(Unavailable::InvalidGeometry);
                     }
-                    if input.coordinate < first.coordinate.min(second.coordinate)
-                        || input.coordinate > first.coordinate.max(second.coordinate)
-                    {
+                    if input.coordinate < first.coordinate.min(second.coordinate) {
                         return Err(Unavailable::OutsideTimeDomain);
+                    }
+                    if input.coordinate > first.coordinate.max(second.coordinate) {
+                        return Err(Unavailable::DrawingEnded);
                     }
                     (
                         first.price.min(second.price),

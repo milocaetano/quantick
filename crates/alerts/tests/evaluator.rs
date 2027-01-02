@@ -152,7 +152,7 @@ fn region_matrix_and_time_bounds() {
         assert_eq!(out.len(), expected, "{op:?}");
         assert_eq!(
             book.views().unwrap()[0].status,
-            AlertStatus::Suspended(Unavailable::OutsideTimeDomain)
+            AlertStatus::Suspended(Unavailable::DrawingEnded)
         );
     }
 }
@@ -243,6 +243,53 @@ fn sloped_channel_and_geometry_revision() {
         1,
         "jump over region never infers an entering visit"
     );
+}
+#[test]
+fn sloped_channel_rings_once_each_way_and_says_when_it_ended() {
+    let target = drawing();
+    let geometry = Geometry::Channel {
+        line: Line {
+            first: Point {
+                coordinate: 1.,
+                price: 10.,
+            },
+            second: Point {
+                coordinate: 4.,
+                price: 13.,
+            },
+            extend_left: false,
+            extend_right: false,
+        },
+        offset: 2.,
+    };
+    let facts = [DrawingFact {
+        target: &target,
+        revision: 1,
+        geometry: Ok(geometry),
+    }];
+    for op in [Operator::Entering, Operator::Exiting] {
+        let mut draft = spec(op);
+        draft.conditions[0].target = TargetRef::Drawing(target.clone());
+        let mut book = AlertBook::default();
+        book.command(AlertCommand::Create(draft.clone()), 0)
+            .unwrap();
+        let mut out = BoundedEvents::new(10);
+        let mut see = |sequence, price| {
+            let mut input = snapshot(&draft, sequence, price);
+            input.drawings = &facts;
+            book.evaluate(&input, &mut out);
+            (out.len(), book.views().unwrap()[0].status)
+        };
+        let before = AlertStatus::Suspended(Unavailable::OutsideTimeDomain);
+        assert_eq!(see(0, 9.), (0, before), "{op:?} before the left end");
+        // The band is 10..12 at bar 1 and rises one point a bar.
+        see(1, 9.);
+        see(2, 12.);
+        see(3, 13.);
+        assert_eq!(see(4, 16.), (1, AlertStatus::Monitoring), "{op:?}");
+        let ended = AlertStatus::Suspended(Unavailable::DrawingEnded);
+        assert_eq!(see(5, 15.), (1, ended), "{op:?} past the right end");
+    }
 }
 #[test]
 fn close_only_does_not_latch_trades_or_duplicate_bars() {

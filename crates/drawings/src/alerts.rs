@@ -279,8 +279,12 @@ pub fn project(drawing: &crate::Drawing<DrawingTool>) -> Result<Geometry, Unavai
                 .as_any()
                 .downcast_ref::<crate::ChannelPayload>()
             {
-                line.extend_left = payload.extend_left;
-                line.extend_right = payload.extend_right;
+                // The painter extends past the first and second anchors, so a
+                // channel drawn leftwards reaches the other way in time.
+                let flags = (payload.extend_left, payload.extend_right);
+                let backwards = line.second.coordinate < line.first.coordinate;
+                (line.extend_left, line.extend_right) =
+                    if backwards { (flags.1, flags.0) } else { flags };
             }
             let span = line.second.coordinate - line.first.coordinate;
             if span == 0.0 {
