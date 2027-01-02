@@ -684,3 +684,13 @@ fn a_tape_dragged_shut_follows_the_panes_switch_across_assets() {
     tab.look.wear(&settings(true), false, &mut tab.config);
     assert!(!tab.look.asset().expect("bound").edited());
 }
+
+/// A named look is not a pane: saving one from a dragged side keeps no mark.
+#[test]
+fn a_saved_named_look_carries_no_drag_mark() {
+    let (mut screen, _) = Screen::edited_win();
+    screen.config.live_lane.shut_by_drag = true;
+    screen.name("my win");
+    let stored = screen.save();
+    assert!(!stored.get("my win").expect("saved").live_lane.shut_by_drag);
+}

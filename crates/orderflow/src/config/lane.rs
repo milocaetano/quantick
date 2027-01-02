@@ -318,7 +318,7 @@ impl LiveLaneStyle {
     }
 
     /// The band the tape takes once it reopens beside the candles on a chart
-    /// this wide: every way back opens at the default share ([`Self::open_beside`]).
+    /// this wide at the default share ([`Self::open_beside`]).
     #[must_use]
     pub fn reopened_beside_px(chart_width: f32) -> f32 {
         beside_width_px(chart_width, DEFAULT_LIVE_LANE_SHARE)

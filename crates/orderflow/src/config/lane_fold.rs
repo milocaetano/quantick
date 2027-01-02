@@ -168,14 +168,14 @@ impl LiveLaneStyle {
     }
 
     /// Switch the tape on or off; answers whether it changed. Back on beside
-    /// the candles is at the default width ([`Self::open_beside`]); a `tape_only`
-    /// a preset saved with the tape off brings back the tape alone.
+    /// the candles is as [`Self::set_view`] has it; a `tape_only` a preset saved
+    /// with the tape off brings back the tape alone.
     pub fn set_enabled(&mut self, enabled: bool) -> bool {
         if self.enabled == enabled {
             return false;
         }
         if enabled && !self.tape_only {
-            return self.open_beside();
+            return self.set_view(LaneView::Beside);
         }
         self.enabled = enabled;
         (self.shut_by_drag, self.pane_set) = (false, true);
@@ -193,13 +193,13 @@ impl LiveLaneStyle {
     }
 
     /// Ask for the tape alone, or not; answers whether it changed. Back beside
-    /// the candles is at the default width ([`Self::open_beside`]).
+    /// the candles is as [`Self::set_view`] has it.
     pub fn set_tape_only(&mut self, tape_only: bool) -> bool {
         if self.tape_only == tape_only {
             return false;
         }
         if self.enabled && !tape_only {
-            return self.open_beside();
+            return self.set_view(LaneView::Beside);
         }
         self.tape_only = tape_only;
         (self.shut_by_drag, self.pane_set) = (false, true);
@@ -262,6 +262,24 @@ impl LiveLaneStyle {
         let Some(was) = self.tape_dragged_shut() else {
             return false;
         };
+        (self.shut_by_drag, self.pane_set) = (shut, true);
+        was != shut
+    }
+
+    /// Whether the Trail is away because a drag shut it, for a workspace to
+    /// keep beside its switch.
+    #[must_use]
+    pub fn trail_dragged_shut(&self) -> bool {
+        self.view() == LaneView::TapeOnly && self.shut_by_drag
+    }
+
+    /// Put a workspace's answer back on a Trail it saved switched off; a Trail
+    /// that is on takes nothing. Answers whether the mark moved.
+    pub fn restore_trail_dragged_shut(&mut self, shut: bool) -> bool {
+        if self.view() != LaneView::TapeOnly {
+            return false;
+        }
+        let was = self.shut_by_drag;
         (self.shut_by_drag, self.pane_set) = (shut, true);
         was != shut
     }

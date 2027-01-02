@@ -177,6 +177,25 @@ pub const TAPE_DRAGGED_SHUT: PaneSetting = PaneSetting {
     },
 };
 
+/// Why the Trail is off, as [`TAPE_DRAGGED_SHUT`] says it of the Tape.
+pub const TRAIL_DRAGGED_SHUT: PaneSetting = PaneSetting {
+    id: "trail_dragged_shut",
+    menu: None,
+    default: |_| Some(false.into()),
+    // Every pane reads it, as with the Tape's.
+    read: |pane| {
+        let dragged = pane.lane.is_some_and(LiveLaneStyle::trail_dragged_shut);
+        Some(dragged.into())
+    },
+    write: |pane, value| {
+        let on = value.as_bool()?;
+        let door = pane.lane.as_mut()?;
+        let mut moved = false;
+        door.edit_config(&mut |config| moved = config.live_lane.restore_trail_dragged_shut(on));
+        Some(moved)
+    },
+};
+
 /// A "Show trades" value as an on/off setting: same default on every pane;
 /// the canvas menu's own row (`quantick_chart_interaction::pane_menu`) offers it.
 macro_rules! trade_setting {
@@ -207,6 +226,7 @@ pub static PANE_SETTINGS: &[PaneSetting] = &[
     FLIP_ON_DRAG,
     FOOTPRINT_STYLE,
     TAPE_DRAGGED_SHUT,
+    TRAIL_DRAGGED_SHUT,
     TRADES_SHOWN_SETTING,
     TRADES_JOURNALED_SETTING,
     TRADES_LIVE_SETTING,
