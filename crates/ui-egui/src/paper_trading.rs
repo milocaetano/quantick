@@ -40,8 +40,12 @@ mod cmd;
 mod input;
 mod paint;
 pub(crate) mod paint_ctx;
+mod shape;
+pub(crate) use shape::bold;
 mod strategies;
 mod ticket;
+
+use quantick_workspace::dock::TicketSection;
 
 /// What the Trading tab asked of its host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +56,8 @@ pub enum TradingTabAction {
     PickTradesDir,
     /// The row that clears the kill switch has the button down on it.
     Route(quantick_paper::route::RoutePress),
+    /// A press on one of the rows that open.
+    Section(TicketSection),
 }
 
 /// Everything `handle_chart_input` needs from the frame, gathered by the

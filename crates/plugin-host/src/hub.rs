@@ -1106,6 +1106,8 @@ impl HubActor {
                 last,
                 tick_size,
                 day_open,
+                valid_from_ms,
+                valid_until_ms,
                 ..
             } => {
                 self.state_venue_last(&symbol, last, timestamp_ms);
@@ -1125,9 +1127,17 @@ impl HubActor {
                     .saturating_mul(UTC_DAY_MS);
                 let positive = |price: &Decimal| *price > Decimal::ZERO && timestamp_ms > 0;
                 let settled = || {
-                    let until = day_start.saturating_add(UTC_DAY_MS);
-                    (prev_close.filter(positive))
-                        .map(|price| DayReference::previous_settlement(price, day_start, until))
+                    let price = prev_close.filter(positive)?;
+                    let day = (day_start, day_start.saturating_add(UTC_DAY_MS));
+                    let mut window = (
+                        valid_from_ms.unwrap_or(day.0),
+                        valid_until_ms.unwrap_or(day.1),
+                    );
+                    if window.1 <= window.0 {
+                        warn!(plugin_id = %self.plugin_id, %symbol, ?window, "quote_reference window ignored: it does not end after it starts");
+                        window = day;
+                    }
+                    Some(DayReference::previous_settlement(price, window.0, window.1))
                 };
                 let opened = (day_open.filter(positive))
                     .map(|price| DayReference::daily_open(day_start, price));

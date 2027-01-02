@@ -7,7 +7,7 @@ MetaTrader feed is unchanged.
 ## Use
 
 1. `cargo build --release --manifest-path plugins/metatrader/Cargo.toml`
-2. Put `plugin.toml`, `quantick-plugin-metatrader` and the `bridge` folder in a folder of quantick's plugins, and turn it on.
+2. Put `plugin.toml`, `quantick-plugin-metatrader` and the `bridge` and `tools` folders in a folder of quantick's plugins, and turn it on.
 3. Install Python and the `MetaTrader5` package. The plugin starts a bridge for each subscribed symbol; the Expert Advisor with `InpPort` on that port works instead.
 
 The built-in feed listens on port 9100 too: use another port while both are in use.
@@ -19,7 +19,7 @@ tick bridge (a switch) and the Python interpreter (not a batch file).
 ## What it serves
 
 Live trades, the side of each print, the order book, the deal counter, candles,
-*load older*, gaps and reconnects. It runs the built-in feed's own listener and
+*load older*, gaps, reconnects and the day's change from the settlement. It runs the built-in feed's own listener and
 decoder (`crates/feed-mt5`), linked.
 
 Symbol search and candles are read from the terminal on demand, also with the
@@ -34,13 +34,22 @@ connected for a minute, a notice says so once and it is tried once a minute. It
 ends with the subscription and with the plugin, killed or not. None is started
 on a port the plugin could not open.
 
+*Days to replay* are the built-in download itself, `tools/export_session.py`:
+the same files, and the same question for the broker's clock when it cannot be
+measured. It reads the clock the plugin's bridge measured, runs `python` (the
+interpreter setting does not reach a download) and needs no bridge.
+
 ## What the built-in feed does and this does not
 
 - A reconnect refills what was missed as recovered prints (no order, strategy
   or alarm reacts to them); what the bridge's history no longer reaches is
   marked as a gap.
 - The session's opening slices are not drawn on their own: *load older* shows them.
-- No settlement reference (day change), no latency split, no day download for replay.
+- No latency split.
+- The day's change is not withdrawn: after a new bridge session that reads no
+  settlement, the last session's reference stays over its own span.
+- A tab that opens after the next session's settlement was read is told only
+  that one, so it shows no change for the session just closed.
 - Prices show the decimals of the book's tick size, none stated without a book.
 
 ## The bridges

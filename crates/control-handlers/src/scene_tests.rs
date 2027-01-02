@@ -76,6 +76,7 @@ impl SceneSource for Fake {
         self.dock_visible.then_some(DockLend {
             open: None,
             alerts_open: false,
+            ticket: Default::default(),
             route: None,
         })
     }

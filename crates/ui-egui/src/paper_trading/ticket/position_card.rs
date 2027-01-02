@@ -11,6 +11,7 @@ use quantick_paper::Position;
 use quantick_session::paper::TradeCommand;
 use rust_decimal::Decimal;
 
+use super::super::shape;
 use crate::paper_chrome::{
     display_decimal, financial_text, points_color, position_word, trade_action_ink,
 };
@@ -31,53 +32,142 @@ pub(super) struct PositionCard<'a> {
     pub open_text: Option<String>,
     /// The stop and the target, each with what the position reads there.
     pub brackets: [Option<(Decimal, String)>; 2],
+    /// Where an exit plan's stops and targets rest as orders of their own,
+    /// which leaves the position no level of its own.
+    pub resting: [String; 2],
     pub has_working_orders: bool,
     /// The ticket's stop and target offsets, when they parse.
     pub stop_offset: Option<Decimal>,
     pub profit_offset: Option<Decimal>,
     /// Which action buttons a press may take, as the account decides it.
     pub actions: quantick_paper::desk::PositionActions,
+    /// The session's closed trades.
+    pub trades: usize,
+    /// Set by a press on Report.
+    pub report: &'a mut bool,
 }
 
 impl PositionCard<'_> {
-    /// A one-row FLAT card while flat (with the session's realized points),
-    /// with a Flatten while the position is not known, the full card while one
+    /// One card: no position and the day's result while flat, with a Flatten while the position is not known, the full card while one
     /// is open — identity, brackets with their P&L, the R:R read, the actions.
     ///
     /// A bracket edit is returned before the action rows are drawn, exactly
     /// as it was applied before them when the card wrote the account itself;
     /// only one button can be clicked in a frame, so the last one wins.
-    pub(super) fn show(self, ui: &mut egui::Ui) -> Option<TradeCommand> {
+    pub(super) fn show(mut self, ui: &mut egui::Ui) -> Option<TradeCommand> {
+        let palette = theme::get(ui.ctx());
+        shape::card(&palette)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                self.contents(ui)
+            })
+            .inner
+    }
+
+    fn contents(&mut self, ui: &mut egui::Ui) -> Option<TradeCommand> {
         let Some(position) = self.position else {
             return self.flat_row(ui);
         };
         let open = self.mark.map(|mark| position.open_points(mark));
-        identity_row(ui, &self, position, open);
+        identity_row(ui, self, position, open);
         let mut command = self.brackets(ui, position);
         reward_to_risk(ui, position);
-        if let Some(action) = actions(ui, &self, position) {
+        if let Some(action) = actions(ui, self, position) {
             command = Some(action);
         }
+        shape::rule(ui);
+        self.day_row(ui);
         command
     }
 
-    fn flat_row(&self, ui: &mut egui::Ui) -> Option<TradeCommand> {
+    /// The day under an open position, its result at the card's right edge:
+    /// one line, or on a narrow dock result and Report under the count.
+    fn day_row(&mut self, ui: &mut egui::Ui) {
         let palette = theme::get(ui.ctx());
-        let (word, ink) = match self.chip.as_str() {
-            "" => ("FLAT", palette.text_muted()),
-            unknown => (unknown, palette.warn()),
-        };
-        ui.label(egui::RichText::new(word).monospace().color(ink));
-        if !self.chip.is_empty() && ui.button("Flatten all").clicked() {
-            return Some(TradeCommand::Flatten);
+        let mono = palette.mono_font(14.0);
+        let body = egui::TextStyle::Button.resolve(ui.style());
+        let gaps = 2.0 * ui.spacing().item_spacing.x;
+        let need =
+            text_width(ui, &self.realized_text, mono) + text_width(ui, "Report", body) + gaps;
+        let beside = ui
+            .horizontal(|ui| {
+                self.today(ui);
+                let fits = need <= ui.available_width();
+                if fits {
+                    at_right(ui, |ui| {
+                        self.realized_result(ui);
+                        self.report_link(ui);
+                    });
+                }
+                fits
+            })
+            .inner;
+        if !beside {
+            ui.horizontal(|ui| at_right(ui, |ui| self.realized_result(ui)));
+            ui.horizontal(|ui| at_right(ui, |ui| self.report_link(ui)));
         }
+    }
+
+    fn today(&self, ui: &mut egui::Ui) {
+        let palette = theme::get(ui.ctx());
+        let word = if self.trades == 1 { "trade" } else { "trades" };
+        let text = format!("Today · {} {word}", self.trades);
+        ui.label(egui::RichText::new(text).color(palette.text_muted()));
+    }
+
+    /// The day's result, said once.
+    fn realized_result(&self, ui: &mut egui::Ui) {
+        let palette = theme::get(ui.ctx());
         ui.label(financial_text(
             &palette,
             &self.realized_text,
-            palette.mono_font(12.0),
+            palette.mono_font(14.0),
             points_color(&palette, self.realized),
         ))
         .on_hover_text("this session's realized result");
+    }
+
+    fn report_link(&mut self, ui: &mut egui::Ui) {
+        let palette = theme::get(ui.ctx());
+        let text = egui::RichText::new("Report").color(palette.accent());
+        let link = ui.add(egui::Button::new(text).frame(false));
+        if link
+            .on_hover_text("performance metrics computed from the saved history")
+            .clicked()
+        {
+            *self.report = true;
+        }
+    }
+
+    fn flat_row(&mut self, ui: &mut egui::Ui) -> Option<TradeCommand> {
+        let palette = theme::get(ui.ctx());
+        let (word, ink) = match self.chip.as_str() {
+            "" => ("No position", palette.text_primary()),
+            unknown => (unknown, palette.warn()),
+        };
+        // Beside the word while it fits on one line, under it on a narrow dock.
+        let need = text_width(ui, &self.realized_text, palette.mono_font(14.0));
+        let beside = ui
+            .horizontal(|ui| {
+                let word = egui::RichText::new(word).color(ink);
+                ui.label(shape::bold(ui, word));
+                let fits = need <= ui.available_width() - ui.spacing().item_spacing.x;
+                if fits {
+                    at_right(ui, |ui| self.realized_result(ui));
+                }
+                fits
+            })
+            .inner;
+        if !beside {
+            self.realized_result(ui);
+        }
+        ui.horizontal_wrapped(|ui| {
+            self.today(ui);
+            at_right(ui, |ui| self.report_link(ui));
+        });
+        if !self.chip.is_empty() && ui.button("Flatten all").clicked() {
+            return Some(TradeCommand::Flatten);
+        }
         let cancel = self.has_working_orders
             && ui
                 .button("Cancel all orders")
@@ -97,6 +187,7 @@ impl PositionCard<'_> {
                     word: "SL",
                     level: self.brackets[0].clone(),
                     offset: self.stop_offset,
+                    resting: self.resting[0].clone(),
                     clear_hover: "remove the protective stop",
                 },
                 BracketLeg {
@@ -104,6 +195,7 @@ impl PositionCard<'_> {
                     word: "TP",
                     level: self.brackets[1].clone(),
                     offset: self.profit_offset,
+                    resting: self.resting[1].clone(),
                     clear_hover: "remove the profit target",
                 },
             ];
@@ -117,6 +209,18 @@ impl PositionCard<'_> {
     }
 }
 
+/// `content` against the right edge of the row, the first item outermost.
+fn at_right(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), content);
+}
+
+/// How wide `text` paints on one line.
+fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
+    let ink = egui::Color32::PLACEHOLDER;
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, ink);
+    galley.size().x
+}
+
 /// One bracket row of the grid: the stop or the target.
 struct BracketLeg {
     /// The stop leg, not the target.
@@ -124,6 +228,8 @@ struct BracketLeg {
     word: &'static str,
     level: Option<(Decimal, String)>,
     offset: Option<Decimal>,
+    /// The prices of this leg's own working orders.
+    resting: String,
     clear_hover: &'static str,
 }
 
@@ -155,6 +261,15 @@ impl BracketLeg {
                     {
                         change = Some(self.with_level(None));
                     }
+                }
+                (None, _) if !self.resting.is_empty() => {
+                    ui.label(
+                        egui::RichText::new(&self.resting)
+                            .monospace()
+                            .color(palette.text_primary()),
+                    );
+                    let word = egui::RichText::new("in working orders");
+                    ui.label(word.color(palette.text_support()));
                 }
                 (None, Some(offset)) => {
                     if ui
@@ -316,8 +431,11 @@ fn actions(
         }
     });
     let full = ui.available_width();
-    if ui
-        .add_enabled(may.exits, quiet_action(&palette, "Flatten all", full))
+    // In a row of its own, which centres the words as in the rows above.
+    let flatten =
+        ui.horizontal(|ui| ui.add_enabled(may.exits, quiet_action(&palette, "Flatten all", full)));
+    if flatten
+        .inner
         .on_hover_text("close the position and cancel every working order (Shift+F)")
         .clicked()
     {

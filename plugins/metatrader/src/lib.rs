@@ -6,9 +6,11 @@
 //! when none dials in, and [`symbol::Symbol`] turns what it reads into frames.
 //! [`query`] reads the symbol list and candles on demand. It serves market data
 //! only: no order goes anywhere from here. Only loopback is listened on.
+//! [`replay()`] is the other way this program runs: it downloads a day.
 
 mod process;
 mod query;
+mod replay;
 mod settings;
 mod supervise;
 mod symbol;
@@ -25,6 +27,7 @@ use quantick_plugin_protocol::{HostToPluginMsg, PluginCapabilitiesWire, PluginTo
 use tokio::sync::{mpsc, watch};
 use tracing::warn;
 
+pub use replay::replay;
 pub use settings::Settings;
 use wire::PRINTS_PER_FRAME;
 
