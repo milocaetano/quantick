@@ -533,8 +533,6 @@ impl Mt5Feed {
                 let event = crate::continuity::from_mt5(anomaly, from_ms, to_ms);
                 self.live_event(FeedEvent::Continuity(event)).await
             }
-            // The chart reads no deal counter.
-            Mt5Event::DealCounter(_) => EventFlow::Handled,
             Mt5Event::Settlement(reading) => self.on_settlement(reading).await,
             Mt5Event::Live(trade) => self.live_event(FeedEvent::Live(trade)).await,
         }

@@ -180,8 +180,8 @@ any of them still connects and still streams ticks.
   ticks only**: a history or paged tick has no reading of its own, and
   stamping today's total on yesterday's print would attach a fact to a tick
   it is not about. **Absent means no reading** (history, an older bridge, a
-  session whose hello said `deal_counter: false`), never zero. Consumers cut
-  deal bars from it — see `crates/engine/src/deals.rs` for the join.
+  session whose hello said `deal_counter: false`), never zero. The feed
+  ignores it.
 - `flags` — raw `MqlTick.flags`: BID=2 ASK=4 LAST=8 VOLUME=16 BUY=32 SELL=64.
   Real feeds set undocumented extra bits (B3 sets 1024); consumers must mask,
   not reject. **Known pathology**: some B3 brokers set BUY on every tick —

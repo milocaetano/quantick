@@ -114,6 +114,8 @@ pub struct PluginCapabilitiesWire {
     pub book_capture: bool,
     pub history_paging: bool,
     pub traded_volume: bool,
+    /// Accepted and ignored.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub deal_counter: bool,
     pub ohlcv_history: bool,
     pub ohlcv_aggressor_split: bool,
@@ -447,9 +449,8 @@ pub struct PluginTradeWire {
     pub side: PluginTradeSide,
     #[serde(default)]
     pub trade_id: Option<String>,
-    /// Exchange deals folded into this print; the host counts deals from it, so a plugin sends
-    /// either this or `deal_counter` messages for a symbol, never both.
-    #[serde(default)]
+    /// Accepted and ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deal_count: Option<u64>,
 }
 

@@ -54,7 +54,7 @@ pub use renko::{MAX_BRICKS_PER_PRINT, RenkoBarBuilder, STEP_EVIDENCE_DISTANCES};
 pub use threshold::{Measure, ThresholdBarBuilder};
 pub use tick::{TickBarBuilder, TickMeasure};
 pub use time::TimeBarBuilder;
-pub use trade::{DealSample, Side, Trade};
+pub use trade::{Side, Trade};
 pub use volume::{VolumeBarBuilder, VolumeMeasure};
 
 /// Source-to-consumer delay when an event arrives; `None` without an event timestamp.

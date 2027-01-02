@@ -51,7 +51,7 @@ fn print(ts: i64, id: Option<&str>, qty: i64, side: PluginTradeSide) -> PluginTr
         quantity: Decimal::from(qty),
         side,
         trade_id: id.map(str::to_string),
-        deal_count: Some(2),
+        deal_count: None,
     }
 }
 
@@ -166,13 +166,14 @@ fn a_torn_last_line_is_skipped() {
     drop(journal);
     let path = scratch.0.join("20261215").join("WINZ26.tape");
     let mut text = std::fs::read_to_string(&path).expect("read");
-    text.push_str("P;2;12345");
+    // An older recording's line, whose last field is a count, then a torn one.
+    text.push_str("P;2;123455.5;1;b;2;7\nP;3;123455.5;1;b;3");
     std::fs::write(&path, text).expect("write");
 
     let mut reopened = open(&scratch.0, t0);
     assert_eq!(
         reopened.load(day(15), "WINZ26").expect("load").prints.len(),
-        1
+        2
     );
 }
 

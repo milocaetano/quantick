@@ -18,7 +18,7 @@ tick bridge (a switch) and the Python interpreter (not a batch file).
 
 ## What it serves
 
-Live trades, the side of each print, the order book, the deal counter, candles,
+Live trades, the side of each print, the order book, candles,
 *load older*, gaps, reconnects and the day's change from the settlement. It runs the built-in feed's own listener and
 decoder (`crates/feed-mt5`), linked.
 

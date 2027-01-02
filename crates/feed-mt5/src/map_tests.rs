@@ -12,7 +12,6 @@ fn tick(seq: u64, last: &str, volume: u64, aggressor_bits: u32) -> Tick {
         last: last.to_string(),
         volume,
         flags: flags::LAST | flags::VOLUME | 1024 | aggressor_bits,
-        deals: None,
     }
 }
 
@@ -106,7 +105,6 @@ fn quote_only_ticks_never_become_trades() {
         last: "0".to_string(),
         volume: 0,
         flags: flags::BID | flags::ASK, // no LAST
-        deals: None,
     };
     assert_eq!(m.map(&quote), MapOutcome::QuoteOnly);
     assert_eq!(m.stats.quote_only, 1);
@@ -144,7 +142,6 @@ fn quote(seq: u64, bid: &str, ask: &str) -> Tick {
         last: "0.00".to_string(),
         volume: 0,
         flags: flags::BID | flags::ASK,
-        deals: None,
     }
 }
 

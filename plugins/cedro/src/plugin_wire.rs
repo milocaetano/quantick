@@ -39,7 +39,7 @@ const CAPABILITIES: PluginCapabilitiesWire = PluginCapabilitiesWire {
     book_capture: true,
     history_paging: false,
     traded_volume: true,
-    deal_counter: true,
+    deal_counter: false,
     ohlcv_history: true,
     ohlcv_aggressor_split: false,
     native_candle_intervals: true,
@@ -1466,7 +1466,7 @@ fn raw_trade_to_wire(raw: &RawTrade, session_date: CivilDate) -> Option<PluginTr
         quantity: raw.qty.normalize(),
         side: raw.aggressor,
         trade_id: non_empty(&raw.trade_id),
-        deal_count: Some(1),
+        deal_count: None,
     })
 }
 
@@ -1576,7 +1576,6 @@ mod tests {
         assert_eq!(val["capabilities"]["book_capture"], true);
         assert_eq!(val["capabilities"]["history_paging"], false);
         assert_eq!(val["capabilities"]["traded_volume"], true);
-        assert_eq!(val["capabilities"]["deal_counter"], true);
         assert_eq!(val["capabilities"]["ohlcv_history"], true);
         assert_eq!(val["capabilities"]["ohlcv_aggressor_split"], false);
         assert_eq!(val["capabilities"]["native_candle_intervals"], true);
