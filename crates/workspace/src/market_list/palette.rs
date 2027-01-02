@@ -121,10 +121,9 @@ impl MarketPalette {
             .and_then(|index| listing.selectable().nth(index))
             .or_else(|| {
                 let usual = |row: &&MarketRow| row.missing.is_none() || !row.tabs.is_empty();
-                let mut plain = listing.selectable().filter(|row| !row.is_roll());
+                let plain = || listing.selectable().filter(|row| !row.is_roll());
                 // With every match blocked, Enter on one says what to do.
-                let first = plain.clone().next();
-                plain.find(usual).or(first)
+                plain().find(usual).or_else(|| plain().next())
             })
     }
 
