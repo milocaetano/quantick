@@ -115,7 +115,12 @@ impl HealthCounters {
         if !emit_worker_progress_if_due(&runtime.tabs, elapsed) {
             return;
         }
-        let book = runtime.active_tab_mut().tape_mut().health();
+        let tab = runtime.active_tab_mut();
+        let mut book = tab.tape_mut().health();
+        // As for trades: a recording's arrival latency is not known.
+        if tab.link.replay.is_some() {
+            book.arrival_latency_ms = None;
+        }
         let summary = reading(
             self,
             runtime,
