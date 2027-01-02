@@ -1,10 +1,13 @@
 //! Toolbar state and availability, independent of painting and host effects.
 use std::collections::BTreeMap;
 
+use quantick_control::wire::WireU64;
+use quantick_control_handlers::replay::wire::{RECORD_SET_CAPABILITY_ID, RecordOp, RecordSetInput};
 use quantick_control_handlers::trade_position::CLOSE_COMMAND;
 use quantick_control_handlers::{trade, window_surface};
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::window_surface::WINDOW_OPEN;
+use quantick_control_wire::windows::REPLAY_BROWSER;
 use quantick_control_wire::{history, market_palette, workspace};
 use quantick_engine::Side;
 use quantick_paper::plugin_api::top_bar::Act;
@@ -82,6 +85,10 @@ pub enum ToolbarAction {
     OpenAccountList,
     /// A button of a lamp's card: the named call it sends.
     LampAct(Act),
+    /// Start or stop recording the market of this tab, from the record popover.
+    Record { tab: u64, start: bool },
+    /// Open the Replay page, from the record popover.
+    OpenReplay,
 }
 
 pub use ToolbarAction as Action;
@@ -118,6 +125,17 @@ impl ToolbarAction {
                 Some(Invoke::new(CommandId::new(act.call), &input))
             }
             Self::ToggleDock => window(WindowAct::ToggleDock),
+            Self::OpenReplay => window(WindowAct::Open(REPLAY_BROWSER)),
+            Self::Record { tab, start } => {
+                let op = if start {
+                    RecordOp::Start
+                } else {
+                    RecordOp::Stop
+                };
+                let tab_id = Some(WireU64::new(tab));
+                let call = CommandId::new(RECORD_SET_CAPABILITY_ID);
+                Some(Invoke::new(call, &RecordSetInput { tab_id, op }))
+            }
             Self::OpenIndicatorSettings(slot) => window(WindowAct::OpenIndicatorSettings(slot)),
             // Popovers and menus: the window's own state, toggled as the toolbar draws.
             Self::ToggleWindowMenu
@@ -141,6 +159,7 @@ impl ToolbarAction {
     pub fn toasts_refusal(self) -> bool {
         match self {
             Self::LampAct(act) => act.call != WINDOW_OPEN.id,
+            Self::Record { .. } => true,
             action => action == Self::LoadOlderCandles,
         }
     }
@@ -272,6 +291,8 @@ pub struct Snapshot {
     pub paper: quantick_paper::desk::TradeBar,
     /// The lamps, in the row's order.
     pub lamps: Vec<RowLamp>,
+    /// The record icon; none while the tab replays.
+    pub record: Option<record::Record>,
 }
 #[derive(Default)]
 pub struct State {
@@ -323,6 +344,7 @@ impl Snapshot {
             Action::PaperReverse => self.paper.blocked.is_none() && self.paper.close.is_some(),
             Action::PaperClose => self.paper.close.is_some(),
             Action::OpenAccountList => self.paper.notice.is_some(),
+            Action::Record { tab, .. } => self.record.as_ref().is_some_and(|r| r.tab == tab),
             Action::LampAct(act) => {
                 let mut cards = self.lamps.iter().filter_map(RowLamp::card);
                 cards.any(|card| card.acts.contains(&act))
@@ -366,6 +388,8 @@ impl HistoryButton {
 
 #[path = "toolbar/capsule_scene.rs"]
 pub mod capsule_scene;
+#[path = "toolbar/record.rs"]
+pub mod record;
 
 #[cfg(test)]
 #[path = "toolbar_tests.rs"]
