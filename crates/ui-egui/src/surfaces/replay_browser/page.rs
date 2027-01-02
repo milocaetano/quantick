@@ -5,18 +5,14 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_engine::civil::parse_iso_date;
 use quantick_feed::plugin::replay_provider;
 use quantick_feed::replay_desk::{CONTEXT_CHOICES, DayBeforeStage, Phase};
 use quantick_replay::download_selection::{DayStatus, prints};
 use quantick_replay::{SessionEntry, format};
-use quantick_ui_model::replay_browser::Intent;
+use quantick_ui_model::replay_browser::{Intent, LookUpFacts};
 
 use super::{BrowserPaint, calendar};
 use crate::theme::{self, supporting_label};
-
-/// The Downloaded list's rows on screen; the rest scroll.
-const SAVED_ROWS: f32 = 6.0;
 
 impl BrowserPaint<'_, '_> {
     /// The drawer's replay page.
@@ -34,6 +30,7 @@ impl BrowserPaint<'_, '_> {
                 self.choose_market(&provider, &symbol);
             }
         }
+        self.ask_if_due();
         // The footer stands at the dock's foot; the rest scrolls above it.
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             self.draw_foot(ui);
@@ -44,6 +41,7 @@ impl BrowserPaint<'_, '_> {
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 6.0;
                         self.draw_market(ui);
+                        self.draw_whose(ui);
                         self.draw_card(ui);
                         // Below the buttons, so that progress never moves them.
                         self.draw_status(ui);
@@ -56,14 +54,75 @@ impl BrowserPaint<'_, '_> {
 
     /// `provider`'s `symbol` becomes the page's market, opened on its latest
     /// saved month.
-    fn choose_market(&mut self, provider: &str, symbol: &str) {
+    pub(super) fn choose_market(&mut self, provider: &str, symbol: &str) {
         let library = self.session.state().library.as_ref();
-        self.view.io.get_data.choose(provider, symbol, library);
+        let panel = &mut self.view.io.get_data;
+        if (panel.provider.as_str(), panel.symbol.as_str()) != (provider, symbol) {
+            (self.view.all_assets, self.view.every_row) = (false, false);
+        }
+        panel.choose(provider, symbol, library);
     }
 
-    fn look_up(&mut self) {
+    pub(super) fn look_up(&mut self) {
         let folder = self.session.state().folder.clone();
-        self.view.io.get_data.probe(&folder);
+        let panel = &mut self.view.io.get_data;
+        if panel.probe_keeping(&folder) {
+            self.view.auto.asked(&panel.provider, panel.symbol.trim());
+        }
+    }
+
+    /// Ask the chosen market's days without being told to, when that is due.
+    fn ask_if_due(&mut self) {
+        let panel = &self.view.io.get_data;
+        let provider = panel.provider.as_str();
+        // A source that is off or gone is not among the venues.
+        let mut venues = self.view.sources.venues.iter();
+        let served = !self.unserved() && venues.any(|venue| venue.feed_id == provider);
+        let facts = LookUpFacts {
+            provider,
+            symbol: panel.symbol.trim(),
+            may_ask: served
+                && !self.view.background
+                && self.view.picker.is_none()
+                && !panel.is_busy()
+                && !matches!(panel.phase, Phase::Failed { .. }),
+            asking: matches!(panel.phase, Phase::Probing),
+            answered: panel.looked_up(),
+        };
+        if self.view.auto.step(facts) {
+            self.look_up();
+        }
+    }
+
+    /// `provider` as the market list names it: its feed's name where several
+    /// providers share a plugin's.
+    pub(super) fn source_name(&self, provider: &str) -> String {
+        let venue = self.view.sources.venues.iter();
+        let venue = venue.map(|venue| (&venue.feed_id, &venue.name));
+        let named = venue.into_iter().find(|(id, _)| *id == provider);
+        named.map_or_else(|| replay_provider(provider).1, |(_, name)| name.clone())
+    }
+
+    /// Whose asset the field holds: the chart's, or another.
+    fn draw_whose(&mut self, ui: &mut egui::Ui) {
+        let state = self.session.state();
+        let Some((provider, symbol)) = state.chart_market() else {
+            return;
+        };
+        let panel = &self.view.io.get_data;
+        if (panel.provider.as_str(), panel.symbol.as_str()) == (provider, symbol) {
+            muted(ui, "From the chart on screen. Type to change it.");
+            return;
+        }
+        let (provider, symbol) = (provider.to_owned(), symbol.to_owned());
+        let mut back = false;
+        ui.horizontal_wrapped(|ui| {
+            muted(ui, "Not the asset on the chart.");
+            back = ui.link(format!("Use {symbol}")).clicked();
+        });
+        if back {
+            self.choose_market(&provider, &symbol);
+        }
     }
 
     /// Whether the chosen market's provider downloads no days.
@@ -71,66 +130,12 @@ impl BrowserPaint<'_, '_> {
         !replay_provider(&self.view.io.get_data.provider).0
     }
 
-    fn draw_market(&mut self, ui: &mut egui::Ui) {
-        let mut typed = self.view.io.get_data.symbol.clone();
-        let shown = self.view.io.get_data.provider.clone();
-        let field = egui::TextEdit::singleline(&mut typed)
-            .hint_text("Market")
-            .desired_width(f32::INFINITY);
-        let response = ui.add(field);
-        if response.changed() {
-            self.choose_market(&shown, &typed);
-        }
-        let entered = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let mut picked = entered.then(|| (shown.clone(), typed.trim().to_owned(), true));
-        ui.horizontal_wrapped(|ui| {
-            let markets = &self.session.state().offered_markets;
-            let exact = markets.iter().any(|(_, symbol)| *symbol == typed);
-            let wanted = if exact {
-                String::new()
-            } else {
-                typed.to_uppercase()
-            };
-            let matching = markets.iter();
-            for (provider, symbol) in
-                matching.filter(|(_, symbol)| symbol.to_uppercase().contains(&wanted))
-            {
-                // A saved symbol no provider lists stays with the one shown,
-                // which is not asked for days it does not know.
-                let listed = !provider.is_empty();
-                let whose = Some(provider).filter(|one| !one.is_empty());
-                let whose = whose.unwrap_or(&shown);
-                let name = replay_provider(whose).1;
-                // Two providers' chips of one symbol are told apart by name.
-                let twice = markets.iter().filter(|one| one.1 == *symbol).count() > 1;
-                let label = if twice {
-                    format!("{symbol} · {name}")
-                } else {
-                    symbol.clone()
-                };
-                let selected = typed == *symbol && shown == *whose;
-                let chip =
-                    egui::Button::selectable(selected, egui::RichText::new(label).monospace());
-                if ui.add(chip).on_hover_text(name).clicked() {
-                    picked = Some((whose.clone(), symbol.clone(), listed));
-                }
-            }
-        });
-        if let Some((provider, symbol, listed)) = picked.filter(|(_, symbol, _)| !symbol.is_empty())
-        {
-            self.choose_market(&provider, &symbol);
-            if listed && !self.unserved() {
-                self.look_up();
-            }
-        }
-    }
-
     pub(super) fn draw_calendar(&mut self, ui: &mut egui::Ui) {
         let (mut look_up, mut cancel) = (false, false);
         let unserved = self.unserved();
         let problem = self.session.state().folder_problem();
+        let source = self.source_name(&self.view.io.get_data.provider);
         let panel = &mut self.view.io.get_data;
-        let source = replay_provider(&panel.provider).1;
         let days = panel.has_days();
         let library = self.session.state().library.as_ref();
         // Nothing to pick from is no calendar, rather than an empty month.
@@ -138,27 +143,42 @@ impl BrowserPaint<'_, '_> {
             calendar::month_grid(ui, panel, &source, library);
         }
         let symbol = panel.symbol.trim();
+        let asking = !unserved && matches!(panel.phase, Phase::Probing);
         // One line of one height, whatever it says: Play stays put.
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.set_min_height(ui.spacing().interact_size.y);
             if unserved {
                 muted(ui, &format!("No download for {symbol}."));
-            } else if matches!(panel.phase, Phase::Probing) {
-                crate::loading::inline(ui, &format!("asking {source}"));
+            } else if asking {
+                let words = format!("Asking {source} which days it has...");
+                crate::loading::inline(ui, &words);
                 cancel = ui.button("Cancel").clicked();
                 return;
             }
-            if !symbol.is_empty() && !panel.looked_up() && !panel.is_busy() {
-                look_up = ui.link(format!("Days from {source}")).clicked();
+            if !unserved && !symbol.is_empty() && !panel.looked_up() && !panel.is_busy() {
+                look_up = ui.button("Ask now").clicked();
             }
             if !days && !symbol.is_empty() && !panel.is_busy() {
                 match problem {
-                    Some(why) => muted(ui, &format!("No days: {why}.")),
+                    // Nothing is said of days before they were asked for.
+                    Some(why) if panel.looked_up() || unserved => {
+                        muted(ui, &format!("No days: {why}."));
+                    }
+                    Some(_) => {}
                     None if panel.looked_up() => muted(ui, "No days."),
                     None => {}
                 }
             }
         });
+        if asking && !days {
+            muted(
+                ui,
+                &format!(
+                    "No day of {symbol} is on this computer. The calendar appears \
+                     here with the days you can play or download."
+                ),
+            );
+        }
         if cancel {
             panel.cancel();
         }
@@ -254,7 +274,7 @@ impl BrowserPaint<'_, '_> {
 
     fn draw_more(&mut self, ui: &mut egui::Ui) {
         let open = self.session.state().show_format.then_some(true);
-        egui::CollapsingHeader::new("More")
+        egui::CollapsingHeader::new(more_title(ui))
             .id_salt("replay_more")
             .open(open)
             .show(ui, |ui| {
@@ -317,46 +337,7 @@ impl BrowserPaint<'_, '_> {
         }
     }
 
-    /// Every saved day of the folder; a click readies its Play.
-    fn draw_saved(&mut self, ui: &mut egui::Ui) {
-        let state = self.session.state();
-        if state.saved_days.is_empty() {
-            return;
-        }
-        muted(ui, "Downloaded");
-        let panel = &self.view.io.get_data;
-        let mut picked = None;
-        let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
-        egui::ScrollArea::vertical()
-            .id_salt("replay_saved")
-            .max_height(SAVED_ROWS * row)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                for saved in &state.saved_days {
-                    let whose = Some(saved.provider.as_str()).filter(|one| !one.is_empty());
-                    let whose = whose.unwrap_or(&panel.provider);
-                    let shown = panel.provider == whose
-                        && panel.symbol == saved.symbol
-                        && panel.days.selection.only() == Some(saved.day.as_str());
-                    let line = saved.line(&replay_provider(whose).1);
-                    if ui.selectable_label(shown, line).clicked() {
-                        picked = Some((whose.to_owned(), saved.symbol.clone(), saved.day.clone()));
-                    }
-                }
-            });
-        let Some((provider, symbol, day)) = picked else {
-            return;
-        };
-        self.choose_market(&provider, &symbol);
-        let panel = &mut self.view.io.get_data;
-        if let Some(date) = parse_iso_date(&day) {
-            panel.month = date.month_start();
-        }
-        let days = panel.shown_days();
-        panel.days.selection.press(&day, &days, false, false);
-    }
-
-    /// Recordings neither the calendar nor the Downloaded list reaches: no
+    /// Recordings neither the calendar nor the saved days reach: no
     /// date in the name, or a second file of one market and day.
     fn draw_other_files(&mut self, ui: &mut egui::Ui) {
         let state = self.session.state();
@@ -445,6 +426,24 @@ impl BrowserPaint<'_, '_> {
                 }
             });
     }
+}
+
+/// "More options", saying beside it what is under it.
+fn more_title(ui: &egui::Ui) -> egui::text::LayoutJob {
+    let ink = theme::get(ui.ctx()).text_muted();
+    let mut title = egui::text::LayoutJob::default();
+    let style = ui.style();
+    let main = egui::RichText::new("More options");
+    let under = egui::RichText::new("   earlier days, folder, files");
+    for words in [main, under.small().color(ink)] {
+        words.append_to(
+            &mut title,
+            style,
+            egui::FontSelection::Default,
+            egui::Align::Center,
+        );
+    }
+    title
 }
 
 /// An undated recording's row.

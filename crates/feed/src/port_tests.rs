@@ -89,3 +89,45 @@ fn a_full_recording_queue_marks_a_hole_without_waiting() {
     assert!(matches!(passed.try_recv(), Ok(Passed::Hole)));
     assert!(matches!(passed.try_recv(), Ok(Passed::Trades(_))));
 }
+
+fn print_at(id: u64, timestamp_ms: i64) -> FeedEvent {
+    FeedEvent::Live(Trade {
+        agg_id: id,
+        timestamp_ms,
+        price: 100.into(),
+        quantity: 1.into(),
+        side: quantick_engine::Side::Buy,
+    })
+}
+
+/// A recording taken over by the next port writes on into the same file, with
+/// the stretch between the two marked as a hole.
+#[test]
+fn a_successor_port_records_on_and_marks_the_hole() {
+    let folder = crate::scratch::ScratchDir::new("port_succeed");
+    let (mut first, events, ..) = port();
+    let started = first.record(RecordAsk::Start(RecordTarget {
+        folder: folder.path().to_path_buf(),
+        provider: "venue".to_owned(),
+        symbol: "ABC".to_owned(),
+    }));
+    assert!(started.expect("a live port").recording);
+    events.try_send(print_at(1, 1_000)).expect("room");
+    let _ = first.next_event();
+
+    let (mut second, events, ..) = port();
+    second.succeed(&mut first);
+    drop(first);
+    events.try_send(print_at(2, 9_000)).expect("room");
+    let _ = second.next_event();
+    let writer = second.tap.as_mut().and_then(|tap| {
+        tap.stop();
+        tap.writer.take()
+    });
+    writer.expect("taken over").join().expect("the writer ends");
+
+    let status = second.record(RecordAsk::Status).expect("a live port");
+    assert_eq!((status.trades, status.holes), (2, 1));
+    let tape = std::fs::read_to_string(status.file.expect("a file")).expect("readable");
+    assert!(tape.contains("# gap=1000,9000"), "{tape}");
+}

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::replay::wire::{DayFetchInput, DayFetchResult, MAX_LISTED_DAYS};
 use quantick_control_handlers::trade::TradeDesk;
+use quantick_feed::plugin::taken_symbol;
 use quantick_feed::replay_desk::{DayBeforeStage, GetDataPanel, Phase, SessionLoader};
 use quantick_platform::dialog::{self, DialogAnswer, DialogKind, DialogRequest, DialogSlot};
 use quantick_replay::{Session, download_selection::held_days, library};
@@ -252,7 +253,12 @@ pub fn fetch(
     let panel = &io.get_data;
     let same = panel.provider == provider && panel.symbol.trim().eq_ignore_ascii_case(asked);
     // The source's own spelling, once it has answered.
-    let symbol = if same { panel.symbol.trim() } else { asked }.to_owned();
+    let typed = || taken_symbol(provider, asked).unwrap_or_else(|| asked.to_owned());
+    let symbol = if same {
+        panel.symbol.trim().to_owned()
+    } else {
+        typed()
+    };
     if state.library.is_none() || ask.day.is_some() {
         apply(state, io, Intent::Rescan);
     }

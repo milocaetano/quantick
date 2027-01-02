@@ -367,8 +367,8 @@ mod lifecycle {
             page_window(&mut registry.replay_browser, ctx);
         });
         assert!(
-            text_position(&output, "WINJ26").is_some(),
-            "the completed scan offers its market on the same frame"
+            text_position(&output, "Fri 13 Mar 2026").is_some(),
+            "the completed scan lists its day on the same frame"
         );
         assert!(
         response.model_effects.iter().all(
@@ -403,7 +403,7 @@ mod lifecycle {
         );
         // Focus the actual folder TextEdit, then press Enter. Its lost-focus
         // handler must finish the scan before the later list paints this frame.
-        // The folder row sits under More, which asking for the format opens.
+        // The folder row sits under More options, which asking for the format opens.
         browser.dispatch(Intent::OpenFormatHelp);
         frame(browser, &ctx, vec![], false);
         frame(browser, &ctx, vec![], false);

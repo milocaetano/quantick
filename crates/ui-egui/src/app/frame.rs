@@ -355,8 +355,10 @@ impl QuantickApp {
         let palette = &self.surfaces.market_palette.model_state;
         let query = palette.open.as_ref().map(|open| open.query().to_owned());
         let hooks = self.surfaces.hooks_pending();
-        let markets = frame_upkeep::palette_markets(self.as_window(), hooks, query.as_deref())
-            .map(std::sync::Arc::new);
+        let field = self.surfaces.replay_browser.view.picker.is_some();
+        let listed = frame_upkeep::palette_markets;
+        let markets = listed(self.as_window(), hooks, query.as_deref(), field);
+        let markets = markets.map(std::sync::Arc::new);
         // On Home too: a save over a version that lands under the quit
         // question is refused once.
         let close = &self.chrome.window_menu.tab_workspace.close;

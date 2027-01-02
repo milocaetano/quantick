@@ -8,6 +8,8 @@ use quantick_appearance::{FontRole, Token};
 use quantick_workspace::market_list::{MarketRow, StatusTone, VenueKind};
 
 const CHIP_SIZE_PX: f32 = 20.0;
+/// The least a status keeps before the venue's name gives way.
+const MIN_CELL_PX: f32 = 48.0;
 
 fn status_token(tone: StatusTone) -> Token {
     match tone {
@@ -75,15 +77,6 @@ pub fn row_scene(
     }));
 
     let venue_x = (chip[2] + 86.0).max(symbol_x + symbol_w + 10.0);
-    prims.push(ScenePrim::Text(TextRun {
-        at: [venue_x, y],
-        text: row.venue.clone(),
-        ink: Ink::Token(Token::TextMuted, fade),
-        align: Align::Left,
-        font: FontRole::Body,
-        size: 12.5,
-    }));
-
     let price_token = if row.price_dim {
         Token::TextFaint
     } else {
@@ -104,13 +97,18 @@ pub fn row_scene(
             status_token(row.status.tone()),
         ),
     ];
+    // In a narrow list the status gives way first, then the venue's name.
     let mut x = right - 10.0;
+    let mut placed = Vec::with_capacity(3);
+    let [venue_w, _] = measure.measure(&row.venue, FontRole::Body, 12.5);
     for (text, font, size, token) in cells
         .into_iter()
         .filter_map(|(t, f, s, k)| Some((t?, f, s, k)))
     {
+        let spare = x - venue_x - venue_w - 10.0;
+        let text = shortened(text, spare.max(MIN_CELL_PX), (font, size), measure);
         let [w, _] = measure.measure(&text, font, size);
-        prims.push(ScenePrim::Text(TextRun {
+        placed.push(ScenePrim::Text(TextRun {
             at: [x, y],
             text,
             ink: Ink::Token(token, fade),
@@ -120,8 +118,36 @@ pub fn row_scene(
         }));
         x = x - w - 16.0;
     }
+    let end = if x < right - 10.0 { x + 6.0 } else { x };
+    let venue = (FontRole::Body, 12.5);
+    prims.push(ScenePrim::Text(TextRun {
+        at: [venue_x, y],
+        text: shortened(row.venue.clone(), end - venue_x, venue, measure),
+        ink: Ink::Token(Token::TextMuted, fade),
+        align: Align::Left,
+        font: FontRole::Body,
+        size: 12.5,
+    }));
+    prims.extend(placed);
 
     prims
+}
+
+/// `text`, cut and closed with an ellipsis where it is wider than `room`.
+fn shortened(
+    mut text: String,
+    room: f32,
+    (font, size): (FontRole, f32),
+    measure: &dyn TextMeasure,
+) -> String {
+    let wide = |text: &str| measure.measure(text, font, size)[0] > room;
+    if wide(&text) {
+        while !text.is_empty() && wide(&format!("{text}\u{2026}")) {
+            text.pop();
+        }
+        text.push('\u{2026}');
+    }
+    text
 }
 
 #[cfg(test)]

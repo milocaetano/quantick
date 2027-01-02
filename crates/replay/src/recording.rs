@@ -99,6 +99,13 @@ pub fn book_path(tape: &Path) -> PathBuf {
     tape.with_extension(BOOK_EXTENSION)
 }
 
+/// Whether `tape` was written by recording a live feed, not by a download.
+#[must_use]
+pub fn is_recording(tape: &Path) -> bool {
+    let name = tape.file_name().and_then(|name| name.to_str());
+    name.is_some_and(|name| name.starts_with(FILE_PREFIX))
+}
+
 /// A tick file's text as the parser takes it: for a recording, without a row a
 /// crash cut short, and with the holes marked between rows moved to the header.
 #[must_use]
@@ -188,6 +195,18 @@ impl BookShadow {
                 ..
             } if self.is_synced() => self.lose(),
             _ => Change::Nothing,
+        }
+    }
+
+    /// The word that this book's source is gone, as a feed would say it.
+    #[must_use]
+    pub fn lost(&self) -> DepthEvent {
+        DepthEvent::Status {
+            symbol: self.symbol.clone(),
+            generation: self.generation,
+            status: DepthStatus::Disconnected {
+                error_class: "feed_replaced",
+            },
         }
     }
 

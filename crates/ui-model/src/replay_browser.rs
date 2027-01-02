@@ -7,7 +7,18 @@ use std::path::{Path, PathBuf};
 
 use quantick_control_wire::windows::{REPLAY_BROWSER, REPLAY_FORMAT_HELP};
 
+use quantick_replay::recording::{book_path, is_recording};
 use quantick_replay::{Library, ProblemKind, SessionDate, SessionEntry};
+#[path = "replay_browser/page.rs"]
+mod page;
+pub use page::{
+    AutoLookUp, HeldEnter, LookUpFacts, SavedList, is_ask, saved_list, while_searching,
+};
+
+use quantick_workspace::market_list::{
+    CatalogMarket, MarketGroup, MarketListing, MarketRow, MarketSnapshot, MarketStatus, Venue,
+    VenueKind, list_markets, no_match_heading,
+};
 
 #[derive(Debug, Default)]
 enum ScanSelection {
@@ -298,6 +309,10 @@ pub struct SavedDay {
     pub day: String,
     pub size: String,
     pub holed: bool,
+    /// Written by recording a live feed: never called complete.
+    pub recorded: bool,
+    /// The recording's book sits beside it.
+    pub book: bool,
 }
 
 impl SavedDay {
@@ -309,9 +324,24 @@ impl SavedDay {
         } else {
             source
         };
-        let holes = if self.holed { " · with holes" } else { "" };
         let (symbol, day, size) = (&self.symbol, &self.day, &self.size);
-        format!("{symbol} · {source} · {day} · {size}{holes}")
+        let marks = self.marks().map(|mark| format!(" · {mark}"));
+        format!(
+            "{symbol} · {source} · {day} · {size}{}",
+            marks.collect::<String>()
+        )
+    }
+
+    /// What the row says beyond its day and size.
+    pub fn marks(&self) -> impl Iterator<Item = &'static str> {
+        let marks = [
+            (self.holed, "with holes"),
+            (self.recorded, "recorded"),
+            (self.book, "with book"),
+        ];
+        marks
+            .into_iter()
+            .filter_map(|(held, mark)| held.then_some(mark))
     }
 }
 
@@ -331,20 +361,199 @@ pub fn saved_days(library: &Library) -> Vec<SavedDay> {
     let mut rows = BTreeMap::new();
     for (entry, date) in dated() {
         if entry.provider.is_some() || !named.contains(&(&entry.symbol, date)) {
-            let key = (Reverse(date), &entry.symbol, &entry.provider);
+            // A recorded day and a downloaded one are two rows.
+            let recorded = is_recording(&entry.path);
+            let key = (Reverse(date), &entry.symbol, &entry.provider, recorded);
             rows.entry(key).or_insert(entry);
         }
     }
-    let row =
-        |((Reverse(date), ..), entry): ((Reverse<SessionDate>, _, _), &SessionEntry)| SavedDay {
-            path: entry.path.clone(),
-            provider: entry.provider.clone().unwrap_or_default(),
-            symbol: entry.symbol.clone(),
-            day: date.label(),
-            size: entry.size_label(),
-            holed: entry.holed,
-        };
+    let row = |((Reverse(date), _, _, recorded), entry): (
+        (Reverse<SessionDate>, _, _, bool),
+        &SessionEntry,
+    )| SavedDay {
+        path: entry.path.clone(),
+        provider: entry.provider.clone().unwrap_or_default(),
+        symbol: entry.symbol.clone(),
+        day: date.label(),
+        size: entry.size_label(),
+        holed: entry.holed,
+        recorded,
+        // Looked at once per scan, as the rows are read once.
+        book: recorded && book_path(&entry.path).is_file(),
+    };
     rows.into_iter().map(row).collect()
+}
+
+/// What the market field lists for `query`, through the New palette's own
+/// list: the chart's market and the saved ones first, each row with its
+/// source. `sources` holds the sources that download days, their markets and
+/// what the plugins answered, all keyed by provider; `named` names a source
+/// only the folder knows. Text no market matches is asked of `shown`, the
+/// page's source, first, and only of a source `taken` says takes it, in the
+/// case it reads it.
+#[must_use]
+pub fn market_list(
+    state: &State,
+    sources: &MarketSnapshot,
+    named: impl Fn(&str) -> String,
+    query: &str,
+    shown: &str,
+    taken: impl Fn(&str, &str) -> Option<String>,
+) -> MarketListing {
+    let held = |provider: &str, symbol: &str| {
+        let mut saved = state.library.iter().flat_map(|library| &library.sessions);
+        saved.any(|entry| entry.symbol == symbol && entry.is_of(provider))
+    };
+    let chart = state.chart_market();
+    let mut world = sources.clone();
+    world.markets.clear();
+    world.extras.this_feed = chart.map_or_else(String::new, |chart| chart.0.to_owned());
+    for (provider, symbol) in &state.offered_markets {
+        let saved = held(provider, symbol);
+        if !world.venues.iter().any(|venue| venue.feed_id == *provider) {
+            // A source that downloads no days offers only what is saved.
+            if !saved {
+                continue;
+            }
+            let name = if provider.is_empty() {
+                "no source".to_owned()
+            } else {
+                named(provider)
+            };
+            world.venues.push(Venue {
+                feed_id: provider.clone(),
+                chip: name.chars().next().unwrap_or('?').to_ascii_uppercase(),
+                name,
+                kind: VenueKind::Live,
+                bar: None,
+                bridged: false,
+            });
+        }
+        let mut listed = sources.markets.iter();
+        let listed = listed.find(|one| one.feed_id == *provider && one.symbol == *symbol);
+        world.markets.push(listed.cloned().unwrap_or(CatalogMarket {
+            feed_id: provider.clone(),
+            symbol: symbol.clone(),
+            asset: symbol.clone(),
+            aliases: Vec::new(),
+            user_added: false,
+        }));
+        if saved || chart == Some((provider.as_str(), symbol.as_str())) {
+            let market = (provider.clone(), symbol.clone());
+            world.extras.opened.push(market);
+        }
+    }
+    let days = |provider: &str, symbol: &str| {
+        let saved = state.library.iter().flat_map(|library| &library.sessions);
+        let own = saved.filter(|entry| entry.symbol == symbol && entry.is_of(provider));
+        own.filter_map(|entry| entry.date)
+            .collect::<BTreeSet<_>>()
+            .len()
+    };
+    let mut catalogue: Vec<(bool, MarketRow)> = Vec::new();
+    let mut listing = list_markets(&world.world(), query);
+    let asks = |row: &MarketRow| sources.venues.iter().any(|one| one.feed_id == row.feed_id);
+    let unmatched = no_match_heading(query.trim());
+    listing.groups.retain_mut(|group| {
+        let had = group.rows.len();
+        // Text no market matches is asked of a source that downloads, and of
+        // no other. Nothing is added to the config from here.
+        group.rows.retain_mut(|row| {
+            if row.status != MarketStatus::Add {
+                return true;
+            }
+            let symbol = asks(row).then(|| taken(&row.feed_id, &row.symbol));
+            let Some(symbol) = symbol.flatten() else {
+                return false;
+            };
+            row.symbol = symbol;
+            true
+        });
+        // Enter takes the first row: the page's own source, not another's.
+        group
+            .rows
+            .sort_by_key(|row| row.status == MarketStatus::Add && row.feed_id != shown);
+        for row in &mut group.rows {
+            if row.status == MarketStatus::Add {
+                row.status = MarketStatus::Found(format!("ask {}", row.venue));
+                row.venue.clear();
+                // Under a plugin's answers the heading speaks of adding.
+                if group.heading != unmatched {
+                    group.heading = format!("Or ask for \u{201c}{}\u{201d}", query.trim());
+                }
+            }
+        }
+        // Markets move to the page's own groups; asks and answers stay.
+        group.rows.retain(|row| {
+            if matches!(row.status, MarketStatus::Found(_)) {
+                return true;
+            }
+            let (provider, symbol) = (&row.feed_id, &row.symbol);
+            let mut row = row.clone();
+            let saved = held(provider, symbol);
+            row.status = MarketStatus::Found(match days(provider, symbol) {
+                0 if saved => "saved".to_owned(),
+                0 => "nothing saved yet".to_owned(),
+                1 => "1 day saved".to_owned(),
+                days => format!("{days} days saved"),
+            });
+            let listed = |(_, one): &(bool, MarketRow)| {
+                (&one.feed_id, &one.symbol) == (&row.feed_id, &row.symbol)
+            };
+            if !catalogue.iter().any(listed) {
+                catalogue.push((saved, row));
+            }
+            false
+        });
+        if group.heading == unmatched {
+            group.heading = "No market with this name.".to_owned();
+        }
+        !group.rows.is_empty() || had == 0 && catalogue.is_empty()
+    });
+    // A symbol two sources list names its source on each row.
+    let twice: BTreeSet<String> = catalogue
+        .iter()
+        .filter(|(_, row)| {
+            let other = |(_, one): &&(bool, MarketRow)| {
+                one.symbol == row.symbol && one.feed_id != row.feed_id
+            };
+            catalogue.iter().any(|held| other(&held))
+        })
+        .map(|(_, row)| row.symbol.clone())
+        .collect();
+    let mut groups: Vec<MarketGroup> = Vec::new();
+    for downloaded in [true, false] {
+        for (_, row) in catalogue.iter().filter(|(saved, _)| *saved == downloaded) {
+            let mut row = row.clone();
+            let heading = if downloaded {
+                "Downloaded".to_owned()
+            } else {
+                format!("At {}", row.venue)
+            };
+            if !twice.contains(&row.symbol) {
+                row.venue.clear();
+            } else if row.hover.is_none() {
+                // A narrow list cuts the source's name.
+                row.hover = Some(row.venue.clone());
+            }
+            match groups.iter_mut().find(|group| group.heading == heading) {
+                Some(group) => group.rows.push(row),
+                None => groups.push(MarketGroup {
+                    heading,
+                    rows: vec![row],
+                }),
+            }
+        }
+    }
+    groups.append(&mut listing.groups);
+    if groups.is_empty() && !query.trim().is_empty() {
+        groups.push(MarketGroup {
+            heading: "No market with this name.".to_owned(),
+            rows: Vec::new(),
+        });
+    }
+    listing.groups = groups;
+    listing
 }
 
 /// The intents the windows asked open of the browser, taking their asks.

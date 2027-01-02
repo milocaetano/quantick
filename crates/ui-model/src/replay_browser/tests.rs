@@ -634,3 +634,108 @@ fn a_paused_choice_governs_the_hands_play_and_never_a_calls() {
         assert_eq!(state.autoplay, !paused, "the press carries its choice");
     }
 }
+
+#[test]
+fn the_market_field_offers_each_market_with_its_source_and_keeps_saved_days() {
+    let mut state = State::default();
+    let files = folder(&[("gone", "BTCUSDT", "20261231"), ("", "WINJ26", "20260313")]);
+    Model::update(&mut state, Intent::ScanCompleted(files));
+    // The chart's source downloads nothing and holds nothing: not offered.
+    state.observe_market(Some(("sim", "DEMO")), &[("bin", "BTCUSDT")]);
+    let venue = |id: &str| Venue {
+        feed_id: id.to_owned(),
+        name: id.to_owned(),
+        chip: 'B',
+        kind: VenueKind::Live,
+        bar: None,
+        bridged: false,
+    };
+    let sources = MarketSnapshot {
+        venues: vec![venue("bin"), venue("mt")],
+        ..MarketSnapshot::default()
+    };
+    for (row, query, shown, expected) in [
+        (
+            "saved first, then the sources' own",
+            "",
+            "",
+            &[
+                "gone BTCUSDT 1 day saved",
+                " WINJ26 1 day saved",
+                "bin BTCUSDT nothing saved yet",
+            ][..],
+        ),
+        (
+            "every source of a typed market",
+            "btc",
+            "",
+            &["gone BTCUSDT 1 day saved", "bin BTCUSDT nothing saved yet"][..],
+        ),
+        (
+            "text no market matches is asked of each source that downloads",
+            "SOL",
+            "",
+            &["bin SOL ask bin", "mt SOL ask mt"][..],
+        ),
+        (
+            "the source the page shows is asked first",
+            "SOL",
+            "mt",
+            &["mt SOL ask mt", "bin SOL ask bin"][..],
+        ),
+    ] {
+        let taken = |_: &str, symbol: &str| Some(symbol.to_owned());
+        let listing = market_list(&state, &sources, str::to_owned, query, shown, taken);
+        let rows: Vec<String> = listing
+            .rows()
+            .map(|one| format!("{} {} {}", one.feed_id, one.symbol, one.status.label()))
+            .collect();
+        assert_eq!(rows, expected, "{row}");
+    }
+}
+
+#[test]
+fn the_page_asks_once_a_choice_and_never_again_by_itself_after_a_failure() {
+    let mut auto = AutoLookUp::default();
+    let facts = |symbol, asking, answered| LookUpFacts {
+        provider: "bin",
+        symbol,
+        may_ask: true,
+        asking,
+        answered,
+    };
+    assert!(auto.step(facts("ONE", false, false)), "a chosen market");
+    assert!(!auto.step(facts("ONE", true, false)), "while it is out");
+    for _ in 0..3 {
+        assert!(
+            !auto.step(facts("ONE", false, false)),
+            "failed or cancelled"
+        );
+    }
+    assert!(auto.step(facts("TWO", false, false)), "another choice");
+    // Left for a third market before any answer: no failure of the second.
+    assert!(auto.step(facts("SIX", false, false)));
+    assert!(auto.step(facts("TWO", false, false)));
+    assert!(!auto.step(facts("ONE", false, false)), "still unanswered");
+}
+
+#[test]
+fn an_enter_waits_for_the_search_and_asks_the_raw_text_only_when_it_found_nothing() {
+    let mut held = HeldEnter::default();
+    // (entered, query, a listed row is selected, searching) -> pick now
+    assert!(!held.step(true, "avax", false, true), "still searching");
+    assert!(!held.step(false, "avax", false, true));
+    assert!(held.step(false, "avax", true, false), "the answer landed");
+    assert!(!held.step(false, "avax", true, false), "taken once");
+    assert!(!held.step(true, "zzzq", false, true));
+    assert!(
+        held.step(false, "zzzq", false, false),
+        "nothing: the ask row"
+    );
+    assert!(held.step(true, "win", true, true), "already listed");
+    assert!(!held.step(true, "so", false, true));
+    assert!(!held.step(false, "sol", true, false), "the text changed");
+    assert!(!held.step(true, "avax", false, true));
+    held.clear();
+    assert!(!held.step(false, "avax", true, false), "the field was left");
+}

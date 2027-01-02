@@ -1,11 +1,14 @@
 //! The market palette's search beyond the config: which plugins to ask, and
-//! what their answers are on this window's feeds.
+//! what their answers are on this window's feeds. The replay page's market
+//! field asks the same, by source.
 
+use quantick_feed::plugin::replay_provider;
 use quantick_feed::plugin_search::{self, AskState, PluginReply, SearchPlugin};
 use quantick_stores::config::AppConfig;
 use quantick_stores::plugins::PluginRegistry;
+use quantick_stores::symbols_file::AddedSymbols;
 use quantick_workspace::market_list::{
-    COMMAND_PREFIX, FoundMarket, SearchAnswer, SearchExtras, SearchState,
+    COMMAND_PREFIX, FoundMarket, MarketSnapshot, SearchAnswer, SearchExtras, SearchState,
 };
 
 /// What the plugins say of `query`, on the feeds `config` lists. `by_call` asks
@@ -38,6 +41,58 @@ pub fn extras(config: &AppConfig, this_feed: &str, query: &str, by_call: bool) -
         opened: Vec::new(),
         answers: answers.collect(),
     }
+}
+
+/// What the replay page's market field is told: the sources that download
+/// days, their markets and what the plugins say of `query`, each keyed by
+/// provider rather than by feed.
+/// With no `query` the plugins are not asked anything.
+pub fn replay_sources(config: &AppConfig, query: Option<&str>) -> MarketSnapshot {
+    let (venues, markets) = config.market_catalog(&AddedSymbols::default());
+    let source = |feed: &str| {
+        let provider = config.provider_of(feed);
+        let downloads = provider.filter(|provider| replay_provider(provider).0);
+        downloads.map(str::to_owned)
+    };
+    let mut sources = MarketSnapshot {
+        extras: query.map_or(SearchExtras::NONE, |query| extras(config, "", query, false)),
+        ..MarketSnapshot::default()
+    };
+    for mut venue in venues {
+        if let Some(provider) = source(&venue.feed_id)
+            && !sources.venues.iter().any(|held| held.feed_id == provider)
+        {
+            // Several feeds of one provider are one source, which none of
+            // their names fits. A lone feed's name tells it from the other
+            // providers of its plugin.
+            let feeds = config.feeds.iter();
+            if feeds
+                .filter(|feed| feed.provider == provider)
+                .nth(1)
+                .is_some()
+            {
+                venue.name = replay_provider(&provider).1;
+            }
+            venue.feed_id = provider;
+            sources.venues.push(venue);
+        }
+    }
+    sources.markets = markets
+        .into_iter()
+        .filter_map(|mut market| {
+            market.feed_id = source(&market.feed_id)?;
+            Some(market)
+        })
+        .collect();
+    for answer in &mut sources.extras.answers {
+        answer.markets.retain_mut(|found| {
+            source(&found.feed_id).is_some_and(|provider| {
+                found.feed_id = provider;
+                true
+            })
+        });
+    }
+    sources
 }
 
 /// Whether the plugin `id` is switched on now, as its switch is saved.
