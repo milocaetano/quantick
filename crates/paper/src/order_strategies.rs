@@ -5,6 +5,7 @@
 //! and size. The chart's projection and the ticket's placement both call this one
 //! resolution, so they cannot disagree. Distances only: money enters via `crate::risk_sizing`.
 
+use crate::leg::Leg;
 use quantick_engine::Side;
 use quantick_engine::display::display_decimal;
 use quantick_trading::{Bracket, ExitPart, LadderError, MAX_EXIT_PARTS};
@@ -338,13 +339,6 @@ pub const MAX_RUNG_TICKS: u32 = 100_000;
 /// The widest a leg typed in points may be.
 pub const MAX_LEG_POINTS: Decimal = Decimal::from_parts(1_000_000_000, 0, 0, false, 0);
 
-/// Which of a rung's two levels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Leg {
-    Stop,
-    Target,
-}
-
 /// One change to a strategy's name or rows: the editor sends these, and
 /// [`OrderStrategy::apply`] decides each, so any other caller edits a ladder
 /// through the same refusals.
@@ -443,8 +437,8 @@ impl OrderStrategy {
                 }
                 let row = self.row_mut(row)?;
                 let (ticks, held) = match leg {
-                    Leg::Stop => (&mut row.loss_ticks, &mut row.loss_points),
-                    Leg::Target => (&mut row.gain_ticks, &mut row.gain_points),
+                    Leg::StopLoss => (&mut row.loss_ticks, &mut row.loss_points),
+                    Leg::TakeProfit => (&mut row.gain_ticks, &mut row.gain_points),
                 };
                 (*ticks, *held) = (None, points);
             }

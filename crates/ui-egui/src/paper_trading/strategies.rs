@@ -6,11 +6,11 @@
 
 use eframe::egui;
 use egui_phosphor::regular::CARET_DOWN;
-use quantick_paper::account::ExitChoice;
+use quantick_paper::account::{ExitChoice, Leg};
 use quantick_paper::desk::StrategyEditor;
 use quantick_paper::desk::ticket::Ticket;
 use quantick_paper::order_strategies::{
-    ExitLeg, Leg, MAX_ROWS, OrderStrategy, StrategyEdit, contracts, outcome_lines,
+    ExitLeg, MAX_ROWS, OrderStrategy, StrategyEdit, contracts, outcome_lines,
 };
 use quantick_shell_runtime::paper_account::PaperAccount as Account;
 use rust_decimal::Decimal;
@@ -470,8 +470,13 @@ fn draw_strategy_rows(
                 edits.extend(StrategyEdit::share_typed(row, &text));
             }
             for (column, empty, leg, shown) in [
-                ("stop", "No stop", Leg::Stop, rung.stop_text(tick)),
-                ("target", "No target", Leg::Target, rung.target_text(tick)),
+                ("stop", "No stop", Leg::StopLoss, rung.stop_text(tick)),
+                (
+                    "target",
+                    "No target",
+                    Leg::TakeProfit,
+                    rung.target_text(tick),
+                ),
             ] {
                 let typed = cell(ui, WIDE, BOX, |ui| {
                     number_box(ui, id(column), shown.unwrap_or_default(), "pts", empty)

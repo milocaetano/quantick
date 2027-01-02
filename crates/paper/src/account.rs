@@ -11,9 +11,7 @@ use std::path::{Path, PathBuf};
 
 use quantick_engine::{Side, Trade};
 use quantick_sim::{Simulator, history};
-use quantick_trading::{
-    Bracket, ClosedTrade, Command, OrderIntent, OrderRole, TradingVenue, VenueEvent,
-};
+use quantick_trading::{Bracket, ClosedTrade, Command, OrderIntent, TradingVenue, VenueEvent};
 use rust_decimal::Decimal;
 
 use crate::format::{PositionSummary, fmt_decimal, position_word};
@@ -24,6 +22,8 @@ use crate::report::replay_day::{self, DayResult};
 use crate::report::sessions::{JournaledTrade, SessionKey};
 use crate::risk_sizing::{Capital, HookRejected, InstrumentBook, RiskHook, RiskSettings};
 use quantick_engine::civil::civil_utc;
+
+pub use crate::leg::Leg;
 
 mod auto_flatten;
 mod broker_log;
@@ -171,67 +171,6 @@ pub struct TimelineReset {
     pub all_saved: bool,
 }
 
-/// Which side of a bracket a gesture is about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Leg {
-    StopLoss,
-    TakeProfit,
-}
-impl Leg {
-    /// The two-letter word on the line's tag and on its handle.
-    pub fn word(self) -> &'static str {
-        match self {
-            Self::StopLoss => "SL",
-            Self::TakeProfit => "TP",
-        }
-    }
-
-    /// The working-order role this leg rests as once it arms.
-    #[must_use]
-    pub fn role(self) -> OrderRole {
-        match self {
-            Self::StopLoss => OrderRole::StopLoss,
-            Self::TakeProfit => OrderRole::TakeProfit,
-        }
-    }
-
-    /// The *other* leg's level within a bracket — the one the R:R read is
-    /// measured against while this one is being dragged.
-    pub fn other(self, bracket: Bracket) -> Option<Decimal> {
-        match self {
-            Self::StopLoss => bracket.take_profit(),
-            Self::TakeProfit => bracket.stop_loss(),
-        }
-    }
-
-    pub fn level(self, bracket: Bracket) -> Option<Decimal> {
-        match self {
-            Self::StopLoss => bracket.stop_loss(),
-            Self::TakeProfit => bracket.take_profit(),
-        }
-    }
-
-    /// The bracket with this leg set to `level` (`None` clears it) and the
-    /// other leg untouched; every amendment goes through here, so none drops the
-    /// leg nobody was touching.
-    pub fn applied(self, bracket: Bracket, level: Option<Decimal>) -> Bracket {
-        match self {
-            Self::StopLoss => Bracket::whole(level, bracket.take_profit()),
-            Self::TakeProfit => Bracket::whole(bracket.stop_loss(), level),
-        }
-    }
-
-    /// Whether this leg's price sits **above** the entry, for `side`.
-    ///
-    /// Geometry, not meaning: a short's stop is above its entry *and* on the losing
-    /// side, so do not fold `decide_pending_leg`'s profit-side test into this.
-    pub fn sits_above_entry(self, side: Side) -> bool {
-        matches!(
-            (self, side),
-            (Self::TakeProfit, Side::Buy) | (Self::StopLoss, Side::Sell)
-        )
-    }
-}
 /// The paper-trading account: the money path, and nothing the ticket draws.
 pub struct PaperAccount {
     /// Where orders actually go: the simulator always, plus a broker venue when a
