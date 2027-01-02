@@ -27,6 +27,10 @@
 //! on the bar that held the fill's venue time, and every mark wears a ring
 //! in the canvas colour so it survives a same-coloured candle behind it.
 //!
+//! A round trip whose two fills share one bar is only a small dot at its
+//! entry, in the outcome colour: marks and a connector would cover the candle
+//! they stand on. Its words wait for the pointer.
+//!
 //! With the scope `None` nothing but the pick paints; nothing is forgotten
 //! either — the trades stay in the ledger and on disk.
 
@@ -84,6 +88,10 @@ const SELECTION_HALO_EXTRA_PX: f32 = 3.5;
 const TRADE_PAINT_LIMIT: usize = 200;
 /// How close (px) the pointer must be to a mark for its tooltip.
 const HOVER_RADIUS_PX: f32 = 8.0;
+/// Radius of the dot a round trip inside one bar paints, ring excluded.
+const DOT_RADIUS_PX: f32 = 2.0;
+/// Most round trips one dot's tooltip lists; the rest are counted.
+const DOT_LIST_LIMIT: usize = 12;
 /// The cap notice's size, and its distance from the chart's left and bottom.
 const NOTE_FONT_PX: f32 = 10.0;
 const NOTE_INSET_PX: [f32; 2] = [8.0, 24.0];
@@ -190,7 +198,7 @@ pub fn picked_marks(
     axes: &TradeAxes<'_>,
 ) -> Option<[Point; 2]> {
     let trade = trades.get(selected?)?.trade;
-    endpoints(frame, trade, axes).map(|(entry, exit)| [entry, exit])
+    endpoints(frame, trade, axes).map(|(entry, exit, _)| [entry, exit])
 }
 
 /// Whether a chart click at `pointer` lands off the [`picked_marks`]: farther
@@ -205,6 +213,7 @@ pub fn off_pick(marks: Option<[Point; 2]>, pointer: Point) -> bool {
 struct Mark {
     position: Point,
     trade: usize,
+    dot: bool,
 }
 
 fn distance(a: Point, b: Point) -> f32 {
@@ -227,8 +236,10 @@ pub fn trade_scene(
     let mut drawn = 0usize;
     let mut withheld = 0usize;
     let mut off_tape = 0usize;
+    // Dots paint after every other mark, or a neighbour's mark hides one.
+    let mut dots = Vec::new();
     for (index, &ShownTrade { trade, journaled }) in trades.iter().enumerate().rev() {
-        let Some((entry, exit)) = endpoints(frame, trade, axes) else {
+        let Some((entry, exit, one_bar)) = endpoints(frame, trade, axes) else {
             off_tape += 1;
             continue;
         };
@@ -250,6 +261,39 @@ pub fn trade_scene(
             Token::ChartCanvas,
             trade.net_points().cmp(&rust_decimal::Decimal::ZERO),
         );
+        let ink = Ink::from(token);
+        let inverted = frame.scale.is_inverted();
+        // Filled in its ring for this session; hollow, the canvas inside an
+        // outcome-coloured outline, for a trade read back from the journal.
+        let (fill, ring) = if journaled {
+            let outline = Stroke {
+                width: HOLLOW_OUTLINE_PX,
+                ink,
+            };
+            (frame.background.into(), outline)
+        } else {
+            let ring = Stroke {
+                width: MARKER_RING_PX,
+                ink: frame.background.into(),
+            };
+            (ink, ring)
+        };
+        if one_bar {
+            if is_selected {
+                let halo = Stroke {
+                    width: SELECTION_HALO_EXTRA_PX,
+                    ink: Token::TradeSelectionHalo.into(),
+                };
+                dots.push(ScenePrim::Ring(entry, DOT_RADIUS_PX + ring.width, halo));
+            }
+            dots.push(ScenePrim::OutlinedCircle(entry, DOT_RADIUS_PX, fill, ring));
+            marks.push(Mark {
+                position: entry,
+                trade: index,
+                dot: true,
+            });
+            continue;
+        }
         let connector = if is_selected {
             Stroke {
                 width: SELECTED_CONNECTOR_WIDTH_PX,
@@ -268,23 +312,6 @@ pub fn trade_scene(
             CONNECTOR_DASH_PX,
             CONNECTOR_GAP_PX,
         ));
-        let ink = Ink::from(token);
-        let inverted = frame.scale.is_inverted();
-        // Filled in its ring for this session; hollow, the canvas inside an
-        // outcome-coloured outline, for a trade read back from the journal.
-        let (fill, ring) = if journaled {
-            let outline = Stroke {
-                width: HOLLOW_OUTLINE_PX,
-                ink,
-            };
-            (frame.background.into(), outline)
-        } else {
-            let ring = Stroke {
-                width: MARKER_RING_PX,
-                ink: frame.background.into(),
-            };
-            (ink, ring)
-        };
         let entry_mark = entry_triangle(entry, trade.side, inverted);
         prims.extend(marker(entry_mark, fill, ring, is_selected));
         prims.extend(marker(exit_diamond(exit), fill, ring, is_selected));
@@ -292,23 +319,38 @@ pub fn trade_scene(
             marks.push(Mark {
                 position,
                 trade: index,
+                dot: false,
             });
         }
     }
+    prims.append(&mut dots);
     notice(&mut prims, frame, (drawn, withheld, off_tape), measure);
-    if let Some(pointer) = frame.pointer
-        && let Some(mark) = marks
-            .iter()
-            .filter(|mark| distance(mark.position, pointer) <= HOVER_RADIUS_PX)
-            .min_by(|a, b| distance(a.position, pointer).total_cmp(&distance(b.position, pointer)))
-    {
-        tooltip(
-            &mut prims,
-            frame,
-            pointer,
-            trades[mark.trade].trade,
-            measure,
-        );
+    if let Some(pointer) = frame.pointer {
+        let reached = |mark: &&Mark| distance(mark.position, pointer) <= HOVER_RADIUS_PX;
+        let nearest = marks.iter().filter(reached).min_by(|a, b| {
+            let [to_a, to_b] = [a, b].map(|mark| distance(mark.position, pointer));
+            // On a tie the dot wins: it is the one painted on top.
+            to_a.total_cmp(&to_b).then(b.dot.cmp(&a.dot))
+        });
+        if let Some(nearest) = nearest {
+            // Dots can stand on one another, so a dot speaks for every dot
+            // the pointer reaches.
+            let dots = || marks.iter().filter(reached).filter(|mark| mark.dot);
+            let entries: Vec<[String; 2]> = if nearest.dot {
+                dots()
+                    .take(DOT_LIST_LIMIT)
+                    .map(|mark| dot_words(frame, trades[mark.trade].trade))
+                    .collect()
+            } else {
+                vec![mark_words(frame, trades[nearest.trade].trade)]
+            };
+            let more = if nearest.dot {
+                dots().count() - entries.len()
+            } else {
+                0
+            };
+            tooltip(&mut prims, frame, pointer, (entries, more), measure);
+        }
     }
     SceneLayer {
         clip: Some(chart),
@@ -367,11 +409,14 @@ fn notice(
 /// draw a connector running to a bar the fill has nothing to do with, which
 /// is the lie this whole rule exists to refuse; the trade stays in the
 /// ledger, where nothing about it was ever lost.
+///
+/// The flag says both fills share one bar; the exit point is then the entry's,
+/// where the trade's one dot stands.
 fn endpoints(
     frame: &TradeFrame<'_>,
     trade: &ClosedTrade,
     axes: &TradeAxes<'_>,
-) -> Option<(Point, Point)> {
+) -> Option<(Point, Point, bool)> {
     let entry_slot = (axes.slot_at_time)(trade.opened_ms)?;
     let exit_slot = (axes.slot_at_time)(trade.closed_ms)?;
     let at = |slot, price: rust_decimal::Decimal| {
@@ -380,10 +425,14 @@ fn endpoints(
             frame.scale.y(price.to_f64().unwrap_or_default()),
         ]
     };
-    Some((
-        at(entry_slot, trade.entry_price),
-        at(exit_slot, trade.exit_price),
-    ))
+    let entry = at(entry_slot, trade.entry_price);
+    let one_bar = entry_slot == exit_slot;
+    let exit = if one_bar {
+        entry
+    } else {
+        at(exit_slot, trade.exit_price)
+    };
+    Some((entry, exit, one_bar))
 }
 
 /// A filled triangle pointing the trade's way, its apex one gap off the
@@ -436,50 +485,103 @@ fn marker(points: Vec<Point>, ink: Ink, ring: Stroke, selected: bool) -> Vec<Sce
     prims
 }
 
-/// The hover tooltip, in the ledger's own vocabulary so the two surfaces
-/// never disagree about a trade.
-fn tooltip(
-    prims: &mut Vec<ScenePrim>,
-    frame: &TradeFrame<'_>,
-    pointer: Point,
-    trade: &ClosedTrade,
-    measure: &dyn TextMeasure,
-) {
-    let head = format!(
-        "{} {} · {} → {} · {}",
-        position_word(trade.side),
-        display_decimal(trade.quantity),
-        frame.prices.average(trade.entry_price),
-        frame.prices.average(trade.exit_price),
-        frame.pnl.compact(trade),
-    );
+/// A mark's two tooltip lines, in the ledger's own vocabulary so the two
+/// surfaces never disagree about a trade.
+fn mark_words(frame: &TradeFrame<'_>, trade: &ClosedTrade) -> [String; 2] {
+    let head = head_words(frame, trade, &frame.pnl.compact(trade));
     let detail = format!(
         "{} · {} · {}",
         exit_reason_word(trade.exit_reason),
         fmt_time(trade.closed_ms, frame.tz),
         fmt_duration(trade.closed_ms.saturating_sub(trade.opened_ms)),
     );
-    let [head_width, head_height] = measure.measure(&head, FontRole::ChartAxis, 11.0);
-    let [detail_width, detail_height] = measure.measure(&detail, FontRole::ChartAxis, 10.0);
-    let width = head_width.max(detail_width) + 16.0;
-    let height = head_height + detail_height + 14.0;
+    [head, detail]
+}
+
+/// A dot's two lines: it draws nothing of the round trip, so they carry both
+/// times and the result in both its figures.
+fn dot_words(frame: &TradeFrame<'_>, trade: &ClosedTrade) -> [String; 2] {
+    let head = head_words(frame, trade, &frame.pnl.closed(trade));
+    let detail = format!(
+        "{} → {} · {}",
+        fmt_time(trade.opened_ms, frame.tz),
+        fmt_time(trade.closed_ms, frame.tz),
+        exit_reason_word(trade.exit_reason),
+    );
+    [head, detail]
+}
+
+fn head_words(frame: &TradeFrame<'_>, trade: &ClosedTrade, result: &str) -> String {
+    format!(
+        "{} {} · {} → {} · {result}",
+        position_word(trade.side),
+        display_decimal(trade.quantity),
+        frame.prices.average(trade.entry_price),
+        frame.prices.average(trade.exit_price),
+    )
+}
+
+/// The hover tooltip: each entry's head over its detail, in as many columns
+/// as the chart's height asks for and its width holds, then the count of
+/// those left out.
+fn tooltip(
+    prims: &mut Vec<ScenePrim>,
+    frame: &TradeFrame<'_>,
+    pointer: Point,
+    (entries, more): (Vec<[String; 2]>, usize),
+    measure: &dyn TextMeasure,
+) {
     let chart = frame.chart;
+    let size = |text: &str, font_px| measure.measure(text, FontRole::ChartAxis, font_px);
+    let (mut column, mut head_height, mut detail_height) = (0.0f32, 0.0f32, 0.0f32);
+    for [head, detail] in &entries {
+        let [head_width, head_tall] = size(head, 11.0);
+        let [detail_width, detail_tall] = size(detail, 10.0);
+        column = column.max(head_width).max(detail_width);
+        head_height = head_height.max(head_tall);
+        detail_height = detail_height.max(detail_tall);
+    }
+    let row = head_height + detail_height + 6.0;
+    let spare = chart.bottom - chart.top - 8.0 - detail_height - 2.0;
+    let per_column = ((spare / row) as usize).max(1);
+    let stride = column + 16.0;
+    let columns = (((chart.right - chart.left) / stride) as usize).max(1);
+    let shown = entries.len().min(per_column * columns);
+    let more = more + entries.len() - shown;
+    let mut lines: Vec<(Point, String, f32, Token)> = Vec::new();
+    for (index, [head, detail]) in entries.into_iter().take(shown).enumerate() {
+        let across = (index / per_column) as f32 * stride;
+        let down = 4.0 + (index % per_column) as f32 * row;
+        lines.push(([across, down], head, 11.0, Token::TextPrimary));
+        let under = [across, down + head_height + 4.0];
+        lines.push((under, detail, 10.0, Token::TextMuted));
+    }
+    let mut width = shown.div_ceil(per_column) as f32 * stride - 16.0;
+    let mut bottom = 4.0 + shown.min(per_column) as f32 * row;
+    if more > 0 {
+        let note = format!("+{more} more");
+        let [note_width, note_height] = size(&note, 10.0);
+        width = width.max(note_width);
+        lines.push(([0.0, bottom], note, 10.0, Token::TextMuted));
+        bottom += note_height + 2.0;
+    }
+    let (width, height) = (width + 16.0, bottom + 4.0);
     let left = (pointer[0] + 12.0).min(chart.right - width).max(chart.left);
     let top = (pointer[1] + (-height - 8.0)).max(chart.top);
     let bounds = [left, top, left + width, top + height];
     prims.push(ScenePrim::Rect(bounds, 4.0, Token::TagBg.into()));
-    let line = |at, text, font_px, token: Token| {
-        ScenePrim::Text(TextRun {
-            at,
-            text,
-            ink: token.into(),
-            align: Align::TopLeft,
-            font: FontRole::ChartAxis,
-            size: font_px,
-        })
-    };
-    let at = [left + 8.0, top + 4.0];
-    prims.push(line(at, head, 11.0, Token::TextPrimary));
-    let at = [left + 8.0, top + head_height + 8.0];
-    prims.push(line(at, detail, 10.0, Token::TextMuted));
+    prims.extend(
+        lines
+            .into_iter()
+            .map(|([across, down], text, font_px, token)| {
+                ScenePrim::Text(TextRun {
+                    at: [left + 8.0 + across, top + down],
+                    text,
+                    ink: token.into(),
+                    align: Align::TopLeft,
+                    font: FontRole::ChartAxis,
+                    size: font_px,
+                })
+            }),
+    );
 }
