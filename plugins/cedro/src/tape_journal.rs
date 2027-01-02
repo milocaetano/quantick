@@ -4,9 +4,10 @@
 //!
 //! **Contract:** one file per `(session date, contract)` under `<root>/<yyyymmdd>/<SYMBOL>.tape`;
 //! a contract never reads another's file (`WINZ26` never feeds `WING27`). Lines are `P;ts;price;
-//! qty;side;id;1` (a print; the last field ends the line, older recordings hold a count there) or `G;from_ms;to_ms` (a stretch nobody recorded). Writes are
-//! buffered and flushed at most [`FLUSH_EVERY`] apart, so an abrupt close loses at most that
-//! much; a torn last line is skipped on read. No recording is ever deleted.
+//! qty;side;id;1` (a print; the last field closes the line, and older recordings hold a count
+//! there) or `G;from_ms;to_ms` (a stretch nobody recorded). Writes are buffered and flushed at
+//! most [`FLUSH_EVERY`] apart, so an abrupt close loses at most that much; a torn last line is
+//! skipped on read. No recording is ever deleted.
 //! A failing disk never stops the tape: the bridge logs and streams on.
 
 use quantick_plugin_protocol::{PluginTradeSide, PluginTradeWire};
