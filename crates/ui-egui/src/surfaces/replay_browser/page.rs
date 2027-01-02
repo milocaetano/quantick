@@ -1,10 +1,11 @@
 //! The drawer's replay page: a market, its days, Play and Download.
 
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_engine::civil::CivilDate;
+use quantick_engine::civil::{CivilDate, parse_iso_date};
 use quantick_feed::plugin::replay_provider;
 use quantick_feed::replay_desk::{CONTEXT_CHOICES, DayBeforeStage, GetDataPanel, Phase};
 use quantick_paper::report::calendar::month_name;
@@ -15,6 +16,9 @@ use quantick_ui_model::replay_browser::Intent;
 use super::BrowserPaint;
 use crate::replay_view::speed_chip;
 use crate::theme::{self, supporting_label};
+
+/// The Downloaded list's rows on screen; the rest scroll.
+const SAVED_ROWS: f32 = 6.0;
 
 /// A day of the chosen market already in the folder: its file and what it holds.
 fn on_disk(page: &BrowserPaint<'_, '_>, day: &str) -> Option<(PathBuf, String)> {
@@ -50,6 +54,7 @@ impl BrowserPaint<'_, '_> {
                 self.draw_actions(ui);
                 // Below the buttons, so that progress never moves them.
                 self.draw_status(ui);
+                self.draw_saved(ui);
                 self.draw_more(ui);
             });
     }
@@ -378,27 +383,66 @@ impl BrowserPaint<'_, '_> {
         }
     }
 
-    /// Recordings the calendar cannot reach: no date in the name, or a second
-    /// file of one market and day.
-    fn draw_other_files(&mut self, ui: &mut egui::Ui) {
-        let Some(library) = self.session.state().library.as_ref() else {
+    /// Every saved day of the folder; a click readies its Play.
+    fn draw_saved(&mut self, ui: &mut egui::Ui) {
+        let state = self.session.state();
+        if state.saved_days.is_empty() {
+            return;
+        }
+        muted(ui, "Downloaded");
+        let panel = &self.view.io.get_data;
+        let mut picked = None;
+        let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
+        egui::ScrollArea::vertical()
+            .id_salt("replay_saved")
+            .max_height(SAVED_ROWS * row)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for saved in &state.saved_days {
+                    let whose = Some(saved.provider.as_str()).filter(|one| !one.is_empty());
+                    let whose = whose.unwrap_or(&panel.provider);
+                    let shown = panel.provider == whose
+                        && panel.symbol == saved.symbol
+                        && panel.days.selection.only() == Some(saved.day.as_str());
+                    let line = saved.line(&replay_provider(whose).1);
+                    if ui.selectable_label(shown, line).clicked() {
+                        picked = Some((whose.to_owned(), saved.symbol.clone(), saved.day.clone()));
+                    }
+                }
+            });
+        let Some((provider, symbol, day)) = picked else {
             return;
         };
-        // Sorted by market then day, so a day's second file follows its first.
-        let mut first: Option<&SessionEntry> = None;
-        let mut others: Vec<(PathBuf, String)> = Vec::new();
-        for entry in &library.sessions {
-            if entry.date.is_none() {
-                others.push((entry.path.clone(), row(entry)));
-            } else if first.is_some_and(|one| one.symbol == entry.symbol && one.date == entry.date)
-            {
-                let file = entry.path.file_name().unwrap_or_default();
-                let label = format!("{} · {}", row(entry), file.to_string_lossy());
-                others.push((entry.path.clone(), label));
-            } else {
-                first = Some(entry);
-            }
+        self.choose_market(&provider, &symbol);
+        let panel = &mut self.view.io.get_data;
+        if let Some(date) = parse_iso_date(&day) {
+            panel.month = date.month_start();
         }
+        let days = panel.shown_days();
+        panel.days.selection.press(&day, &days, false, false);
+    }
+
+    /// Recordings neither the calendar nor the Downloaded list reaches: no
+    /// date in the name, or a second file of one market and day.
+    fn draw_other_files(&mut self, ui: &mut egui::Ui) {
+        let state = self.session.state();
+        let Some(library) = state.library.as_ref() else {
+            return;
+        };
+        let listed: BTreeSet<&Path> = (state.saved_days.iter())
+            .map(|saved| saved.path.as_path())
+            .collect();
+        let others: Vec<(PathBuf, String)> = (library.sessions.iter())
+            .filter(|entry| !listed.contains(entry.path.as_path()))
+            .map(|entry| {
+                let mut label = row(entry);
+                if entry.date.is_some() {
+                    let file = entry.path.file_name().unwrap_or_default();
+                    label = format!("{label} · {}", file.to_string_lossy());
+                }
+                (entry.path.clone(), label)
+            })
+            .collect();
         if others.is_empty() {
             return;
         }

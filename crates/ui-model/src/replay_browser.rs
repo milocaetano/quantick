@@ -1,12 +1,13 @@
 //! Global replay browser presentation. The host supplies IO completions;
 //! replay and feed retain parsing, download and playback authority.
 use crate::error::ModelError;
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use quantick_control_wire::windows::{REPLAY_BROWSER, REPLAY_FORMAT_HELP};
 
-use quantick_replay::{Library, ProblemKind, SessionEntry};
+use quantick_replay::{Library, ProblemKind, SessionDate, SessionEntry};
 
 #[derive(Debug, Default)]
 enum ScanSelection {
@@ -32,6 +33,8 @@ pub struct State {
     pub stored: Option<String>,
     /// `(provider, symbol)`; no provider on a symbol only the folder holds.
     pub offered_markets: Vec<(String, String)>,
+    /// The folder's days, read once per scan.
+    pub saved_days: Vec<SavedDay>,
     market_current: Option<(String, String)>,
     market_catalogue: Vec<(String, String)>,
     scan_selection: ScanSelection,
@@ -85,6 +88,7 @@ impl Default for State {
             day_before_stored: None,
             stored: None,
             offered_markets: Vec::new(),
+            saved_days: Vec::new(),
             market_current: None,
             market_catalogue: Vec::new(),
             scan_selection: ScanSelection::First,
@@ -276,6 +280,66 @@ impl State {
             ..Effects::default()
         }
     }
+}
+
+/// One row of the Downloaded list.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SavedDay {
+    pub path: PathBuf,
+    /// Empty when the file names no source.
+    pub provider: String,
+    pub symbol: String,
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    pub size: String,
+    pub holed: bool,
+}
+
+impl SavedDay {
+    /// The row's words, `source` naming its provider.
+    #[must_use]
+    pub fn line(&self, source: &str) -> String {
+        let source = if self.provider.is_empty() {
+            "no source"
+        } else {
+            source
+        };
+        let holes = if self.holed { " · with holes" } else { "" };
+        let (symbol, day, size) = (&self.symbol, &self.day, &self.size);
+        format!("{symbol} · {source} · {day} · {size}{holes}")
+    }
+}
+
+/// The folder's days, newest first: one row per source, symbol and day. A
+/// day's other files stay out, as does a file naming no source beside one
+/// that does, which a source's Play would pass over.
+#[must_use]
+pub fn saved_days(library: &Library) -> Vec<SavedDay> {
+    let dated = || {
+        let sessions = library.sessions.iter();
+        sessions.filter_map(|entry| Some((entry, entry.date?)))
+    };
+    let named: BTreeSet<_> = dated()
+        .filter(|(entry, _)| entry.provider.is_some())
+        .map(|(entry, date)| (&entry.symbol, date))
+        .collect();
+    let mut rows = BTreeMap::new();
+    for (entry, date) in dated() {
+        if entry.provider.is_some() || !named.contains(&(&entry.symbol, date)) {
+            let key = (Reverse(date), &entry.symbol, &entry.provider);
+            rows.entry(key).or_insert(entry);
+        }
+    }
+    let row =
+        |((Reverse(date), ..), entry): ((Reverse<SessionDate>, _, _), &SessionEntry)| SavedDay {
+            path: entry.path.clone(),
+            provider: entry.provider.clone().unwrap_or_default(),
+            symbol: entry.symbol.clone(),
+            day: date.label(),
+            size: entry.size_label(),
+            holed: entry.holed,
+        };
+    rows.into_iter().map(row).collect()
 }
 
 /// The intents the windows asked open of the browser, taking their asks.
@@ -513,6 +577,7 @@ impl crate::Model for Model {
             }
             Intent::ScanCompleted(library) => {
                 state.selected = (!library.sessions.is_empty()).then_some(0);
+                state.saved_days = saved_days(&library);
                 state.library = Some(library);
                 if let ScanSelection::Path(path) = std::mem::take(&mut state.scan_selection) {
                     state.select_path(&path);
