@@ -24,7 +24,7 @@ pub enum SettingsSection {
     #[default]
     Display,
     Data,
-    /// Retired with the deal recorder, its only row; kept because `v0.1.0` published it.
+    // Retired with the deal recorder, its only row; kept because `v0.1.0` published it.
     Recording,
     AgentAccess,
 }

@@ -221,10 +221,10 @@ fn a_saved_desk_reopens_each_context_chart_on_its_own_bar_rule() {
             ["time:1m", "time:15m"],
         ),
         (
-            "a rule that does not parse",
+            "a rule of a kind nobody knows opens on tick",
             &["nonsense:1", "tick:1000"],
             None,
-            ["time:1m", "tick:1000"],
+            ["tick:50", "tick:1000"],
         ),
         (
             "a file from before the stack",

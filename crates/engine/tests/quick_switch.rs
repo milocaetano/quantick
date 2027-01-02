@@ -167,7 +167,7 @@ fn labels(query: &str) -> Vec<String> {
 fn every_row_reads_as_words() {
     for (query, rows) in [
         ("2000t", &["2000 Ticks"][..]),
-        ("1t", &["1 Tick", "1 Trade"][..]),
+        ("1t", &["1 Tick"][..]),
         ("1d", &["1 Day", "1 Dollar"][..]),
         ("29d", &["29 Dollars"][..]),
         ("10v", &["10 Volume"][..]),

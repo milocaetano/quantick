@@ -11,9 +11,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The retired capability's id.
-pub const SET_CAPABILITY_ID: &str = "feed.deal_recording.set";
-
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct DealRecordingInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
