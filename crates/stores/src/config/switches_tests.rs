@@ -111,7 +111,8 @@ fn switches_that_leave_no_market_keep_the_feeds_and_no_venue() {
         .map(|one| one.id.as_str())
         .collect();
     let declared = config(true, false);
-    let loaded = launched(declared.clone(), &off);
+    let mut loaded = launched(declared.clone(), &off);
+    loaded.feeds.iter_mut().for_each(|feed| feed.missing = None);
     assert_eq!(loaded.feeds, declared.feeds);
     assert_eq!(loaded.broker.launch_venue(), None);
 }

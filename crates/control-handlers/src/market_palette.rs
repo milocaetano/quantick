@@ -26,7 +26,7 @@ use quantick_control_wire::market_palette::{
     CatalogRemoveInput, CatalogRemoveResult, MARKET_LIST, MARKET_OPEN, MARKET_PALETTE_OPEN,
     MAX_LISTED_MARKETS, MarketKind, MarketListGroup, MarketListInput, MarketListResult,
     MarketListRow, MarketListStatus, MarketOpenInput, MarketOpenResult, MarketPaletteOpenInput,
-    MarketPaletteOpenResult, OPEN_COMMAND, PALETTE_OPENED_EVENT_KIND,
+    MarketPaletteOpenResult, MarketPluginMissing, OPEN_COMMAND, PALETTE_OPENED_EVENT_KIND,
 };
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
 use quantick_operability::{Mapping, Source, UiBehaviour};
@@ -528,14 +528,21 @@ fn listed_row(row: &MarketRow) -> MarketListRow {
             MarketStatus::Closed(at) => MarketListStatus::Closed { at: at.clone() },
             MarketStatus::Replay => MarketListStatus::Replay,
             MarketStatus::ComingSoon => MarketListStatus::ComingSoon,
-            MarketStatus::Missing(PluginMissing::Off) => MarketListStatus::PluginOff,
-            MarketStatus::Missing(PluginMissing::NotInstalled) => MarketListStatus::NotInstalled,
+            // `plugin_missing` says it; the states are a released contract.
+            MarketStatus::Missing(_) => MarketListStatus::Live,
             MarketStatus::Add | MarketStatus::Found(_) => MarketListStatus::Add,
             MarketStatus::ThisTab => MarketListStatus::ThisTab,
             MarketStatus::Roll { from, refused } => MarketListStatus::Roll {
                 from: from.clone(),
                 refused: *refused,
             },
+        },
+        plugin_missing: match row.status {
+            MarketStatus::Missing(PluginMissing::Off) => Some(MarketPluginMissing::PluginOff),
+            MarketStatus::Missing(PluginMissing::NotInstalled) => {
+                Some(MarketPluginMissing::NotInstalled)
+            }
+            _ => None,
         },
         bar: row.bar.clone(),
         context_bars: row.context_bars.clone(),
