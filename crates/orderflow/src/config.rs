@@ -101,7 +101,7 @@ impl Default for VolumeDotStyle {
     fn default() -> Self {
         Self {
             tick_bubbles: None,
-            enabled: false,
+            enabled: true,
             full_quantity: DEFAULT_VOLUME_DOT_FULL_QUANTITY,
             auto_full: true,
             ignore_opening_burst_in_scale: false,

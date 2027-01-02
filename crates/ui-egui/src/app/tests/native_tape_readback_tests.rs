@@ -81,17 +81,6 @@ fn the_native_tape_is_switched_by_the_layer_call_and_read_back_as_built() {
         assert_eq!(built(&mut app, &mut observer), on);
     }
 
-    set_layer(&mut app, &mut cockpit, "native_tape", true);
-    set_layer(&mut app, &mut cockpit, "bubble_overlap_merge", false);
-    let layer = read_layer(&mut app, &mut observer, "native_tape");
-    assert_eq!(layer["requested"], true, "the request is kept: {layer}");
-    assert_eq!(layer["effective"], false, "no execution tape: {layer}");
-    assert_eq!(layer["blocked_reason"], "native_tape_needs_volume_dots");
-    assert_eq!(
-        built(&mut app, &mut observer),
-        false,
-        "the ordinary lane is what is built"
-    );
     disable_test_gateway(&mut app, &ctx);
 }
 

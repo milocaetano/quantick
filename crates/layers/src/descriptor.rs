@@ -211,6 +211,17 @@ pub mod blocks {
         "the native tape draws every print as a volume dot at its own time and price; \
          switch volume dots on and the tape beside the candles becomes the native tape",
     );
+    pub const VOLUME_DOTS_ALWAYS_ON: LayerBlock = LayerBlock::new(
+        "volume_dots_are_always_on",
+        "aggression bubbles are always drawn as volume dots; they cannot be switched off",
+    );
+
+    /// Why the layer `id` cannot be switched off, for one that stays on: no
+    /// menu offers its row and `layers.visibility.set` refuses `false`.
+    #[must_use]
+    pub fn held_on(id: &str) -> Option<LayerBlock> {
+        (id == crate::ChartLayer::BubbleOverlapMerge.id()).then_some(VOLUME_DOTS_ALWAYS_ON)
+    }
     pub const NO_BOOK: LayerBlock = LayerBlock::new(
         "source_captures_no_order_book",
         "order-book capture is not available for this source",

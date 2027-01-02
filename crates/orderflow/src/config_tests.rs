@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn volume_dots_have_their_own_bounded_scale() {
     let config = HeatmapConfig::default();
-    assert!(!config.volume_dots.enabled);
+    assert!(config.volume_dots.enabled);
     assert_eq!(
         config.volume_dots.full_quantity,
         DEFAULT_VOLUME_DOT_FULL_QUANTITY
@@ -331,7 +331,7 @@ fn the_native_tape_is_processing_and_tape_only_is_presentation() {
 fn the_native_switch_without_volume_dots_leaves_the_ordinary_lane() {
     let mut config = HeatmapConfig::default();
     config.live_lane.native_tape = true;
-    assert!(!config.volume_dots.enabled);
+    config.volume_dots.enabled = false;
     assert!(!config.native_tape(), "no execution tape to build");
     let style = theme::OrderflowRenderStyle::from_config(&config, [0, 0, 0, 255]);
     assert_eq!(
@@ -460,6 +460,7 @@ fn only_a_native_tape_of_volume_dots_draws_prints_immediately() {
     let mut config = HeatmapConfig::default();
     config.live_lane.enabled = true;
     config.live_lane.tape_only = true;
+    config.volume_dots.enabled = false;
     assert!(!config.immediate_tape(), "tape only without volume dots");
     config.volume_dots.enabled = true;
     assert!(config.immediate_tape());

@@ -34,7 +34,7 @@ pub(super) fn right_edge(app: &QuantickApp) -> f32 {
 pub(super) fn chart_menu_entries() -> usize {
     ChartLayer::ALL
         .into_iter()
-        .filter(|layer| !layer.on_tape())
+        .filter(|layer| !layer.on_tape() && *layer != ChartLayer::BubbleOverlapMerge)
         .count()
 }
 

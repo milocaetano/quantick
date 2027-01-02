@@ -116,7 +116,8 @@ pub struct BubblePreset {
     /// Fold closed bars into one two-sided bubble per price range.
     #[serde(default)]
     pub candle_summary: bool,
-    /// Draw bubbles as volume dots. Absent (older files) is off.
+    /// Bubbles draw as volume dots. Every look read from a file reads true,
+    /// whatever it says or lacks.
     #[serde(default)]
     pub overlap_merge: bool,
     /// Contracts a volume dot holds at the largest radius.
@@ -244,6 +245,7 @@ impl BubblePreset {
 impl BubblePreset {
     /// Clamp every stored number into the range the panel can set.
     pub(crate) fn sanitize(&mut self) {
+        self.overlap_merge = true;
         self.cluster_ms = self
             .cluster_ms
             .clamp(0, quantick_orderflow::config::MAX_BUBBLE_CLUSTER_MS);

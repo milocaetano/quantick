@@ -89,9 +89,9 @@ fn the_layer_call_reaches_the_addressed_panes_own_switches() {
     disable_test_gateway(&mut app, &ctx);
 }
 
-/// Volume dots and tape only are registered display switches: the layer
-/// call turns each on and off in the pane's own config, and the bubbles
-/// scope reads the same switch back.
+/// Tape only is a registered display switch: the layer call turns it on and
+/// off in the pane's own config, and the bubbles scope reads it back. Volume
+/// dots stay on: asking for off is refused with its reason.
 #[test]
 fn tape_only_is_switched_by_the_layer_call_and_read_back() {
     let ctx = egui::Context::default();
@@ -105,15 +105,30 @@ fn tape_only_is_switched_by_the_layer_call_and_read_back() {
         let config = flow.expect("the flow pane has an engine").cached_config();
         (config.volume_dots.enabled, config.live_lane.tape_only)
     };
-    assert_eq!(switches(&app), (false, false), "off until someone asks");
+    assert_eq!(switches(&app), (true, false), "dots from the start");
+    let payload = layer_input(&app, "bubble_overlap_merge", false);
+    let (refused, _) = unkeyed_call(&mut app, &mut cockpit, "layers.visibility.set", payload);
+    assert_eq!(error_code(&refused), Some(codes::CAPABILITY_UNAVAILABLE));
+    let ResponseOutcome::Failure { error } = refused.outcome else {
+        panic!("volume dots cannot be switched off");
+    };
+    assert_eq!(
+        error.context.details.unwrap()["reason"],
+        "volume_dots_are_always_on"
+    );
+    let dots = listed(&snapshot(&mut app, &mut observer), "bubble_overlap_merge");
+    assert_eq!(dots["requested"], true, "{dots}");
     for on in [true, false] {
-        for id in ["bubble_overlap_merge", "tape_only"] {
+        for id in ["bubble_overlap_merge", "tape_only"]
+            .into_iter()
+            .filter(|id| on || *id == "tape_only")
+        {
             let payload = layer_input(&app, id, on);
             let (response, _) =
                 unkeyed_call(&mut app, &mut cockpit, "layers.visibility.set", payload);
             success_result(&response);
         }
-        assert_eq!(switches(&app), (on, on), "the pane's own switches");
+        assert_eq!(switches(&app), (true, on), "the pane's own switches");
         let (read, _) = unkeyed_call(
             &mut app,
             &mut observer,
@@ -130,7 +145,7 @@ fn tape_only_is_switched_by_the_layer_call_and_read_back() {
             .expect("the flow pane is in the bubbles scope")
             .clone();
         assert_eq!(pane["bubbles"]["tape_only"], on, "{pane}");
-        assert_eq!(pane["bubbles"]["overlap_merge"], on, "{pane}");
+        assert_eq!(pane["bubbles"]["overlap_merge"], true, "{pane}");
     }
     disable_test_gateway(&mut app, &ctx);
 }
