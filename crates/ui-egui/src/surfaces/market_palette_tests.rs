@@ -29,6 +29,7 @@ fn snapshot() -> MarketSnapshot {
             kind: VenueKind::Live,
             bar: Some("tick:50".to_owned()),
             bridged: false,
+            missing: None,
         }],
         markets: ["BTCUSDT", "ETHUSDT", "PEPEUSDT"].map(market).to_vec(),
         starter_feed: "binance".to_owned(),

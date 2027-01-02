@@ -76,7 +76,7 @@ const ROUND_TRIPS: &[WireType] = entries! {
         RestingOrder Day DayMoney Bars Candle Verdict Became;
     market_palette: MarketOpenInput MarketOpenResult MarketPaletteOpenInput MarketPaletteOpenResult
         CatalogRemoveInput CatalogRemoveResult CatalogAddInput CatalogAddResult MarketListInput
-        MarketKind MarketListStatus MarketListRow MarketListGroup MarketListResult;
+        MarketKind MarketListStatus MarketPluginMissing MarketListRow MarketListGroup MarketListResult;
     native_indicator: Target Value PlotStyle Operation EditInput SlotOp SlotSetInput ListInput
         Entry CatalogEntry ListResult EditResult;
     native_window: WindowState;

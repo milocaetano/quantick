@@ -40,8 +40,8 @@ pub use palette::{MarketPalette, PaletteFocus, PaletteIntent, PaletteKey, delete
 pub use rows::{MarketGroup, MarketListing, MarketRow, MarketStatus, StatusTone};
 pub use search::{focus_target, list_markets, market_bar, market_context_bars, tab_refusal};
 pub use world::{
-    CatalogMarket, ClosedMarket, MarketSnapshot, MarketWorld, OpenMarket, RecentMarkets, Venue,
-    VenueKind,
+    CatalogMarket, ClosedMarket, MarketSnapshot, MarketWorld, MissingPlugin, OpenMarket,
+    PluginMissing, RecentMarkets, Venue, VenueKind,
 };
 
 #[cfg(test)]
