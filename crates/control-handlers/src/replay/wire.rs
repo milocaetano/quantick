@@ -1,6 +1,7 @@
 //! The replay transport and the replay folder on the wire: what
 //! `replay.transport.set` asks of a replaying tab, and what
-//! `replay.library.list` finds in the folder the replay browser reads.
+//! `replay.library.list` finds in the folder the replay browser reads, plus
+//! `replay.record.set`, which records a live tab into that folder.
 //!
 //! The transport is the bar under a replaying chart: play, pause, the speed
 //! chips, the seek track and Space. A call sends the same command a click
@@ -126,6 +127,54 @@ pub struct LibraryListResult {
     /// The folder holds more entries than one scan looks at, so the counts
     /// cover part of it; a `scan_truncated` problem says so too.
     pub scan_truncated: bool,
+}
+
+pub const RECORD_SET_CAPABILITY_ID: &str = "replay.record.set";
+
+/// What to do with a tab's recording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordOp {
+    Start,
+    Stop,
+    Status,
+}
+
+/// Which tab, and what its recording should do. Omitted tab means the one the
+/// trader is looking at.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecordSetInput {
+    /// The tab's id, as `session.replay` reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_id: Option<WireU64>,
+    pub op: RecordOp,
+}
+
+/// Where the tab's recording stands; after a stop, what the ended one holds.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct RecordSetResult {
+    pub tab_id: WireU64,
+    pub recording: bool,
+    /// The tick file, once the first print or book image opened it; its book
+    /// is the same name with `.book`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Live prints the feed delivered since the start.
+    pub delivered: WireU64,
+    /// Prints written so far; the writer trails `delivered` by a moment.
+    pub trades: WireU64,
+    /// Book images and changes written.
+    pub book_events: WireU64,
+    /// Holes marked in the tick file.
+    pub holes: WireU64,
+    /// Prints older than the one before them, which the file cannot hold.
+    pub skipped: WireU64,
+    /// A synchronized book is arriving; without one only prints are recorded.
+    pub book: bool,
+    /// Why writing stopped, when the disk refused.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 pub const DAY_FETCH_CAPABILITY_ID: &str = "replay.day.fetch";

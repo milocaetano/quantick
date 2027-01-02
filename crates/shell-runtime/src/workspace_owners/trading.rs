@@ -11,7 +11,7 @@ use quantick_control_handlers::lock_list::LockList;
 use quantick_control_handlers::lock_script::{LockDesk, files};
 use quantick_control_handlers::plugin_list::Shelf;
 use quantick_control_handlers::plugin_storage::PluginFiles;
-use quantick_control_handlers::replay::wire::{DayFetchInput, DayFetchResult};
+use quantick_control_handlers::replay::wire::{DayFetchInput, DayFetchResult, RecordOp};
 use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
 use quantick_control_handlers::script_strategy::LastListing;
 use quantick_control_handlers::session_journal_export::ExportRefusal;
@@ -22,6 +22,7 @@ use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
 };
 use quantick_paper::route::RouteCall;
+use quantick_replay::recording::{RecordAsk, RecordStatus, RecordTarget};
 use quantick_session::pane_live_trade::PrintPaper;
 use quantick_session::paper::SharedChange;
 use quantick_session::tab::Tab;
@@ -171,6 +172,20 @@ where
     }
     fn replay_folder(&self) -> PathBuf {
         self.replay.folder.trim().into()
+    }
+    fn replay_record(&mut self, index: usize, op: RecordOp) -> Option<RecordStatus> {
+        let folder = self.replay_folder();
+        let tab = self.runtime.tabs.get_mut(index)?;
+        let ask = match op {
+            RecordOp::Start => RecordAsk::Start(RecordTarget {
+                folder,
+                provider: self.config.provider_of(&tab.core.feed_id)?.to_owned(),
+                symbol: tab.core.symbol.clone(),
+            }),
+            RecordOp::Stop => RecordAsk::Stop,
+            RecordOp::Status => RecordAsk::Status,
+        };
+        tab.port.record(ask)
     }
     fn replay_fetch(&mut self, ask: &DayFetchInput) -> Result<DayFetchResult, ControlError> {
         let tabs = &self.runtime.tabs;
